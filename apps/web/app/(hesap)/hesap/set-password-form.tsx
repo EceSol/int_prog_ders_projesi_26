@@ -66,6 +66,23 @@ function TokenForm({
 
   // undefined: sunucuda henüz bilinmiyor. Boş ya da bozuk: bağlantı eksik kopyalanmış.
   const isBroken = token !== undefined && !setPasswordWithTokenSchema.shape.token.safeParse(token).success;
+  // Süre dolduysa parola kaydedilmiş olabilir; aynı bağlantıyla yeniden denemek "kullanılmış" hatası verir.
+  if (error?.code === 'TIMEOUT') {
+    return (
+      <div className="mt-8 grid gap-5">
+        <Notice tone="danger">
+          Sunucu zamanında yanıt vermedi; parolan kaydedilmiş olabilir. Önce yeni parolanla giriş yapmayı
+          dene.
+        </Notice>
+        <p>
+          <Link href="/giris" className={textLink}>
+            Giriş yap
+          </Link>
+        </p>
+      </div>
+    );
+  }
+
   if (isBroken || error?.code === 'TOKEN_INVALID') {
     return (
       <div className="mt-8 grid gap-5">

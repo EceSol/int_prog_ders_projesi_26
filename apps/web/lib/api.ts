@@ -25,18 +25,20 @@ export async function api<T = void>(
 ): Promise<ApiResult<T>> {
   let response: Response;
   let text: string;
+  // Yanıt gelmezse ekran sonsuza kadar beklemez; kullanıcı sonucu sayfayı yenileyerek görebilir.
+  const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   try {
     response = await fetch(`/api${path}`, {
       method: options.method ?? 'GET',
-      // Yanıt gelmezse ekran sonsuza kadar beklemez; kullanıcı sonucu sayfayı yenileyerek görebilir.
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: deadline,
       ...(options.body === undefined
         ? {}
         : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(options.body) }),
     });
     text = await response.text(); // Bağlantı cevabın ortasında da kopabilir.
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'TimeoutError') {
+  } catch {
+    // Süre, başlıklar geldikten sonra gövde okunurken de dolabilir; tarayıcılar bunu farklı adlarla bildirir.
+    if (deadline.aborted) {
       return failure(
         'TIMEOUT',
         'Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; sayfayı yenileyip kontrol et.',

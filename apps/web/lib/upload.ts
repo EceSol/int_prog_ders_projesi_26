@@ -25,6 +25,11 @@ export function uploadFile<T>(
     request.ontimeout = () =>
       fail('TIMEOUT', 'Yükleme çok uzun sürdü. Bağlantını kontrol edip yeniden dene.');
     request.onload = () => {
+      if (request.status === 413) {
+        // Sınır önce ters vekilde (Nginx) de aşılabilir; o zaman gövde JSON değildir.
+        fail('PAYLOAD_TOO_LARGE', readMessage(request.responseText) ?? 'Dosya çok büyük.');
+        return;
+      }
       let body: unknown;
       try {
         body = request.responseText ? JSON.parse(request.responseText) : undefined;
@@ -37,10 +42,6 @@ export function uploadFile<T>(
         return;
       }
       const error = (body as { error?: { code?: string; message?: string } } | undefined)?.error;
-      if (request.status === 413) {
-        fail('PAYLOAD_TOO_LARGE', error?.message ?? 'Dosya çok büyük.');
-        return;
-      }
       if (!error?.code || !error.message || request.status >= 500) {
         fail('INTERNAL', UNEXPECTED);
         return;
@@ -52,4 +53,12 @@ export function uploadFile<T>(
     form.append('file', file);
     request.send(form);
   });
+}
+
+function readMessage(text: string): string | undefined {
+  try {
+    return (JSON.parse(text) as { error?: { message?: string } }).error?.message;
+  } catch {
+    return undefined;
+  }
 }
