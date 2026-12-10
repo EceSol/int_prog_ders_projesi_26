@@ -45,7 +45,13 @@ test('davet edilen kişi hesabını açar, girer, çıkar; bağlantı ikinci kez
   const another = await invite(admin);
   await page.goto(another.link);
   await expect(page.getByText('daha önce kullanılmış')).toBeHidden();
-  await expect(password).toBeEditable();
+  // Hız sınırını harcamamak için istek sunucuya gitmez; doğru jetonu taşıdığına bakılır.
+  await page.route('**/api/account/activate', (route) => route.fulfill({ status: 204 }));
+  await password.fill(PASSWORD);
+  const request = page.waitForRequest('**/api/account/activate');
+  await submit.click();
+  expect((await request).postDataJSON()).toMatchObject({ token: new URL(another.link).hash.slice(1) });
+  await expect(page.getByText('Hesabın etkin.')).toBeVisible();
 });
 
 test('parolasını unutan kişi yenisini belirler ve öteki cihazdaki oturumu kapanır', async ({
