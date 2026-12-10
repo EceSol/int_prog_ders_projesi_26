@@ -40,7 +40,22 @@ describe('veritabanı kuralları (uygulama kodundan bağımsız)', () => {
     await t.db.insert(auditLogs).values({ action: 'test.kayit', entityType: 'test' });
     expect(await violation(t.db.update(auditLogs).set({ action: 'degisti' }))).toBe(RESTRICT);
     expect(await violation(t.db.delete(auditLogs))).toBe(RESTRICT);
-    expect(await violation(t.db.execute(sql`truncate audit_logs`))).toBe(RESTRICT);
+  });
+
+  it('geçmiş tabloları toplu komutla da boşaltılamaz', async () => {
+    const tables = [
+      'audit_logs',
+      'theme_versions',
+      'application_status_history',
+      'earning_adjustments',
+      'attendance_changes',
+      'event_archives',
+      'earnings',
+    ];
+    for (const table of tables) {
+      const truncate = t.db.execute(sql`truncate ${sql.identifier(table)} cascade`);
+      expect(await violation(truncate), table).toBe(RESTRICT);
+    }
   });
 
   it('tema sürümü oluştuktan sonra değiştirilemez', async () => {
@@ -132,7 +147,9 @@ describe('veritabanı kuralları (uygulama kodundan bağımsız)', () => {
     expect(await update({ amountKurus: 1 })).toBe(RESTRICT);
     expect(await update({ approvedMinutes: 60 })).toBe(RESTRICT);
     expect(await update({ status: 'pending' })).toBe(RESTRICT);
+    expect(await update({ approvedAt: new Date(0) })).toBe(RESTRICT);
     expect(await violation(t.db.delete(earnings).where(eq(earnings.id, earningId)))).toBe(RESTRICT);
     expect(await update({ status: 'paid', paidAt: new Date() })).toBe('reddedilmedi');
+    expect(await update({ paidAt: new Date(0) })).toBe(RESTRICT);
   });
 });

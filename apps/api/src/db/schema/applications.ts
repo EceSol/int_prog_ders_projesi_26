@@ -163,7 +163,7 @@ export const applications = pgTable(
     // Taslak eksik olabilir; gönderilmiş başvuruda zorunlu alanların hepsi dolu olmak zorunda.
     check(
       'applications_complete_check',
-      sql`${t.status} in ('draft', 'withdrawn') or num_nulls(${t.category}, ${t.fullName}, ${t.studentNo}, ${t.phone}, ${t.facultyId}, ${t.departmentId}, ${t.classYear}, ${t.gpa}, ${t.transcriptFileId}, ${t.consentAt}, ${t.submittedAt}) = 0`,
+      sql`${t.status} in ('draft', 'withdrawn') or num_nulls(${t.category}, ${t.fullName}, ${t.studentNo}, ${t.phone}, ${t.facultyId}, ${t.departmentId}, ${t.classYear}, ${t.gpa}, ${t.transcriptFileId}, ${t.consentAt}, ${t.consentVersion}, ${t.submittedAt}) = 0`,
     ),
     // Değerlendirmeye geçen her başvurunun öğrenci durumu, şu anki belgesiyle onaylanmış olmalı.
     check(
