@@ -1,0 +1,163 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { and, eq, isNull, lt, not, or, type SQL, sql } from 'drizzle-orm';
+import { Liquid } from 'liquidjs';
+import { hasLiveJob, type JobAttempt } from '../../common/queue/queue.service.js';
+import { ENV, type Env } from '../../config/env.js';
+import { DB, type Db, type DbOrTx } from '../../db/client.js';
+import { emailDeliveries, emailTemplates, users } from '../../db/schema/index.js';
+import { TokensService } from '../auth/tokens.service.js';
+import { MailError, MailTransport } from './mail.transport.js';
+import { isMailTemplateKey, MAIL_TEMPLATES, type MailTemplate } from './templates.js';
+
+type Delivery = typeof emailDeliveries.$inferSelect;
+
+/** Sıradaki e-postaları gönderir. Yalnızca worker sürecinde çalışır. */
+@Injectable()
+export class MailProcessor {
+  private readonly logger = new Logger(MailProcessor.name);
+  /** Panelden yazılan şablon kod çalıştıramaz, dosya okuyamaz; işleme süresi ve belleği sınırlıdır. */
+  private readonly liquid = new Liquid({
+    templates: {},
+    ownPropertyOnly: true,
+    parseLimit: 50_000,
+    renderLimit: 500,
+    memoryLimit: 1_000_000,
+  });
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(ENV) private readonly env: Env,
+    private readonly tokens: TokensService,
+    private readonly transport: MailTransport,
+  ) {}
+
+  async process({ deliveryId }: { deliveryId: string }, attempt: JobAttempt): Promise<void> {
+    const delivery = await this.claim(deliveryId);
+    if (!delivery) return;
+    const { tokenId, failure } = await this.deliver(delivery);
+
+    if (!failure) {
+      // Bu yazma başarısız olursa kayıt 'sending' kalır ve "belirsiz"e düşer; giden e-posta yeniden gönderilmez.
+      await this.db.transaction(async (tx) => {
+        if (tokenId) await this.tokens.supersedeOlder(tx, tokenId);
+        await this.finish(tx, delivery.id, { status: 'accepted', acceptedAt: new Date(), lastError: null });
+      });
+      return;
+    }
+
+    const isUncertain = failure.kind === 'uncertain';
+    const willRetry = failure.kind === 'temporary' && !attempt.isLast;
+    if (tokenId && !isUncertain) await this.tokens.revoke(this.db, tokenId);
+    await this.finish(this.db, delivery.id, {
+      status: willRetry ? 'queued' : isUncertain ? 'uncertain' : 'failed',
+      lastError: failure.message,
+    });
+    if (willRetry) throw failure; // Kuyruk işi artan aralıklarla yeniden dener.
+  }
+
+  /**
+   * Worker son denemesinde çökerse kuyruk işi bir daha çağırmaz ve kayıt yarıda kalır. Zamanlı iş bunları kapatır:
+   * 'sending' gitmiş olabilir (belirsiz), 'queued' kesinlikle gitmemiştir (başarısız, panelden yeniden gönderilir).
+   * Worker uzun süre kapalı kalmışsa işi hâlâ kuyrukta olan kayda dokunulmaz: sırası gelince gönderilir.
+   */
+  async closeAbandoned(): Promise<void> {
+    const close = (from: 'sending' | 'queued', to: 'uncertain' | 'failed', condition?: SQL) =>
+      this.db
+        .update(emailDeliveries)
+        .set({ status: to, lastError: 'Gönderim yarıda kaldı' })
+        .where(
+          and(
+            eq(emailDeliveries.status, from),
+            lt(emailDeliveries.updatedAt, sql`now() - interval '30 minutes'`),
+            condition,
+          ),
+        );
+    await close('sending', 'uncertain');
+    await close('queued', 'failed', not(hasLiveJob('email.send', 'deliveryId', emailDeliveries.id)));
+  }
+
+  /** Hazırlar ve gönderir. Hata fırlatmaz: sonucun kaydı gönderimden ayrı ele alınır. */
+  private async deliver(delivery: Delivery): Promise<{ tokenId?: string; failure?: MailError }> {
+    let tokenId: string | undefined;
+    try {
+      const link = await this.createLink(delivery);
+      tokenId = link?.tokenId;
+      const message = await this.render(delivery, link?.url);
+      await this.transport.send({ ...message, to: delivery.toEmail, messageId: this.messageId(delivery) });
+      return { tokenId };
+    } catch (error) {
+      if (error instanceof MailError) return { tokenId, failure: error };
+      this.logger.error({ err: error, deliveryId: delivery.id }, 'E-posta hazırlanamadı');
+      return { tokenId, failure: new MailError('permanent', 'Şablon işlenemedi') };
+    }
+  }
+
+  /**
+   * Gönderimi üstlenir. Kayıt 'sending' durumunda bulunursa önceki worker gönderim sırasında çökmüştür:
+   * e-posta gitmiş olabilir, bu yüzden kendiliğinden tekrarlanmaz, panelde "belirsiz" görünür.
+   */
+  private async claim(id: string): Promise<Delivery | undefined> {
+    const [claimed] = await this.db
+      .update(emailDeliveries)
+      .set({ status: 'sending', attempts: sql`${emailDeliveries.attempts} + 1` })
+      .where(and(eq(emailDeliveries.id, id), eq(emailDeliveries.status, 'queued')))
+      .returning();
+    if (claimed) return claimed;
+    await this.db
+      .update(emailDeliveries)
+      .set({ status: 'uncertain', lastError: 'Gönderim yarıda kaldı' })
+      .where(and(eq(emailDeliveries.id, id), eq(emailDeliveries.status, 'sending')));
+    return undefined;
+  }
+
+  /** Jeton burada, gönderim anında üretilir: kuyrukta ve e-posta kaydında hiçbir zaman durmaz. */
+  private async createLink(delivery: Delivery): Promise<{ tokenId: string; url: string } | undefined> {
+    if (!delivery.userId || !isMailTemplateKey(delivery.templateKey)) return undefined;
+    const { link }: MailTemplate = MAIL_TEMPLATES[delivery.templateKey];
+    if (!link) return undefined;
+    const { id, token } = await this.tokens.issue(this.db, delivery.userId, link.purpose);
+    // Jeton # sonrasında: tarayıcı bu kısmı sunucuya göndermez, erişim loglarına ve Referer'a düşmez.
+    return { tokenId: id, url: `${this.env.APP_URL}${link.path}#${token}` };
+  }
+
+  private async render(delivery: Delivery, link?: string): Promise<{ subject: string; text: string }> {
+    if (!isMailTemplateKey(delivery.templateKey))
+      throw new Error(`Bilinmeyen şablon: ${delivery.templateKey}`);
+    const [custom] = await this.db
+      .select({ subject: emailTemplates.subject, body: emailTemplates.body })
+      .from(emailTemplates)
+      .where(
+        and(
+          eq(emailTemplates.key, delivery.templateKey),
+          delivery.eventId
+            ? or(eq(emailTemplates.eventId, delivery.eventId), isNull(emailTemplates.eventId))
+            : isNull(emailTemplates.eventId),
+        ),
+      )
+      .orderBy(sql`${emailTemplates.eventId} nulls last`)
+      .limit(1);
+    const template = custom ?? MAIL_TEMPLATES[delivery.templateKey];
+    const [user] = delivery.userId
+      ? await this.db.select({ name: users.name }).from(users).where(eq(users.id, delivery.userId))
+      : [];
+    const data = { ...delivery.data, name: user?.name ?? delivery.data.name ?? '', link };
+    const subject = String(await this.liquid.parseAndRender(template.subject, data));
+    return {
+      subject: subject.replace(/[\r\n]+/g, ' ').trim(),
+      text: String(await this.liquid.parseAndRender(template.body, data)),
+    };
+  }
+
+  /** Yeniden denemede aynı kimlik kullanılır: alıcı sunucu aynı e-postayı tanıyabilir. */
+  private messageId(delivery: Delivery) {
+    return `<${delivery.id}@${new URL(this.env.APP_URL).hostname}>`;
+  }
+
+  private async finish(
+    db: DbOrTx,
+    id: string,
+    values: Partial<Pick<Delivery, 'status' | 'acceptedAt' | 'lastError'>>,
+  ) {
+    await db.update(emailDeliveries).set(values).where(eq(emailDeliveries.id, id));
+  }
+}

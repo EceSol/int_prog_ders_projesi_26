@@ -1,0 +1,42 @@
+# Geliştirme servisleri. Uygulamalar bilgisayarda çalışır, yalnızca bağımlılıklar burada.
+# Portlar yalnızca bu bilgisayara açıktır (127.0.0.1).
+name: gamejam-dev
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: gamejam
+      POSTGRES_PASSWORD: gamejam
+      POSTGRES_DB: gamejam
+      TZ: UTC
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U gamejam -d gamejam']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Sahte e-posta kutusu: gönderilen her e-posta http://localhost:8025 adresinde görünür.
+  mailpit:
+    image: axllent/mailpit:v1.28
+    ports:
+      - '127.0.0.1:1025:1025'
+      - '127.0.0.1:8025:8025'
+
+  # Virüs tarayıcı 1 GB'tan fazla bellek ister; yalnızca gerektiğinde açılır:
+  #   docker compose -f infra/docker-compose.dev.yml --profile scan up -d
+  clamav:
+    image: clamav/clamav:stable
+    profiles: [scan]
+    ports:
+      - '127.0.0.1:3310:3310'
+    volumes:
+      - clamav-data:/var/lib/clamav
+
+volumes:
+  postgres-data:
+  clamav-data:

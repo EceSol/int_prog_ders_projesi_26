@@ -1,0 +1,42 @@
+import { z } from 'zod';
+
+const booleanFlag = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+/** Ortam değişkenleri. Eksik ya da hatalı ayarla uygulama hiç başlamaz. */
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().default(3001),
+    DATABASE_URL: z.string().startsWith('postgres'),
+    /** Tarayıcının gördüğü adres. Çerez, Origin kontrolü ve e-posta bağlantıları bunu kullanır. */
+    APP_URL: z.url().transform((value) => new URL(value).origin),
+    /** X-Forwarded-For başlığına güvenilen ağlar (Express "trust proxy" biçiminde). Docker ağında: uniquelocal */
+    TRUST_PROXY: z.string().default('loopback'),
+    AUTH_SECRET: z.string().min(32, 'AUTH_SECRET en az 32 karakter olmalı'),
+    SMTP_HOST: z.string().default('localhost'),
+    SMTP_PORT: z.coerce.number().int().default(1025),
+    SMTP_SECURE: booleanFlag.default(false),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASSWORD: z.string().optional(),
+    MAIL_FROM: z.string().default('Game Jam <no-reply@localhost>'),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  })
+  .refine((env) => env.NODE_ENV !== 'production' || env.APP_URL.startsWith('https://'), {
+    path: ['APP_URL'],
+    message: 'Üretimde APP_URL https:// ile başlamalı',
+  });
+
+export type Env = z.infer<typeof envSchema>;
+export const ENV = Symbol('ENV');
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  // .env dosyasındaki boş satırlar ("SMTP_USER=") verilmemiş sayılır.
+  const filled = Object.fromEntries(Object.entries(source).filter(([, value]) => value !== ''));
+  const result = envSchema.safeParse(filled);
+  if (!result.success) {
+    // Değerler değil yalnızca alan adları yazılır: gizli bilgi loga düşmez.
+    const problems = result.error.issues.map((issue) => `  ${issue.path.join('.')}: ${issue.message}`);
+    throw new Error(`Ortam ayarları geçersiz:\n${problems.join('\n')}`);
+  }
+  return result.data;
+}

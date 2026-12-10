@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796926288357,
+      "tag": "0000_ilk_sema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796926290800,
+      "tag": "0001_degismez_kayitlar",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796927802915,
+      "tag": "0002_onay_metni_zorunlu",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796927805182,
+      "tag": "0003_gecmis_korumasi",
+      "breakpoints": true
+    }
+  ]
+}
