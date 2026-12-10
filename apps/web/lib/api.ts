@@ -8,6 +8,7 @@ export interface ApiFailure {
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiFailure };
 
 const UNEXPECTED = 'Bir şeyler ters gitti. Biraz sonra yeniden dene.';
+const REQUEST_TIMEOUT_MS = 30_000;
 
 const failure = (code: string, message: string, fields: Record<string, string> = {}) =>
   ({ ok: false, error: { code, message, fields } }) as const;
@@ -27,12 +28,20 @@ export async function api<T = void>(
   try {
     response = await fetch(`/api${path}`, {
       method: options.method ?? 'GET',
+      // Yanıt gelmezse ekran sonsuza kadar beklemez; kullanıcı sonucu sayfayı yenileyerek görebilir.
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       ...(options.body === undefined
         ? {}
         : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(options.body) }),
     });
     text = await response.text(); // Bağlantı cevabın ortasında da kopabilir.
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      return failure(
+        'TIMEOUT',
+        'Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; sayfayı yenileyip kontrol et.',
+      );
+    }
     return failure('NETWORK', 'Sunucuya ulaşılamadı. İnternetini kontrol edip yeniden dene.');
   }
 
