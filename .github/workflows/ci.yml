@@ -29,5 +29,13 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      - name: Uçtan uca testler
+        run: |
+          sed -e "s|^AUTH_SECRET=.*|AUTH_SECRET=$(openssl rand -hex 32)|" \
+              -e "s|^SEED_PASSWORD=.*|SEED_PASSWORD=$(openssl rand -hex 12)|" .env.example > .env
+          pnpm dev:services
+          pnpm db:migrate
+          pnpm db:seed
+          pnpm --filter @gamejam/web --fail-if-no-match e2e
       - name: Bilinen açıklar (yüksek ve kritik)
         run: pnpm audit --prod --audit-level high

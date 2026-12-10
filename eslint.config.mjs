@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -8,14 +9,14 @@ export default tseslint.config(
       '**/.next/**',
       '**/node_modules/**',
       '**/next-env.d.ts',
-      '.claude/**',
-      '.impeccable/**',
+      '**/.claude/**',
+      '**/.impeccable/**',
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['apps/api/{src,test}/**/*.ts', 'packages/shared/src/**/*.ts'],
+    files: ['apps/api/{src,test}/**/*.ts', 'apps/web/**/*.{ts,tsx}', 'packages/shared/src/**/*.ts'],
     languageOptions: {
       parserOptions: {
         projectService: {
@@ -29,6 +30,14 @@ export default tseslint.config(
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': 'error',
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
+    },
+  },
+  { files: ['apps/web/{app,components,lib}/**/*.{ts,tsx}'], ...reactHooks.configs.flat.recommended },
+  {
+    files: ['apps/web/**/*.tsx'],
+    // onClick={async () => ...} React'te olağandır; hatayı api() zaten sonuç olarak döndürür.
+    rules: {
+      '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: { attributes: false } }],
     },
   },
 );

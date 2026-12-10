@@ -1,0 +1,53 @@
+import 'server-only';
+import type { EventRole, EventStatus, Page } from '@gamejam/shared';
+import { headers } from 'next/headers';
+import { cache } from 'react';
+import { API_URL } from './config';
+
+export interface Me {
+  id: string;
+  name: string;
+  email: string;
+  isAdmin: boolean;
+  scope: 'full' | 'applicant';
+  roles: {
+    eventId: string;
+    eventName: string;
+    eventSlug: string;
+    eventStatus: EventStatus;
+    role: EventRole;
+  }[];
+}
+
+export interface PublicEvent {
+  slug: string;
+  name: string;
+  year: number;
+  description: string | null;
+  location: string | null;
+  status: EventStatus;
+}
+
+/** Ziyaretçinin oturumunu ve IP'sini API'ye taşır; IP gitmezse hız sınırı bütün ziyaretçileri tek kişi sayar. */
+async function get(path: string): Promise<Response> {
+  const incoming = await headers();
+  const forwarded = new Headers();
+  for (const name of ['cookie', 'x-forwarded-for']) {
+    const value = incoming.get(name);
+    if (value) forwarded.set(name, value);
+  }
+  return fetch(`${API_URL}/api${path}`, { headers: forwarded, cache: 'no-store' });
+}
+
+async function read<T>(response: Response): Promise<T> {
+  if (!response.ok) throw new Error(`API ${response.status}: ${new URL(response.url).pathname}`);
+  return (await response.json()) as T;
+}
+
+/** Oturum yoksa null. Aynı istek içinde kaç kez çağrılırsa çağrılsın API'ye bir kez gider. */
+export const getMe = cache(async (): Promise<Me | null> => {
+  const response = await get('/me');
+  return response.status === 401 ? null : read<Me>(response);
+});
+
+export const listPublicEvents = async () => read<Page<PublicEvent>>(await get('/events?pageSize=50'));

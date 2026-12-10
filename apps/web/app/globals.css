@@ -1,0 +1,102 @@
+@import 'tailwindcss';
+
+/* Renkler BAÜN kurumsal kimliğinden. Görünümün bütün değerleri bu dosyadadır. */
+:root {
+  color-scheme: light dark;
+
+  --ground: light-dark(#f3f5f9, #14112f);
+  --surface: light-dark(#ffffff, #1d1942);
+  --ink: light-dark(#201a4a, #f0effa);
+  --ink-soft: light-dark(#55597a, #b9b6d6);
+  --line: light-dark(#d5dae5, #37316b);
+  --field: light-dark(#767b99, #8580b5);
+  --action: light-dark(#007a75, #2db6bc);
+  --action-strong: light-dark(#005f5b, #5fd0d4);
+  --on-action: light-dark(#ffffff, #0b1f20);
+  --danger: light-dark(#b3261e, #ffb4ab);
+  --danger-ground: light-dark(#fdecea, #43202f);
+  --success-ground: light-dark(#e2f4f2, #12393f);
+
+  --loom: #302768;
+  --loom-deep: #231c4f;
+}
+
+@theme inline {
+  --font-sans: var(--font-sofia), system-ui, sans-serif;
+
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-field: var(--field);
+  --color-action: var(--action);
+  --color-action-strong: var(--action-strong);
+  --color-on-action: var(--on-action);
+  --color-danger: var(--danger);
+  --color-danger-ground: var(--danger-ground);
+  --color-success-ground: var(--success-ground);
+
+  --color-loom: var(--loom);
+  --color-loom-deep: var(--loom-deep);
+  --color-knot-turquoise: #2db6bc;
+  --color-knot-orange: #f28f25;
+  --color-knot-yellow: #eaea92;
+  --color-knot-mist: #a9b9c3;
+  --color-knot-green: #00706b;
+
+  --radius-control: 0.375rem;
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    background: var(--ground);
+    color: var(--ink);
+    accent-color: var(--action);
+    caret-color: var(--action);
+    scrollbar-color: var(--field) transparent;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    font-size: 1.0625rem;
+    line-height: 1.5;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  ::selection {
+    background: #2db6bc;
+    color: #0b1f20;
+  }
+  :focus-visible {
+    outline: 3px solid var(--action);
+    outline-offset: 2px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Dokunmamış kısımda çözgü ipleri görünür. */
+@utility warp {
+  background: repeating-linear-gradient(90deg, #4a4188 0 1px, transparent 1px 8px) var(--loom-deep);
+}
+
+/* Halı tezgâhta aşağıdan yukarı, sıra sıra dokunur. Yalnızca ilk açılışta bir kez. */
+@utility weave-in {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: weave 3.2s steps(111) both;
+  }
+}
+
+@keyframes weave {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
