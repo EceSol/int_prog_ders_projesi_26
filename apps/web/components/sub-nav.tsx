@@ -11,7 +11,7 @@ export function SubNav({
   label: string;
   items: readonly { href: string; label: string }[];
 }) {
-  const pathname = usePathname();
+  const pathname = usePathname().toLowerCase(); // Adresteki kimlik büyük harfle yazılmış olabilir.
   const [first] = items;
   return (
     <nav aria-label={label} className="mt-6 border-b border-line">

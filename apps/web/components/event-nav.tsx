@@ -6,7 +6,8 @@ import type { EventNavItem } from '@/lib/event-nav';
 
 /** Masaüstünde sol sütun, telefonda yana kayan sekmeler. Bulunulan bölüm aria-current ile işaretlenir. */
 export function EventNav({ base, items }: { base: string; items: readonly EventNavItem[] }) {
-  const pathname = usePathname();
+  // Adresteki kimlik büyük harfle de yazılmış olabilir; API'nin döndürdüğü kimlik hep küçük harftir.
+  const pathname = usePathname().toLowerCase();
   return (
     <nav aria-label="Etkinlik bölümleri" className="-mx-5 mt-4 sm:-mx-8 lg:mx-0">
       <ul className="flex gap-1 overflow-x-auto px-5 pb-1 sm:px-8 lg:flex-col lg:overflow-visible lg:px-0">

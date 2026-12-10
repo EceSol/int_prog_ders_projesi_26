@@ -19,7 +19,7 @@ export default async function EventLayout({
     <div className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10">
       <div className="lg:sticky lg:top-6 lg:self-start">
         <p className="text-[0.9375rem] font-semibold text-ink-soft">{event.year}</p>
-        <p className="text-lg leading-snug font-bold">{event.name}</p>
+        <p className="text-lg leading-snug font-bold wrap-anywhere">{event.name}</p>
         <EventNav base={`/panel/${event.id}`} items={visibleNav(event.roles, event.isAdmin)} />
       </div>
       <div className="mt-8 lg:mt-0">
