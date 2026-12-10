@@ -36,6 +36,13 @@
       "when": 1796939406763,
       "tag": "0004_github_onbellegi",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796940724978,
+      "tag": "0005_sonuc_aciklama",
+      "breakpoints": true
     }
   ]
 }

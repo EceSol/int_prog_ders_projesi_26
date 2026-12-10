@@ -1,0 +1,82 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { notFound } from '../../common/errors/app-error.js';
+import type { DbOrTx } from '../../db/client.js';
+import { eventSettings, eventStages } from '../../db/schema/index.js';
+
+const HOUR = 3_600_000;
+
+/** Davet kurallarını belirleyen ayarlar ve veritabanı saati. Bütün süre karşılaştırmaları bu saatle yapılır. */
+export interface AdmissionLimits {
+  now: Date;
+  invitationHours: number;
+  minResponseHours: number;
+  autoInviteWaitlist: boolean;
+  showWaitlistRank: boolean;
+  attendanceThreshold: number;
+  selectionResultsAt: Date | null;
+  /** Bu andan sonra yedek daveti çıkmaz. Ayar boşsa eğitimin başladığı an. */
+  waitlistCutoff: Date | null;
+  /** Davetlere verilebilecek en geç yanıt anı. Ayar boşsa eğitimin başladığı an. */
+  lastResponse: Date | null;
+}
+
+export async function loadLimits(db: DbOrTx, eventId: string): Promise<AdmissionLimits> {
+  const [row] = await db
+    .select({
+      settings: eventSettings,
+      trainingStartsAt: eventStages.startsAt,
+      now: sql<string>`now()`.mapWith((value: string | Date) => new Date(value)),
+    })
+    .from(eventSettings)
+    .leftJoin(
+      eventStages,
+      and(eq(eventStages.eventId, eventSettings.eventId), eq(eventStages.stage, 'training')),
+    )
+    .where(eq(eventSettings.eventId, eventId));
+  if (!row) throw notFound('Etkinlik');
+  const { settings, trainingStartsAt } = row;
+  return {
+    now: row.now,
+    invitationHours: settings.invitationHours,
+    minResponseHours: settings.minResponseHours,
+    autoInviteWaitlist: settings.autoInviteWaitlist,
+    showWaitlistRank: settings.showWaitlistRank,
+    attendanceThreshold: settings.attendanceThreshold,
+    selectionResultsAt: settings.selectionResultsAt,
+    waitlistCutoff: settings.lastWaitlistInviteAt ?? trainingStartsAt,
+    lastResponse: settings.lastResponseAt ?? trainingStartsAt,
+  };
+}
+
+/** Yedekten yeni davet çıkabilir mi: kesim tarihi geçmemiş ve son yanıta en az yanıt süresi kalmış olmalı. */
+export function waitlistOpen(l: AdmissionLimits): boolean {
+  const beforeCutoff = !l.waitlistCutoff || l.now < l.waitlistCutoff;
+  const timeLeft = !l.lastResponse || l.lastResponse.getTime() - l.now.getTime() >= l.minResponseHours * HOUR;
+  return beforeCutoff && timeLeft;
+}
+
+/**
+ * Davet hâlâ yanıtlanabilir mi? Okumada saate bakılır: worker durumu henüz "süresi doldu" yapmamış olsa da
+ * süresi geçen davet kabul edilmez. E-postası hiç gönderilemeyen davetin üst sınırı son yanıt anıdır.
+ */
+export function invitationDue(
+  invitation: { status: string; sentAt: Date | null; expiresAt: Date | null },
+  l: AdmissionLimits,
+): boolean {
+  if (invitation.status !== 'pending') return false;
+  if (invitation.expiresAt) return invitation.expiresAt <= l.now;
+  return invitation.sentAt === null && l.lastResponse !== null && l.lastResponse <= l.now;
+}
+
+/**
+ * Yanıt süresinin bittiği an. Süre e-postanın kabul edildiği an başlar; son yanıt tarihini aşmaz ama
+ * gecikmeli giden e-postada kişiye en az yanıt süresi kadar zaman tanınır (e-posta yüzünden hak kaybı olmaz).
+ */
+export function responseDeadline(l: AdmissionLimits): Date {
+  const full = l.now.getTime() + l.invitationHours * HOUR;
+  if (!l.lastResponse) return new Date(full);
+  const floor = l.now.getTime() + l.minResponseHours * HOUR;
+  return new Date(Math.min(full, Math.max(l.lastResponse.getTime(), floor)));
+}
+
+export const REMINDER_BEFORE_MS = 24 * HOUR;

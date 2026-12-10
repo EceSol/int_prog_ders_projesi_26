@@ -6,6 +6,7 @@ import { ENV, type Env } from '../../config/env.js';
 import { DB, type Db, type DbOrTx } from '../../db/client.js';
 import { emailDeliveries, emailTemplates, users } from '../../db/schema/index.js';
 import { TokensService } from '../auth/tokens.service.js';
+import { MailHooks } from './mail.hooks.js';
 import { MailError, MailTransport } from './mail.transport.js';
 import { isMailTemplateKey, MAIL_TEMPLATES, type MailTemplate } from './templates.js';
 
@@ -29,6 +30,7 @@ export class MailProcessor {
     @Inject(ENV) private readonly env: Env,
     private readonly tokens: TokensService,
     private readonly transport: MailTransport,
+    private readonly hooks: MailHooks,
   ) {}
 
   async process({ deliveryId }: { deliveryId: string }, attempt: JobAttempt): Promise<void> {
@@ -41,6 +43,7 @@ export class MailProcessor {
       await this.db.transaction(async (tx) => {
         if (tokenId) await this.tokens.supersedeOlder(tx, tokenId);
         await this.finish(tx, delivery.id, { status: 'accepted', acceptedAt: new Date(), lastError: null });
+        await this.hooks.runAccepted(tx, delivery.templateKey, delivery);
       });
       return;
     }
@@ -140,7 +143,8 @@ export class MailProcessor {
     const [user] = delivery.userId
       ? await this.db.select({ name: users.name }).from(users).where(eq(users.id, delivery.userId))
       : [];
-    const data = { ...delivery.data, name: user?.name ?? delivery.data.name ?? '', link };
+    // Başvurudaki ad hesaptaki addan önce gelir: başvuru sahibinin hesabında ad henüz olmayabilir.
+    const data = { ...delivery.data, name: delivery.data.name || user?.name || '', link };
     const subject = String(await this.liquid.parseAndRender(template.subject, data));
     return {
       subject: subject.replace(/[\r\n]+/g, ' ').trim(),

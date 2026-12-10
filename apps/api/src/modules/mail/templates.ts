@@ -47,6 +47,83 @@ Başvurunu doldurmak ya da durumunu görmek için bağlantıyı aç:
 Bağlantı 30 dakika geçerli ve yalnızca bir kez kullanılabilir.`,
     link: { purpose: 'applicant_sign_in', path: '/basvuru/giris' },
   },
+  invitation_activate: {
+    label: 'Katılım daveti (yeni hesap)',
+    subject: '{{ eventName }}: katılım davetin',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} için {{ category }} kategorisinde seçildin. Tebrikler!
+
+Daveti yanıtlamak için önce hesabını etkinleştir: parolanı belirle, sonra katılıp katılmayacağını bildir.
+
+{{ link }}
+
+Yanıt süren {{ hours }} saat ve bu e-postanın gönderildiği anda başladı. Süre içinde yanıt vermezsen yerin
+yedek listedeki sıradaki kişiye geçer. Bağlantı yalnızca bir kez kullanılabilir; süresi geçerse giriş sayfasındaki
+"Parolamı unuttum" bağlantısıyla yenisini isteyebilirsin.`,
+    link: { purpose: 'account_activation', path: '/hesap/etkinlestir' },
+  },
+  invitation: {
+    label: 'Katılım daveti (hesabı olan)',
+    subject: '{{ eventName }}: katılım davetin',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} için {{ category }} kategorisinde seçildin. Tebrikler!
+
+Hesabınla giriş yapıp katılıp katılmayacağını bildir:
+
+{{ url }}
+
+Yanıt süren {{ hours }} saat ve bu e-postanın gönderildiği anda başladı. Süre içinde yanıt vermezsen yerin
+yedek listedeki sıradaki kişiye geçer.`,
+  },
+  invitation_reminder: {
+    label: 'Davet hatırlatması',
+    subject: '{{ eventName }}: davetinin süresi doluyor',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} davetine henüz yanıt vermedin. Yanıt süren {{ expiresAt }} tarihinde doluyor.
+
+{{ url }}`,
+  },
+  result_waitlisted: {
+    label: 'Sonuç: yedek liste',
+    subject: '{{ eventName }}: başvurunun sonucu',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} başvurun değerlendirildi. {{ category }} kategorisinde yedek listedesin{{ rankText }}.
+
+Bir yer açılırsa sana davet e-postası gelecek. Başvurunun durumunu her zaman buradan görebilirsin:
+
+{{ url }}`,
+  },
+  result_rejected: {
+    label: 'Sonuç: kabul edilmedi',
+    subject: '{{ eventName }}: başvurunun sonucu',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} başvurun değerlendirildi. Bu yıl kontenjan sınırlı olduğu için seni aralarına alamadık.
+
+İlgin için teşekkür ederiz. Gelecek yıl yeniden başvurursan bu başvurun değerlendirmede dikkate alınır.`,
+  },
+  waitlist_closed: {
+    label: 'Yedek liste kapandı',
+    subject: '{{ eventName }}: yedek liste kapandı',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} için yedek davetleri sona erdi ve kontenjan doldu. Bu yıl sana yer açılamadı.
+
+İlgin için teşekkür ederiz. Gelecek yıl yeniden başvurursan bu başvurun değerlendirmede dikkate alınır.`,
+  },
+  participation_confirmed: {
+    label: 'Katılım onayı',
+    subject: '{{ eventName }}: katılımın onaylandı',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} katılımın onaylandı. Eğitim programı ve duyurular panelinde:
+
+{{ url }}`,
+  },
 } as const satisfies Record<string, MailTemplate>;
 
 export type MailTemplateKey = keyof typeof MAIL_TEMPLATES;
