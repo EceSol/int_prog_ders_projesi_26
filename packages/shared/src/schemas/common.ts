@@ -32,3 +32,34 @@ export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Renk #RRGGB
 
 /** Gerekçe isteyen işlemler (elle seçim, iptal, düzeltme) için ortak alan. */
 export const reasonSchema = z.string().trim().min(5, 'Gerekçe en az 5 karakter olmalı').max(500);
+
+/** Formdan gelen boş metin "değer yok" demektir: isteğe bağlı alanlarda null'a çevrilir. */
+export const blankToNull = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? null : value;
+
+export const blankToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+/** Liste alanı: formda virgül, boşluk ya da satır sonuyla ayrılmış metin gelir, API'de dizi. */
+export const toList = (value: unknown) =>
+  typeof value === 'string' ? value.split(/[\s,;]+/).filter(Boolean) : value;
+
+/**
+ * Tam sayı alanı. Formdan metin gelir: boş bırakılan alan 0 sayılmaz, hata verir.
+ * JSON'daki sayı olduğu gibi geçer.
+ */
+export const wholeNumber = (min: number, max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' ? (value.trim() === '' ? null : Number(value.trim())) : value),
+    z
+      .number({ error: 'Bir sayı gir' })
+      .int('Tam sayı gir')
+      .min(min, `En az ${min} olabilir`)
+      .max(max, `En fazla ${max} olabilir`),
+  );
+
+/** Evet/hayır alanı. Formdaki onay kutusu "true" ya da "false" metni gönderir. */
+export const yesNo = z.preprocess(
+  (value) => (value === 'true' ? true : value === 'false' ? false : value),
+  z.boolean({ error: 'Evet ya da hayır seç' }),
+);
