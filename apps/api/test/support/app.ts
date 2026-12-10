@@ -45,10 +45,10 @@ export const MALWARE_MARKER = 'GAMEJAM-ZARARLI-TEST-ICERIGI';
 export class FakeScanner extends FileScanner {
   failure: Error | undefined;
 
-  override async scan(content: Readable): Promise<ScanResult> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of content) chunks.push(chunk as Buffer);
+  override async scan(open: () => Readable): Promise<ScanResult> {
     if (this.failure) throw this.failure;
+    const chunks: Buffer[] = [];
+    for await (const chunk of open()) chunks.push(chunk as Buffer);
     return Buffer.concat(chunks).includes(MALWARE_MARKER)
       ? { infected: true, signature: 'Gamejam.Test.Isaret' }
       : { infected: false };

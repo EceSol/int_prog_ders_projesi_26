@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
-import { readdir } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLogs, events, eventSettings, files, storageUsage } from '../src/db/schema/index.js';
 import { ScanUnavailableError } from '../src/modules/files/file-scanner.js';
@@ -153,6 +154,51 @@ describe('dosya yükleme ve tarama', () => {
     const outsider = (await organizerOf(other.id)).client;
     expect((await outsider.get(`/api/files/${body.id}`)).status).toBe(404);
     expect((await juryClient.get(`/api/files/${body.id}`)).status).toBe(404);
+  });
+
+  it('Türkçe dosya adı bozulmadan saklanır ve indirme başlığına doğru yazılır', async () => {
+    const event = await t.createEvent();
+    const { client } = await organizerOf(event.id);
+    const { body } = await client.upload(themeUpload(event.id), {
+      name: 'Öğrenci Şenliği.png',
+      content: PNG,
+    });
+    expect(body.originalName).toBe('Öğrenci Şenliği.png');
+    await scan(body.id);
+    const download = await client.get(`/api/files/${body.id}`);
+    expect(download.headers.get('content-disposition')).toContain(
+      `filename*=UTF-8''${encodeURIComponent('Öğrenci Şenliği.png')}`,
+    );
+  });
+
+  it('diskte bulunamayan dosya worker sürecini düşürmez; denemeler bitince taranamadı olur, sonra yeniden kuyruğa alınır', async () => {
+    const event = await t.createEvent();
+    const { client } = await organizerOf(event.id);
+    const { body } = await client.upload(themeUpload(event.id), { name: 'a.png', content: PNG });
+    const row = await fileRow(body.id);
+    const stored = path.join(t.env.STORAGE_DIR, row.storageKey);
+    const { rm } = await import('node:fs/promises');
+    await rm(stored);
+    await expect(scan(body.id)).rejects.toThrow();
+    await scan(body.id, true);
+    expect((await fileRow(body.id)).status).toBe('scan_failed');
+
+    await writeFile(stored, PNG); // Disk geri geldi.
+    await t.app.get(FilesProcessor).retryFailed();
+    expect((await fileRow(body.id)).status).toBe('quarantined');
+    await scan(body.id);
+    expect((await fileRow(body.id)).status).toBe('clean');
+  });
+
+  it('reddedilen dosyanın içeriği silinemediyse sonraki denemede silinir', async () => {
+    const event = await t.createEvent();
+    const { client } = await organizerOf(event.id);
+    const { body } = await client.upload(themeUpload(event.id), { name: 'a.png', content: PNG });
+    const row = await fileRow(body.id);
+    await t.db.update(files).set({ status: 'rejected', deletedAt: new Date() }).where(eq(files.id, row.id));
+    expect(await readdir(t.env.STORAGE_DIR)).toContain(row.storageKey);
+    await scan(row.id);
+    expect(await readdir(t.env.STORAGE_DIR)).not.toContain(row.storageKey);
   });
 
   it('tema görseli herkese ancak etkinlik yayındayken açılır', async () => {

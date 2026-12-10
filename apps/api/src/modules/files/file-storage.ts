@@ -1,6 +1,6 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { createReadStream } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { ENV, type Env } from '../../config/env.js';
@@ -24,12 +24,24 @@ export class LocalFileStorage extends FileStorage implements OnModuleInit {
     this.root = path.resolve(env.STORAGE_DIR);
   }
 
+  /**
+   * Klasör ve dosyalar yalnızca sunucu kullanıcısına açıktır: sunucudaki başka bir hesap transkriptleri
+   * yetki kontrolünü atlayıp okuyamaz. Windows'ta bu izinler NTFS ACL ile verilir (README, kurulum).
+   */
   async onModuleInit() {
-    await mkdir(this.root, { recursive: true });
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32') await chmod(this.root, 0o700);
   }
 
   async write(key: string, content: Buffer) {
-    await writeFile(this.pathOf(key), content, { flag: 'wx' }); // Var olan dosyanın üzerine yazmaz.
+    const file = this.pathOf(key);
+    try {
+      await writeFile(file, content, { flag: 'wx', mode: 0o600 }); // Var olan dosyanın üzerine yazmaz.
+    } catch (error) {
+      // Disk dolarsa yarım kalan dosya silinir; zaten var olan (başkasının) dosyaya dokunulmaz.
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await rm(file, { force: true });
+      throw error;
+    }
   }
 
   read(key: string): Readable {

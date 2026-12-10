@@ -12,6 +12,7 @@ export const FileUpload = (purpose: UploadPurpose) =>
     UseInterceptors(
       // Depolama verilmediği için multer dosyayı bellekte tutar; diske FilesService denetimden sonra yazar.
       FileInterceptor('file', {
+        defParamCharset: 'utf8', // "Öğrenci.pdf" bozulmadan gelir.
         limits: { fileSize: FILE_RULES[purpose].maxBytes, files: 1, fields: 0, parts: 1 },
       }),
     ),

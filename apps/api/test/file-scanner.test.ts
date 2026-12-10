@@ -71,7 +71,7 @@ describe('ClamAV istemcisi', () => {
     const scanner = await scannerFor(fake);
     const content = Buffer.alloc(200_000, 7);
     expect(
-      await scanner.scan(Readable.from([content.subarray(0, 70_000), content.subarray(70_000)])),
+      await scanner.scan(() => Readable.from([content.subarray(0, 70_000), content.subarray(70_000)])),
     ).toEqual({
       infected: false,
     });
@@ -82,7 +82,7 @@ describe('ClamAV istemcisi', () => {
     const scanner = await scannerFor(
       fakeClamd({ version: fresh(), verdict: () => 'stream: Win.Test.EICAR_HDB-1 FOUND' }),
     );
-    expect(await scanner.scan(Readable.from([Buffer.from('x')]))).toEqual({
+    expect(await scanner.scan(() => Readable.from([Buffer.from('x')]))).toEqual({
       infected: true,
       signature: 'Win.Test.EICAR_HDB-1',
     });
@@ -92,17 +92,39 @@ describe('ClamAV istemcisi', () => {
     const scanner = await scannerFor(
       fakeClamd({ version: 'ClamAV 1.4.1/27000/Mon Jan  5 09:24:01 2026', verdict: () => 'stream: OK' }),
     );
-    await expect(scanner.scan(Readable.from([Buffer.from('x')]))).rejects.toThrow(ScanUnavailableError);
+    await expect(scanner.scan(() => Readable.from([Buffer.from('x')]))).rejects.toThrow(ScanUnavailableError);
   });
 
   it('tarayıcıya ulaşılamazsa ya da cevap anlaşılmazsa taranmış saymaz', async () => {
     const scanner = await scannerFor(
       fakeClamd({ version: fresh(), verdict: () => 'INSTREAM size limit exceeded. ERROR' }),
     );
-    await expect(scanner.scan(Readable.from([Buffer.from('x')]))).rejects.toThrow(ScanUnavailableError);
+    await expect(scanner.scan(() => Readable.from([Buffer.from('x')]))).rejects.toThrow(ScanUnavailableError);
     await new Promise<void>((resolve) => server!.close(() => resolve()));
     server = undefined;
-    await expect(scanner.scan(Readable.from([Buffer.from('x')]))).rejects.toThrow(ScanUnavailableError);
+    await expect(scanner.scan(() => Readable.from([Buffer.from('x')]))).rejects.toThrow(ScanUnavailableError);
+  });
+
+  it('dosya okunamazsa hata taramanın sonucu olur, süreci düşürmez', async () => {
+    const scanner = await scannerFor(fakeClamd({ version: fresh(), verdict: () => 'stream: OK' }));
+    const { createReadStream } = await import('node:fs');
+    await expect(scanner.scan(() => createReadStream('C:/yok/olmayan-dosya'))).rejects.toThrow(
+      ScanUnavailableError,
+    );
+  });
+
+  it('imzalar eskiyse dosya hiç açılmaz', async () => {
+    const scanner = await scannerFor(
+      fakeClamd({ version: 'ClamAV 1.4.1/27000/Mon Jan  5 09:24:01 2026', verdict: () => 'stream: OK' }),
+    );
+    let opened = false;
+    await expect(
+      scanner.scan(() => {
+        opened = true;
+        return Readable.from([Buffer.from('x')]);
+      }),
+    ).rejects.toThrow(ScanUnavailableError);
+    expect(opened).toBe(false);
   });
 
   it('imza tarihini okur', () => {

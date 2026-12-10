@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { AuditService } from '../../common/audit/audit.service.js';
-import type { JobAttempt } from '../../common/queue/queue.service.js';
+import { type JobAttempt, QueueService } from '../../common/queue/queue.service.js';
 import { DB, type Db } from '../../db/client.js';
 import { files, storageUsage } from '../../db/schema/index.js';
 import { FileScanner } from './file-scanner.js';
@@ -17,18 +17,18 @@ export class FilesProcessor {
     private readonly storage: FileStorage,
     private readonly scanner: FileScanner,
     private readonly audit: AuditService,
+    private readonly queue: QueueService,
   ) {}
 
   async process({ fileId }: { fileId: string }, attempt: JobAttempt): Promise<void> {
-    const [file] = await this.db
-      .select()
-      .from(files)
-      .where(and(eq(files.id, fileId), eq(files.status, 'quarantined')));
-    if (!file) return; // Daha önce taranmış ya da silinmiş.
+    const [file] = await this.db.select().from(files).where(eq(files.id, fileId));
+    // Reddedilmiş ama içeriği silinememiş olabilir (disk hatası, worker kapandı): silme yeniden denenir.
+    if (file?.status === 'rejected') return this.storage.remove(file.storageKey);
+    if (file?.status !== 'quarantined') return; // Daha önce taranmış ya da yok.
 
     let result;
     try {
-      result = await this.scanner.scan(this.storage.read(file.storageKey));
+      result = await this.scanner.scan(() => this.storage.read(file.storageKey));
     } catch (error) {
       const detail = error instanceof Error ? error.message.slice(0, 200) : 'Tarama yapılamadı';
       if (!attempt.isLast) throw error; // Kuyruk artan aralıklarla yeniden dener; dosya karantinada bekler.
@@ -74,6 +74,18 @@ export class FilesProcessor {
       });
       return true;
     });
-    if (removed) await this.storage.remove(file.storageKey);
+    if (removed) await this.storage.remove(file.storageKey); // Hata verirse iş yeniden denenir (yukarıdaki ilk kontrol).
+  }
+
+  /** Tarama denemeleri tükenen dosyalar karantinaya geri alınır: tarayıcı düzelince kendiliğinden taranır. */
+  async retryFailed(): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const failed = await tx
+        .update(files)
+        .set({ status: 'quarantined', scanDetail: null })
+        .where(and(eq(files.status, 'scan_failed'), isNull(files.deletedAt)))
+        .returning({ id: files.id });
+      for (const { id } of failed) await this.queue.send(tx, 'file.scan', { fileId: id });
+    });
   }
 }

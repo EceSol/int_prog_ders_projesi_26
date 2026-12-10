@@ -19,4 +19,5 @@ await queue.work('email.send', (data, attempt) => mail.process(data, attempt));
 await queue.schedule('email.close-abandoned', '*/10 * * * *', () => mail.closeAbandoned());
 const scanner = app.get(FilesProcessor);
 await queue.work('file.scan', (data, attempt) => scanner.process(data, attempt));
+await queue.schedule('file.retry-failed', '17 * * * *', () => scanner.retryFailed());
 logger.log('Worker hazır', 'Worker');

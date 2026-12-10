@@ -9,7 +9,11 @@ export type ScanResult = { infected: false } | { infected: true; signature: stri
 export class ScanUnavailableError extends Error {}
 
 export abstract class FileScanner {
-  abstract scan(content: Readable): Promise<ScanResult>;
+  /**
+   * open() yalnızca tarayıcı hazır olduğunda çağrılır ve açılan akış her durumda kapatılır: dosya okunamazsa
+   * hata taramanın sonucu olarak döner, ortak worker sürecini düşürmez.
+   */
+  abstract scan(open: () => Readable): Promise<ScanResult>;
 }
 
 const TIMEOUT_MS = 60_000;
@@ -25,20 +29,25 @@ export class ClamAvScanner extends FileScanner {
     super();
   }
 
-  async scan(content: Readable): Promise<ScanResult> {
+  async scan(open: () => Readable): Promise<ScanResult> {
     await this.checkSignatures();
     const reply = await this.exchange(async (socket) => {
-      socket.write('zINSTREAM\0');
-      for await (const chunk of content) {
-        const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
-        for (let offset = 0; offset < data.length; offset += CHUNK) {
-          const part = data.subarray(offset, offset + CHUNK);
-          const size = Buffer.alloc(4);
-          size.writeUInt32BE(part.length);
-          if (!socket.write(Buffer.concat([size, part]))) await once(socket, 'drain');
+      const content = open();
+      try {
+        socket.write('zINSTREAM\0');
+        for await (const chunk of content) {
+          const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+          for (let offset = 0; offset < data.length; offset += CHUNK) {
+            const part = data.subarray(offset, offset + CHUNK);
+            const size = Buffer.alloc(4);
+            size.writeUInt32BE(part.length);
+            await write(socket, Buffer.concat([size, part]));
+          }
         }
+        await write(socket, Buffer.alloc(4));
+      } finally {
+        content.destroy();
       }
-      socket.write(Buffer.alloc(4));
     });
     return parseScanReply(reply);
   }
@@ -98,9 +107,18 @@ export function parseSignatureDate(reply: string): Date | undefined {
   );
 }
 
-function once(socket: Socket, event: 'drain') {
+/** Yazar; arabellek doluysa boşalmasını bekler. Bağlantı bu arada kapanırsa ya da hata verirse bekleme biter. */
+function write(socket: Socket, data: Buffer): Promise<void> {
+  if (socket.write(data)) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
-    socket.once(event, resolve);
-    socket.once('error', reject);
+    const settle = (error?: Error) => {
+      socket.off('drain', onDrain).off('error', onError).off('close', onClose);
+      if (error) reject(error);
+      else resolve();
+    };
+    const onDrain = () => settle();
+    const onError = (error: Error) => settle(error);
+    const onClose = () => settle(new ScanUnavailableError('Tarayıcı bağlantısı kapandı'));
+    socket.on('drain', onDrain).on('error', onError).on('close', onClose);
   });
 }
