@@ -175,3 +175,29 @@ export const selectionEntries = pgTable(
     check('selection_entries_manual_check', sql`not ${t.isManual} or ${t.manualReason} is not null`),
   ],
 );
+
+/** Değerlendiriciye bilgi olarak gösterilen GitHub özeti. Otomatik puana dönüşmez. */
+export interface GithubSummary {
+  publicRepos: number;
+  followers: number;
+  /** Depo sayısına göre en çok kullanılan diller. */
+  languages: Record<string, number>;
+  /** En son güncellenen deponun zamanı (ISO). */
+  lastPushAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * GitHub API'den alınan son özet. GitHub yanıt vermezse (kesinti, kota) bu kayıt gösterilir:
+ * değerlendirme durmaz, eksik veri sıfır puana çevrilmez (kabul testi 21).
+ */
+export const githubProfiles = pgTable('github_profiles', {
+  /** Küçük harfe çevrilmiş kullanıcı adı. */
+  username: text().primaryKey(),
+  summary: jsonb().$type<GithubSummary>(),
+  /** Son başarılı sorgu. Boşsa hiç alınamadı. */
+  fetchedAt: ts(),
+  lastAttemptAt: ts().notNull(),
+  /** 'not_found' | 'unavailable' | 'rate_limited' */
+  lastError: text(),
+});

@@ -51,3 +51,21 @@ export const getMe = cache(async (): Promise<Me | null> => {
 });
 
 export const listPublicEvents = async () => read<Page<PublicEvent>>(await get('/events?pageSize=50'));
+
+export interface PanelEvent {
+  id: string;
+  slug: string;
+  name: string;
+  year: number;
+  status: EventStatus;
+  /** Kişinin bu etkinlikteki rolleri; sistem yöneticisinde boş olabilir. */
+  roles: EventRole[];
+  isAdmin: boolean;
+}
+
+/** Kişinin göremediği, olmayan ya da bozuk kimlikli etkinlik için null: üçü dışarıdan ayırt edilmez. */
+export const getPanelEvent = cache(async (eventId: string): Promise<PanelEvent | null> => {
+  const response = await get(`/events/${encodeURIComponent(eventId)}`);
+  if ([400, 401, 403, 404].includes(response.status)) return null;
+  return read<PanelEvent>(response);
+});

@@ -56,6 +56,21 @@ describe('kabul testi 07: yetkisiz etkinliğe erişim engellenir', () => {
   });
 });
 
+describe('panelin etkinlik çerçevesi', () => {
+  it('etkinlikte rolü olan kişi kendi rollerini görür, rolü olmayan giremez', async () => {
+    const [mine, other] = [await t.createEvent(), await t.createEvent()];
+    const user = await t.createUser();
+    await t.grant(user.id, mine.id, 'jury');
+    await t.grant(user.id, mine.id, 'instructor');
+    const client = await t.signIn(user);
+    const response = await client.get(`/api/events/${mine.id}`);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ id: mine.id, isAdmin: false });
+    expect([...response.body.roles].sort()).toEqual(['instructor', 'jury']);
+    expect((await client.get(`/api/events/${other.id}`)).status).toBe(403);
+  });
+});
+
 describe('ekip yönetimi', () => {
   it('yeni kişiye hesap açar, rol verir, aktivasyon e-postası ve denetim kaydı yazar', async () => {
     const event = await t.createEvent();
