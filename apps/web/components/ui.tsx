@@ -82,8 +82,9 @@ function FieldFrame({
   );
 }
 
-const describedBy = (id: string, hint?: string, error?: string) =>
-  [hint && `${id}-ipucu`, error && `${id}-hata`].filter(Boolean).join(' ') || undefined;
+/** Çağıranın verdiği açıklama kimlikleri korunur, ipucu ve hata onlara eklenir. */
+const describedBy = (id: string, hint?: string, error?: string, own?: string) =>
+  [own, hint && `${id}-ipucu`, error && `${id}-hata`].filter(Boolean).join(' ') || undefined;
 
 export function Field({ name, label, hint, error, action, className = '', ...props }: FieldProps) {
   const id = useId();
@@ -95,7 +96,7 @@ export function Field({ name, label, hint, error, action, className = '', ...pro
           id={id}
           name={name}
           aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy(id, hint, error)}
+          aria-describedby={describedBy(id, hint, error, props['aria-describedby'])}
           className={`min-h-12 ${control} ${action ? 'pr-24' : ''} ${className}`}
         />
         {action}
@@ -121,7 +122,7 @@ export function TextArea({ name, label, hint, error, className = '', rows = 4, .
         name={name}
         rows={rows}
         aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy(id, hint, error)}
+        aria-describedby={describedBy(id, hint, error, props['aria-describedby'])}
         className={`${control} py-2.5 ${className}`}
       />
     </FieldFrame>
@@ -156,7 +157,7 @@ export function Select({
         id={id}
         name={name}
         aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy(id, hint, error)}
+        aria-describedby={describedBy(id, hint, error, props['aria-describedby'])}
         className={`min-h-12 ${control} ${className}`}
       >
         {placeholder !== undefined && <option value="">{placeholder}</option>}
@@ -189,7 +190,7 @@ export function Checkbox({ name, label, hint, error, ...props }: CheckboxProps) 
           name={name}
           type="checkbox"
           aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy(id, hint, error)}
+          aria-describedby={describedBy(id, hint, error, props['aria-describedby'])}
           className="mt-1 size-5 shrink-0"
         />
         <span>{label}</span>

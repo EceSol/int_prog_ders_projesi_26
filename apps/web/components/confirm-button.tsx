@@ -42,14 +42,19 @@ export function ConfirmButton({
   async function confirm() {
     setPending(true);
     setError(undefined);
-    const result = await onConfirm();
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error.message);
-      return;
+    try {
+      const result = await onConfirm();
+      if (!result.ok) {
+        setError(result.error.message);
+        return;
+      }
+      dialog.current?.close();
+      onDone?.();
+    } catch {
+      setError('Bir şeyler ters gitti. Biraz sonra yeniden dene.');
+    } finally {
+      setPending(false);
     }
-    dialog.current?.close();
-    onDone?.();
   }
 
   return (
@@ -68,6 +73,10 @@ export function ConfirmButton({
       <dialog
         ref={dialog}
         aria-labelledby={titleId}
+        // İstek sürerken Esc pencereyi kapatmaz: sonuç (hata dahil) görünür kalır.
+        onCancel={(event) => {
+          if (pending) event.preventDefault();
+        }}
         className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-control bg-surface p-6 text-ink backdrop:bg-loom-deep/70"
       >
         <h2 id={titleId} className="text-xl font-bold">
