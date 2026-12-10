@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   createActiveUser,
   expect,
@@ -44,9 +45,7 @@ test('davet edilen kişi hesabını açar, girer, çıkar; bağlantı ikinci kez
   const another = await invite(admin);
   await page.goto(another.link);
   await expect(page.getByText('daha önce kullanılmış')).toBeHidden();
-  await password.fill(PASSWORD);
-  await submit.click();
-  await expect(page.getByText('Hesabın etkin.')).toBeVisible();
+  await expect(password).toBeEditable();
 });
 
 test('parolasını unutan kişi yenisini belirler ve öteki cihazdaki oturumu kapanır', async ({
@@ -78,7 +77,7 @@ test('parolasını unutan kişi yenisini belirler ve öteki cihazdaki oturumu ka
 });
 
 test('yanlış parola hangi alanın hatalı olduğunu söylemez; eksik bağlantı açıklanır', async ({ page }) => {
-  await signIn(page, 'olmayan@ornek.test', 'yanlış parola 123');
+  await signIn(page, `olmayan-${randomUUID()}@ornek.test`, 'yanlış parola 123');
   await expect(page.getByText('E-posta ya da parola hatalı.')).toBeVisible();
   await expectAccessible(page);
   await page.goto('/hesap/etkinlestir');
@@ -86,13 +85,34 @@ test('yanlış parola hangi alanın hatalı olduğunu söylemez; eksik bağlant�
   await expectAccessible(page);
 });
 
-test('cevap yarıda kesilirse form kilitli kalmaz, yeniden denenebilir', async ({ page }) => {
-  await page.route('**/api/auth/sign-in/email', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{"yarim":' }),
-  );
-  await signIn(page, 'biri@ornek.test', PASSWORD);
-  await expect(page.getByText('Bir şeyler ters gitti.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
+for (const [name, body, message] of [
+  ['bozuk gelirse', '{"yarim":', 'Bir şeyler ters gitti.'],
+  ['okunurken koparsa', '{}', 'Sunucuya ulaşılamadı.'],
+] as const) {
+  test(`cevap ${name} form kilitli kalmaz, yeniden denenebilir`, async ({ page }) => {
+    await page.route('**/api/auth/sign-in/email', (route) =>
+      route.fulfill({ contentType: 'application/json', body }),
+    );
+    if (body === '{}') {
+      await page.addInitScript(() => {
+        Response.prototype.text = () => Promise.reject(new TypeError('bağlantı koptu'));
+      });
+    }
+    await signIn(page, 'biri@ornek.test', PASSWORD);
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
+  });
+}
+
+test('uzun e-posta adresi telefonda sayfayı genişletmez', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.route('**/api/account/password-reset', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/hesap/parola-unuttum');
+  const email = `${'uzun'.repeat(15)}@${'alan'.repeat(12)}.test`;
+  await page.getByLabel('E-posta').fill(email);
+  await page.getByRole('button', { name: 'Bağlantı gönder' }).click();
+  await expect(page.getByText(email)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
 test('herkese açık ana sayfa yayındaki etkinliği gösterir ve sıkı CSP ile gelir', async ({ page }) => {

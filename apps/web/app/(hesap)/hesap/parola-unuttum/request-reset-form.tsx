@@ -24,7 +24,7 @@ export function RequestResetForm() {
       {sentTo && (
         // Hesabın var olup olmadığı bilerek söylenmez.
         <Notice tone="success">
-          <strong className="break-words">{sentTo}</strong> adresine kayıtlı bir hesap varsa bağlantı yola
+          <strong className="wrap-anywhere">{sentTo}</strong> adresine kayıtlı bir hesap varsa bağlantı yola
           çıktı. Bağlantı 30 dakika geçerli. Gelmediyse istenmeyen klasörüne bak.
         </Notice>
       )}
