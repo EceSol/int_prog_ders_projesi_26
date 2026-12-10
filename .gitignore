@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.next/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+
+# gizli ayarlar
+.env
+.env.*
+!.env.example
+
+# yerel dosya alanı (transkript, görsel, oyun)
+storage/
+
+*.log
+.DS_Store
+.idea/
+.vscode/

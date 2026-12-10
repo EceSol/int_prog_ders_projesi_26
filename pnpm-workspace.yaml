@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Paketlerin kurulum betikleri çalıştırılmaz (tedarik zinciri güvenliği). Hiçbiri bize gerekli değil.
+allowBuilds:
+  '@scarf/scarf': false
+  cpu-features: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false
