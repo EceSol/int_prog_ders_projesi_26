@@ -4,13 +4,14 @@ Balıkesir Üniversitesi'ndeki oyun geliştirme kampı ve Game Jam etkinliklerin
 sürecini yöneten web uygulaması. İleri İnternet Programlama dersi dönem projesi.
 
 > Geliştirme sürüyor. Şu an hazır olan: veritabanı şeması, giriş ve oturum, etkinlik bazlı yetki, denetim kaydı,
-> e-posta kuyruğu.
+> e-posta kuyruğu, giriş ve hesap ekranları.
 
 ## Yapı
 
 | Klasör            | Ne yapar                                                                                 |
 | ----------------- | ---------------------------------------------------------------------------------------- |
 | `apps/api`        | NestJS. Bütün iş kuralları ve veri erişimi. `main.ts` HTTP, `worker.ts` arka plan işleri |
+| `apps/web`        | Next.js. Ekranlar; veriyi yalnızca API'den alır                                          |
 | `packages/shared` | Arayüz ve API'nin ortak doğrulama şemaları, rolleri, durumları                           |
 | `infra`           | Docker Compose dosyaları                                                                 |
 
@@ -28,7 +29,8 @@ pnpm db:seed                # örnek kişiler (hepsi uydurma)
 pnpm dev
 ```
 
-- API: <http://localhost:3001/api/health>, dokümanı: <http://localhost:3001/api/docs>
+- Uygulama: <http://localhost:3000> (örnek hesap: `yonetici@ornek.test`, parola `.env` içindeki `SEED_PASSWORD`)
+- API dokümanı: <http://localhost:3001/api/docs>
 - Gönderilen e-postalar: <http://localhost:8025>
 
 ## Testler
@@ -38,6 +40,14 @@ pnpm test
 ```
 
 Testler sahte veritabanıyla değil, Docker'da açılan geçici bir PostgreSQL ile çalışır (Docker açık olmalı).
+
+```bash
+pnpm build
+pnpm --filter @gamejam/web e2e
+```
+
+Uçtan uca testler derlenmiş uygulamayı gerçek tarayıcıda (Chrome) açar, e-postaları Mailpit'ten okur, her ekranda
+erişilebilirlik taraması (WCAG 2.2 AA) yapar.
 
 ## Lisans
 
