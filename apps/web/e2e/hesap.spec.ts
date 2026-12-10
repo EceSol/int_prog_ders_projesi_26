@@ -65,6 +65,8 @@ test('parolasını unutan kişi yenisini belirler ve öteki cihazdaki oturumu ka
 
   await page.goto('/giris');
   await page.getByRole('link', { name: 'Parolamı unuttum' }).click();
+  // Giriş sayfasında da "E-posta" kutusu var: yeni sayfa açılmadan yazılırsa eski kutuya gider.
+  await expect(page.getByRole('heading', { name: 'Parolamı unuttum' })).toBeVisible();
   await page.getByLabel('E-posta').fill(email);
   await page.getByRole('button', { name: 'Bağlantı gönder' }).click();
   await expect(page.getByText(`${email} adresine kayıtlı bir hesap varsa`)).toBeVisible();
