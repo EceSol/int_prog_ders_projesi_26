@@ -28,6 +28,7 @@ export function setupApp(app: NestExpressApplication) {
   });
 
   // Better Auth gövdeyi sınırsız okur; bu yüzden gövdeyi ondan önce, türü ne olursa olsun, sınırla biz okuruz.
+  // Yalnızca JSON kabul edilir: başka sitedeki düz bir HTML formu giriş isteği gönderemez.
   app.use(AUTH_BASE_PATH, json({ limit: '16kb', type: () => true }));
   const handleAuth = toNodeHandler(app.get<Auth>(AUTH));
   app.use(AUTH_BASE_PATH, (request: Request, response: Response, next: NextFunction) => {

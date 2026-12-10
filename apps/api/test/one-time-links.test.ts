@@ -149,11 +149,13 @@ describe('parola yenileme', () => {
 
   it('parola değişirken eski parolayla süren giriş oturum açamaz', async () => {
     const user = await t.createUser();
+    const other = await t.createUser();
+    const browser = await t.signIn(other);
     let signIn: Promise<{ status: number }> | undefined;
     await t.db.transaction(async (tx) => {
       // Parola yenilemenin yaptığı gibi önce kişi kilitlenir; giriş, oturumu yazarken bu kilitte bekler.
       await tx.select().from(users).where(eq(users.id, user.id)).for('update');
-      signIn = t.client().post('/api/auth/sign-in/email', { email: user.email, password: PASSWORD });
+      signIn = browser.post('/api/auth/sign-in/email', { email: user.email, password: PASSWORD });
       await waitForBlockedQueries(t.db, 1);
       await tx
         .update(accounts)
@@ -163,6 +165,8 @@ describe('parola yenileme', () => {
     });
     expect((await signIn!).status).toBe(401);
     expect(await t.db.select().from(sessions).where(eq(sessions.userId, user.id))).toEqual([]);
+    // Aynı tarayıcıda açık olan öteki hesabın çerezi bozulmaz.
+    expect((await browser.get('/api/me')).body.email).toBe(other.email);
   });
 
   it('pasif hesap parola yenileyerek açılamaz', async () => {

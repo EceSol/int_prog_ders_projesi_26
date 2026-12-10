@@ -148,6 +148,8 @@ export function createAuth({ env, db, tokens }: AuthDeps) {
           const created = ctx.context.newSession;
           if (created && !(await isCredentialCurrent(db, created.user.id, ctx.body.password))) {
             await db.delete(sessions).where(eq(sessions.id, created.session.id));
+            // Çerez cevaba çoktan eklendi; kalırsa tarayıcıdaki başka bir geçerli oturumun üzerine yazar.
+            ctx.context.responseHeaders?.delete('set-cookie');
             throw invalidCredentials();
           }
           await db.delete(signInFailures).where(eq(signInFailures.email, email));

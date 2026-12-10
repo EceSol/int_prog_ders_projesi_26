@@ -102,21 +102,23 @@ describe('kabul testi 04 (altyapı): e-posta hatası işi bozmaz', () => {
     expect(t.mail.sent).toEqual([]);
   });
 
-  it('yarıda kalan kayıtlar zamanlı işle kapanır, sürenlere dokunulmaz', async () => {
-    const age = async (status: 'sending' | 'queued', minutes: number) => {
+  it('yarıda kalan kayıtlar zamanlı işle kapanır; sürene ve işi kuyrukta duran kayda dokunulmaz', async () => {
+    const create = async (status: 'sending' | 'queued', minutesAgo: number, hasJob: boolean) => {
       const { delivery } = await enqueue();
-      const updatedAt = new Date(Date.now() - minutes * 60_000);
+      const updatedAt = new Date(Date.now() - minutesAgo * 60_000);
       await t.db
         .update(emailDeliveries)
         .set({ status, updatedAt })
         .where(eq(emailDeliveries.id, delivery.id));
+      if (!hasJob)
+        await t.db.execute(sql`delete from pgboss.job where data ->> 'deliveryId' = ${delivery.id}`);
       return delivery.id;
     };
     const ids = [
-      await age('sending', 31),
-      await age('sending', 5),
-      await age('queued', 1500),
-      await age('queued', 60),
+      await create('sending', 31, false),
+      await create('sending', 5, true),
+      await create('queued', 31, false),
+      await create('queued', 3 * 24 * 60, true),
     ];
     await t.app.get(MailProcessor).closeAbandoned();
     const statuses = [];

@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, not, or, type SQL, sql } from 'drizzle-orm';
 import { Liquid } from 'liquidjs';
-import type { JobAttempt } from '../../common/queue/queue.service.js';
+import { hasLiveJob, type JobAttempt } from '../../common/queue/queue.service.js';
 import { ENV, type Env } from '../../config/env.js';
 import { DB, type Db, type DbOrTx } from '../../db/client.js';
 import { emailDeliveries, emailTemplates, users } from '../../db/schema/index.js';
@@ -58,21 +58,22 @@ export class MailProcessor {
   /**
    * Worker son denemesinde çökerse kuyruk işi bir daha çağırmaz ve kayıt yarıda kalır. Zamanlı iş bunları kapatır:
    * 'sending' gitmiş olabilir (belirsiz), 'queued' kesinlikle gitmemiştir (başarısız, panelden yeniden gönderilir).
+   * Worker uzun süre kapalı kalmışsa işi hâlâ kuyrukta olan kayda dokunulmaz: sırası gelince gönderilir.
    */
   async closeAbandoned(): Promise<void> {
-    const close = (from: 'sending' | 'queued', to: 'uncertain' | 'failed', minutes: number) =>
+    const close = (from: 'sending' | 'queued', to: 'uncertain' | 'failed', condition?: SQL) =>
       this.db
         .update(emailDeliveries)
         .set({ status: to, lastError: 'Gönderim yarıda kaldı' })
         .where(
           and(
             eq(emailDeliveries.status, from),
-            lt(emailDeliveries.updatedAt, sql`now() - make_interval(mins => ${minutes})`),
+            lt(emailDeliveries.updatedAt, sql`now() - interval '30 minutes'`),
+            condition,
           ),
         );
-    await close('sending', 'uncertain', 30);
-    // Kuyruğun bütün denemeleri en çok birkaç saat sürer; bir günü geçen kaydın işi kalmamıştır.
-    await close('queued', 'failed', 24 * 60);
+    await close('sending', 'uncertain');
+    await close('queued', 'failed', not(hasLiveJob('email.send', 'deliveryId', emailDeliveries.id)));
   }
 
   /** Hazırlar ve gönderir. Hata fırlatmaz: sonucun kaydı gönderimden ayrı ele alınır. */

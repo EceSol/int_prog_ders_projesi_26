@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Readable } from 'node:stream';
 import MailComposer from 'nodemailer/lib/mail-composer';
 import SMTPConnection from 'nodemailer/lib/smtp-connection';
 import { ENV, type Env } from '../../config/env.js';
@@ -57,13 +58,20 @@ export class SmtpTransport extends MailTransport {
     const message = new MailComposer({ from: this.from, ...mail }).compile();
     const content = await message.build();
     const connection = new SMTPConnection(this.options);
-    let isSubmitting = false;
+    let stage: Stage = 'connect';
+    // İçerik ancak sunucu alıcıyı ve DATA komutunu kabul edince okunur; okunmadıysa e-posta gitmiş olamaz.
+    const body = Readable.from(
+      (function* () {
+        stage = 'content';
+        yield content;
+      })(),
+    );
     try {
       await new Promise<void>((resolve, reject) => {
         const settle = (error?: Error | null) => (error ? reject(error) : resolve());
         const submit = () => {
-          isSubmitting = true;
-          connection.send(message.getEnvelope(), content, settle);
+          stage = 'envelope';
+          connection.send(message.getEnvelope(), body, settle);
         };
         connection.on('error', reject);
         connection.on('end', () => reject(new Error('Bağlantı kapandı')));
@@ -76,19 +84,21 @@ export class SmtpTransport extends MailTransport {
       connection.quit();
     } catch (error) {
       connection.close();
-      throw classify(error, isSubmitting);
+      throw classify(error, stage);
     }
   }
 }
 
-function classify(error: unknown, isSubmitting: boolean): MailError {
+type Stage = 'connect' | 'envelope' | 'content';
+
+function classify(error: unknown, stage: Stage): MailError {
   const { responseCode, code } = (error ?? {}) as { responseCode?: number; code?: string };
   // Sunucunun cevabı e-posta adresi içerebilir; loga ve panele yalnızca kodlar yazılır.
   const summary = ['SMTP', code ?? 'HATA', responseCode].filter(Boolean).join(' ');
-  // Bağlantı ya da giriş aşaması: içerik hiç gönderilmedi. Yanlış parola da düzeltilebilir, kayıt kaybolmaz.
-  if (!isSubmitting) return new MailError('temporary', summary);
+  // Bağlantı ya da giriş aşaması: yanlış parola bile düzeltilebilir, kayıt kaybolmaz.
+  if (stage === 'connect') return new MailError('temporary', summary);
   if (responseCode) return new MailError(responseCode >= 500 ? 'permanent' : 'temporary', summary);
   if (code === 'EENVELOPE') return new MailError('permanent', summary); // Adres geçersiz, gönderim başlamadı.
-  // Sunucu cevap vermeden bağlantı koptu: e-postayı almış olabilir.
-  return new MailError('uncertain', summary);
+  // Sunucu cevap vermeden bağlantı koptu. İçerik gitmeye başladıysa e-postayı almış olabilir.
+  return new MailError(stage === 'content' ? 'uncertain' : 'temporary', summary);
 }

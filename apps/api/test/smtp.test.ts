@@ -8,7 +8,7 @@ let server: Server | undefined;
 afterEach(() => server?.close());
 
 /** Elle yönetilen SMTP sunucusu: hangi adımda ne cevap vereceğini test belirler. */
-async function smtp(replies: { greeting?: Reply; rcpt?: Reply; content?: Reply } = {}) {
+async function smtp(replies: { greeting?: Reply; rcpt?: Reply; data?: Reply; content?: Reply } = {}) {
   const received: string[] = [];
   const listening = createServer((socket: Socket) => {
     const reply = (value: Reply) => (value === 'kopar' ? socket.destroy() : socket.write(`${value}\r\n`));
@@ -31,7 +31,7 @@ async function smtp(replies: { greeting?: Reply; rcpt?: Reply; content?: Reply }
         } else if (line.startsWith('RCPT')) reply(replies.rcpt ?? '250 ok');
         else if (line === 'DATA') {
           inContent = true;
-          reply('354 devam');
+          reply(replies.data ?? '354 devam');
         } else reply('250 ok');
       }
     });
@@ -67,6 +67,15 @@ describe('SMTP hatalarının sınıflandırılması', () => {
     await expect(send(port)).rejects.toMatchObject({ kind: 'temporary' });
     server?.close();
     await expect(send(port)).rejects.toMatchObject({ kind: 'temporary' });
+  });
+
+  it('alıcı ya da DATA komutu sırasında kopan bağlantı da yeniden denenir', async () => {
+    for (const replies of [{ rcpt: 'kopar' }, { data: 'kopar' }]) {
+      const { port, received } = await smtp(replies);
+      await expect(send(port)).rejects.toMatchObject({ kind: 'temporary' });
+      expect(received).toEqual([]);
+      server?.close();
+    }
   });
 
   it('içerik gittikten sonra cevapsız kopan bağlantı belirsizdir', async () => {

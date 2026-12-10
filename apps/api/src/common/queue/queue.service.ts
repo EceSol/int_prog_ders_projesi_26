@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { type SQL, sql, type SQLWrapper } from 'drizzle-orm';
 import { fromDrizzle, type JobWithMetadata, PgBoss, type SendOptions } from 'pg-boss';
 import { ENV, type Env } from '../../config/env.js';
 import type { Tx } from '../../db/client.js';
@@ -15,6 +15,13 @@ const QUEUES: Record<JobName, { retryLimit: number; retryDelay: number; retryBac
   'email.send': { retryLimit: 6, retryDelay: 30, retryBackoff: true },
   'email.close-abandoned': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
 };
+
+/** Koşul: bu kayıt için kuyrukta bekleyen, süren ya da yeniden denenecek bir iş var. */
+export const hasLiveJob = <N extends JobName>(name: N, key: keyof Jobs[N] & string, id: SQLWrapper): SQL =>
+  sql`exists (
+    select 1 from pgboss.job
+    where name = ${name} and data ->> ${key}::text = ${id}::text
+      and state not in ('completed', 'cancelled', 'failed'))`;
 
 /** pg-boss: iş kuyruğu aynı PostgreSQL'de durur, ayrı bir Redis/RabbitMQ gerekmez. */
 @Injectable()
