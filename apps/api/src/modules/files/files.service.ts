@@ -1,0 +1,232 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, inArray, isNull, sql, sum } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
+import type { Actor } from '../../common/access/access.js';
+import { AuditService } from '../../common/audit/audit.service.js';
+import { AppError, invalidState, notFound } from '../../common/errors/app-error.js';
+import { QueueService } from '../../common/queue/queue.service.js';
+import { DB, type Db, type Tx } from '../../db/client.js';
+import { eventRoles, events, eventSettings, files, storageUsage } from '../../db/schema/index.js';
+import {
+  detectKind,
+  extensionMatches,
+  FILE_RULES,
+  mimeTypeOf,
+  safeFileName,
+  type UploadPurpose,
+} from './file-rules.js';
+import { FileStorage } from './file-storage.js';
+
+/** Multer'ın bellekte tuttuğu yükleme. İstemcinin söylediği MIME türü bilerek kullanılmaz. */
+export interface UploadedFileData {
+  originalname: string;
+  size: number;
+  buffer: Buffer;
+}
+
+export interface StoredFile {
+  id: string;
+  eventId: string;
+  purpose: UploadPurpose;
+  status: 'quarantined';
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** Dosyanın sunucuya tamamen ulaştığı an (veritabanı saati). Son tarih kontrolü bununla yapılır. */
+  receivedAt: Date;
+}
+
+const rejected = (message: string) => new AppError('FILE_REJECTED', message);
+
+@Injectable()
+export class FilesService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly storage: FileStorage,
+    private readonly queue: QueueService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /**
+   * Dosyayı denetler, diske yazar, kaydını karantinada açar ve taramaya gönderir.
+   * attach verilirse dosya kaydıyla AYNI transaction'da çalışır (örn. transkripti başvuruya bağlamak);
+   * attach hata verirse kayıt da disk dosyası da kalmaz.
+   */
+  async store<T = undefined>(
+    actor: Pick<Actor, 'userId' | 'requestId'>,
+    input: { eventId: string; purpose: UploadPurpose; upload: UploadedFileData | undefined },
+    attach?: (tx: Tx, file: StoredFile) => Promise<T>,
+  ): Promise<{ file: StoredFile; attached: T | undefined }> {
+    const receivedAt = await this.now();
+    const { upload, purpose } = input;
+    if (!upload || upload.size === 0) throw rejected('Dosya seçilmedi ya da boş.');
+    const rule = FILE_RULES[purpose];
+    if (upload.size > rule.maxBytes) {
+      throw new AppError('PAYLOAD_TOO_LARGE', `Dosya en fazla ${rule.maxBytes / 1024 / 1024} MB olabilir.`);
+    }
+    const kind = detectKind(upload.buffer);
+    const allowed = kind && (rule.kinds as readonly string[]).includes(kind);
+    if (!kind || !allowed || !extensionMatches(kind, upload.originalname)) {
+      throw rejected(
+        `Bu dosya türü kabul edilmiyor. İzin verilenler: ${rule.kinds.join(', ').toUpperCase()}.`,
+      );
+    }
+
+    const key = randomUUID();
+    await this.storage.write(key, upload.buffer);
+    try {
+      return await this.db.transaction(async (tx) => {
+        await this.reserveSpace(tx, input.eventId, actor.userId, upload.size);
+        const [row] = await tx
+          .insert(files)
+          .values({
+            eventId: input.eventId,
+            ownerId: actor.userId,
+            purpose,
+            area: rule.area,
+            originalName: safeFileName(upload.originalname),
+            storageKey: key,
+            mimeType: mimeTypeOf(kind),
+            sizeBytes: upload.size,
+            sha256: createHash('sha256').update(upload.buffer).digest('hex'),
+            receivedAt,
+          })
+          .returning();
+        if (!row) throw new Error('Dosya kaydı dönmedi');
+        await this.queue.send(tx, 'file.scan', { fileId: row.id });
+        await this.audit.record(tx, actor, {
+          action: 'file.uploaded',
+          entityType: 'file',
+          entityId: row.id,
+          eventId: input.eventId,
+          details: { purpose, sizeBytes: upload.size },
+        });
+        const file: StoredFile = {
+          id: row.id,
+          eventId: row.eventId,
+          purpose,
+          status: 'quarantined',
+          originalName: row.originalName,
+          mimeType: row.mimeType,
+          sizeBytes: row.sizeBytes,
+          receivedAt: row.receivedAt,
+        };
+        return { file, attached: attach ? await attach(tx, file) : undefined };
+      });
+    } catch (error) {
+      await this.storage.remove(key).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Dosyayı yetkisi olana açar. Kayıt yoksa, silinmişse ya da kişinin yetkisi yoksa aynı cevap (404):
+   * dışarıdan hangi dosyaların var olduğu anlaşılmaz. Başkasının transkriptine her bakış denetim kaydına düşer.
+   */
+  async open(
+    actor: Actor,
+    fileId: string,
+  ): Promise<{ stream: Readable; mimeType: string; name: string; size: number }> {
+    const [file] = await this.db
+      .select()
+      .from(files)
+      .where(and(eq(files.id, fileId), isNull(files.deletedAt)));
+    if (!file || !(await this.canRead(actor, file))) throw notFound('Dosya');
+    if (file.status !== 'clean') throw invalidState('Dosya henüz güvenlik taramasından geçmedi.');
+    if (file.ownerId !== actor.userId) {
+      await this.db.transaction((tx) =>
+        this.audit.record(tx, actor, {
+          action: 'file.opened',
+          entityType: 'file',
+          entityId: file.id,
+          eventId: file.eventId,
+          details: { purpose: file.purpose },
+        }),
+      );
+    }
+    return {
+      stream: this.storage.read(file.storageKey),
+      mimeType: file.mimeType,
+      name: file.originalName,
+      size: file.sizeBytes,
+    };
+  }
+
+  /** Herkese açık alan: yalnızca taranmış, public alandaki ve etkinliği yayında/arşivde olan dosyalar. */
+  async openPublic(fileId: string) {
+    const [file] = await this.db
+      .select({ file: files })
+      .from(files)
+      .innerJoin(events, eq(events.id, files.eventId))
+      .where(
+        and(
+          eq(files.id, fileId),
+          eq(files.area, 'public'),
+          eq(files.status, 'clean'),
+          isNull(files.deletedAt),
+          inArray(events.status, ['published', 'archived']),
+        ),
+      );
+    if (!file) throw notFound('Dosya');
+    return {
+      stream: this.storage.read(file.file.storageKey),
+      mimeType: file.file.mimeType,
+      size: file.file.sizeBytes,
+    };
+  }
+
+  /**
+   * Okuma yetkisi. Sahibi kendi dosyasını görür (başvuru oturumuyla da). Öteki herkes tam oturumla gelmeli
+   * ve dosyanın etkinliğinde organizatör olmalı ya da sistem yöneticisi olmalı.
+   */
+  private async canRead(actor: Actor, file: typeof files.$inferSelect): Promise<boolean> {
+    if (file.ownerId === actor.userId) return true;
+    if (actor.scope !== 'full') return false;
+    if (actor.isAdmin) return true;
+    const [role] = await this.db
+      .select({ id: eventRoles.id })
+      .from(eventRoles)
+      .where(
+        and(
+          eq(eventRoles.eventId, file.eventId),
+          eq(eventRoles.userId, actor.userId),
+          eq(eventRoles.role, 'organizer'),
+        ),
+      );
+    return Boolean(role);
+  }
+
+  /**
+   * Kota: kişi başına ve etkinlik başına sınır. Etkinliğin ayar satırı kilitlenir; aynı anda gelen iki yükleme
+   * sırayla hesaplanır ve toplam sınırı birlikte aşamaz.
+   */
+  private async reserveSpace(tx: Tx, eventId: string, userId: string, size: number) {
+    const [settings] = await tx
+      .select({ user: eventSettings.userStorageLimitBytes, event: eventSettings.eventStorageLimitBytes })
+      .from(eventSettings)
+      .where(eq(eventSettings.eventId, eventId))
+      .for('update');
+    if (!settings) throw notFound('Etkinlik');
+    const [used] = await tx
+      .select({ total: sum(storageUsage.usedBytes).mapWith(Number) })
+      .from(storageUsage)
+      .where(eq(storageUsage.eventId, eventId));
+    if ((used?.total ?? 0) + size > settings.event) throw rejected('Etkinliğin depolama alanı doldu.');
+    const [reserved] = await tx
+      .insert(storageUsage)
+      .values({ eventId, userId, usedBytes: size })
+      .onConflictDoUpdate({
+        target: [storageUsage.eventId, storageUsage.userId],
+        set: { usedBytes: sql`${storageUsage.usedBytes} + ${size}` },
+        setWhere: sql`${storageUsage.usedBytes} + ${size} <= ${settings.user}`,
+      })
+      .returning({ usedBytes: storageUsage.usedBytes });
+    if (!reserved || reserved.usedBytes > settings.user) throw rejected('Depolama kotan doldu.');
+  }
+
+  private async now(): Promise<Date> {
+    const { rows } = await this.db.execute<{ now: string }>(sql`select clock_timestamp() as now`);
+    return new Date(rows[0]!.now);
+  }
+}

@@ -3,6 +3,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from 'pg';
@@ -14,6 +18,7 @@ import { loadEnv } from '../../src/config/env.js';
 import { DB, type Db } from '../../src/db/client.js';
 import { accounts, eventRoles, events, eventSettings, users } from '../../src/db/schema/index.js';
 import { hashPassword } from '../../src/modules/auth/password.js';
+import { FileScanner, type ScanResult } from '../../src/modules/files/file-scanner.js';
 import { MailTransport, type OutgoingMail } from '../../src/modules/mail/mail.transport.js';
 import { TEMPLATE_DATABASE } from './postgres.js';
 
@@ -31,6 +36,25 @@ export class FakeMailTransport extends MailTransport {
   }
 }
 
+/**
+ * Sahte virüs tarayıcı. Gerçek EICAR dizisi bilerek kullanılmaz: bilgisayardaki antivirüs test dosyasını
+ * ya da yüklenen dosyayı silip testi bozar. Bu işareti taşıyan içerik "zararlı" sayılır.
+ */
+export const MALWARE_MARKER = 'GAMEJAM-ZARARLI-TEST-ICERIGI';
+
+export class FakeScanner extends FileScanner {
+  failure: Error | undefined;
+
+  override async scan(content: Readable): Promise<ScanResult> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of content) chunks.push(chunk as Buffer);
+    if (this.failure) throw this.failure;
+    return Buffer.concat(chunks).includes(MALWARE_MARKER)
+      ? { infected: true, signature: 'Gamejam.Test.Isaret' }
+      : { infected: false };
+  }
+}
+
 export type TestApp = Awaited<ReturnType<typeof createTestApp>>;
 
 export async function createTestApp(overrides: Record<string, string> = {}) {
@@ -40,12 +64,16 @@ export async function createTestApp(overrides: Record<string, string> = {}) {
     AUTH_SECRET: 'yalnizca-testlerde-kullanilan-uzun-deger',
     LOG_LEVEL: 'silent',
     DATABASE_URL: await createDatabase(),
+    STORAGE_DIR: await mkdtemp(path.join(tmpdir(), 'gamejam-dosya-')),
     ...overrides,
   });
   const mail = new FakeMailTransport();
+  const scanner = new FakeScanner();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
     .overrideProvider(MailTransport)
     .useValue(mail)
+    .overrideProvider(FileScanner)
+    .useValue(scanner)
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
   setupApp(app);
@@ -58,6 +86,7 @@ export async function createTestApp(overrides: Record<string, string> = {}) {
     db,
     env,
     mail,
+    scanner,
     close: () => app.close(),
     client: () => new TestClient(baseUrl, env.APP_URL),
 
@@ -128,7 +157,28 @@ export class TestClient {
   patch = (path: string, body: unknown = {}) => this.request('PATCH', path, body);
   delete = (path: string, body: unknown = {}) => this.request('DELETE', path, body);
 
+  /** Tarayıcıdaki dosya seçme kutusu gibi: multipart/form-data, "file" alanında tek dosya. */
+  upload(path: string, file: { name: string; content: Buffer }) {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(file.content)]), file.name);
+    return this.send('POST', path, form, {});
+  }
+
   async request(method: string, path: string, body?: unknown) {
+    return this.send(
+      method,
+      path,
+      body === undefined ? undefined : JSON.stringify(body),
+      body === undefined ? {} : { 'content-type': 'application/json' },
+    );
+  }
+
+  private async send(
+    method: string,
+    path: string,
+    body: RequestInit['body'],
+    headers: Record<string, string>,
+  ) {
     const response = await fetch(this.baseUrl + path, {
       method,
       headers: {
@@ -136,17 +186,19 @@ export class TestClient {
         'x-forwarded-for': this.ip,
         ...(this.cookie ? { cookie: this.cookie } : {}),
         ...(this.origin && method !== 'GET' ? { origin: this.origin } : {}),
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body,
     });
     const setCookies = response.headers.getSetCookie();
     const session = setCookies.find((cookie) => cookie.includes('session_token='));
     if (session) this.cookie = session.split(';')[0]!;
-    const text = await response.text();
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const isJson = response.headers.get('content-type')?.includes('application/json');
+    const text = isJson ? bytes.toString('utf8') : '';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test cevapları serbest biçimli
     const json: any = text ? JSON.parse(text) : undefined;
-    return { status: response.status, body: json, headers: response.headers, setCookies };
+    return { status: response.status, body: json, bytes, headers: response.headers, setCookies };
   }
 }
 
