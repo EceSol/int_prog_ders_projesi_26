@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { createTransport, type Transporter } from 'nodemailer';
+import MailComposer from 'nodemailer/lib/mail-composer';
+import SMTPConnection from 'nodemailer/lib/smtp-connection';
 import { ENV, type Env } from '../../config/env.js';
 
 export interface OutgoingMail {
@@ -25,46 +26,69 @@ export abstract class MailTransport {
   abstract send(mail: OutgoingMail): Promise<void>;
 }
 
+/**
+ * SMTP'yi nodemailer'ın hazır taşıyıcısıyla değil, bağlantı sınıfıyla adım adım yürütür: bağlantı koptuğunda
+ * içeriğin gönderilmeye başlanıp başlanmadığını bilmek gerekir. Hazır taşıyıcı ikisini de aynı hatayla bildirir.
+ */
 @Injectable()
 export class SmtpTransport extends MailTransport {
-  private readonly transporter: Transporter;
+  private readonly options: SMTPConnection.Options;
+  private readonly credentials: SMTPConnection.AuthenticationCredentials | undefined;
   private readonly from: string;
 
   constructor(@Inject(ENV) env: Env) {
     super();
     this.from = env.MAIL_FROM;
-    this.transporter = createTransport({
+    this.options = {
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       secure: env.SMTP_SECURE,
       requireTLS: env.NODE_ENV === 'production' && !env.SMTP_SECURE,
-      ...(env.SMTP_USER ? { auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD ?? '' } } : {}),
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
-    });
+    };
+    if (env.SMTP_USER) {
+      this.credentials = { credentials: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD ?? '' } };
+    }
   }
 
   async send(mail: OutgoingMail): Promise<void> {
+    const message = new MailComposer({ from: this.from, ...mail }).compile();
+    const content = await message.build();
+    const connection = new SMTPConnection(this.options);
+    let isSubmitting = false;
     try {
-      await this.transporter.sendMail({ from: this.from, ...mail });
+      await new Promise<void>((resolve, reject) => {
+        const settle = (error?: Error | null) => (error ? reject(error) : resolve());
+        const submit = () => {
+          isSubmitting = true;
+          connection.send(message.getEnvelope(), content, settle);
+        };
+        connection.on('error', reject);
+        connection.on('end', () => reject(new Error('Bağlantı kapandı')));
+        const submitUnless = (error?: Error | null) => (error ? reject(error) : submit());
+        connection.connect((error) => {
+          if (error || !this.credentials) submitUnless(error);
+          else connection.login(this.credentials, submitUnless);
+        });
+      });
+      connection.quit();
     } catch (error) {
-      throw classify(error);
+      connection.close();
+      throw classify(error, isSubmitting);
     }
   }
 }
 
-function classify(error: unknown): MailError {
-  const { responseCode, command, code } = (error ?? {}) as {
-    responseCode?: number;
-    command?: string;
-    code?: string;
-  };
+function classify(error: unknown, isSubmitting: boolean): MailError {
+  const { responseCode, code } = (error ?? {}) as { responseCode?: number; code?: string };
   // Sunucunun cevabı e-posta adresi içerebilir; loga ve panele yalnızca kodlar yazılır.
-  const summary = `SMTP ${code ?? 'HATA'}${responseCode ? ` ${responseCode}` : ''}${command ? ` (${command})` : ''}`;
-  if (responseCode && responseCode >= 500) return new MailError('permanent', summary);
-  if (responseCode) return new MailError('temporary', summary);
-  // İçerik gönderildikten sonra bağlantı koptuysa sunucu e-postayı almış olabilir.
-  if (command === 'DATA') return new MailError('uncertain', summary);
-  return new MailError('temporary', summary);
+  const summary = ['SMTP', code ?? 'HATA', responseCode].filter(Boolean).join(' ');
+  // Bağlantı ya da giriş aşaması: içerik hiç gönderilmedi. Yanlış parola da düzeltilebilir, kayıt kaybolmaz.
+  if (!isSubmitting) return new MailError('temporary', summary);
+  if (responseCode) return new MailError(responseCode >= 500 ? 'permanent' : 'temporary', summary);
+  if (code === 'EENVELOPE') return new MailError('permanent', summary); // Adres geçersiz, gönderim başlamadı.
+  // Sunucu cevap vermeden bağlantı koptu: e-postayı almış olabilir.
+  return new MailError('uncertain', summary);
 }

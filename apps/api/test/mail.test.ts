@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { emailDeliveries, emailTemplates, oneTimeTokens } from '../src/db/schema/index.js';
+import { emailDeliveries, emailTemplates } from '../src/db/schema/index.js';
 import { MailProcessor } from '../src/modules/mail/mail.processor.js';
 import { MailService } from '../src/modules/mail/mail.service.js';
 import { MailError } from '../src/modules/mail/mail.transport.js';
@@ -102,6 +102,28 @@ describe('kabul testi 04 (altyapı): e-posta hatası işi bozmaz', () => {
     expect(t.mail.sent).toEqual([]);
   });
 
+  it('yarıda kalan kayıtlar zamanlı işle kapanır, sürenlere dokunulmaz', async () => {
+    const age = async (status: 'sending' | 'queued', minutes: number) => {
+      const { delivery } = await enqueue();
+      const updatedAt = new Date(Date.now() - minutes * 60_000);
+      await t.db
+        .update(emailDeliveries)
+        .set({ status, updatedAt })
+        .where(eq(emailDeliveries.id, delivery.id));
+      return delivery.id;
+    };
+    const ids = [
+      await age('sending', 31),
+      await age('sending', 5),
+      await age('queued', 1500),
+      await age('queued', 60),
+    ];
+    await t.app.get(MailProcessor).closeAbandoned();
+    const statuses = [];
+    for (const id of ids) statuses.push((await load(id)).status);
+    expect(statuses).toEqual(['uncertain', 'sending', 'failed', 'queued']);
+  });
+
   it('aynı iş iki kez çalışsa da e-posta bir kez gider', async () => {
     const { delivery } = await enqueue();
     await send(delivery.id);
@@ -128,14 +150,24 @@ describe('bağlantı ve şablon', () => {
     expect(response.status).toBe(204);
   });
 
-  it('yeniden gönderimde önceki bağlantı geçersiz olur', async () => {
-    const { delivery, user } = await enqueue();
+  it('yenisi ulaşınca önceki bağlantı geçersiz olur; yenisi gidemezse önceki çalışmaya devam eder', async () => {
+    const { delivery } = await enqueue();
+    const resend = async () => {
+      await t.db.update(emailDeliveries).set({ status: 'queued' }).where(eq(emailDeliveries.id, delivery.id));
+      await send(delivery.id, true);
+    };
+    const tokenOf = (index: number) => /#([\w-]+)/.exec(t.mail.sent[index]!.text)![1]!;
+    const activate = (token: string) =>
+      t.client().post('/api/account/activate', { token, password: 'uzun-bir-parola-1' });
+
     await send(delivery.id);
-    await t.db.update(emailDeliveries).set({ status: 'queued' }).where(eq(emailDeliveries.id, delivery.id));
-    await send(delivery.id);
-    const tokens = await t.db.select().from(oneTimeTokens).where(eq(oneTimeTokens.userId, user.id));
-    expect(tokens).toHaveLength(2);
-    expect(tokens.filter((token) => token.revokedAt === null)).toHaveLength(1);
+    await resend();
+    expect((await activate(tokenOf(0))).status).toBe(400);
+
+    t.mail.failure = new MailError('temporary', 'SMTP ECONNREFUSED');
+    await resend();
+    expect((await load(delivery.id)).status).toBe('failed');
+    expect((await activate(tokenOf(1))).status).toBe(204);
   });
 
   it('etkinliğin kendi şablonu genel şablonu ezer, başka etkinliği etkilemez', async () => {

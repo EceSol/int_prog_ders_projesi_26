@@ -15,4 +15,5 @@ app.enableShutdownHooks();
 const queue = app.get(QueueService);
 const mail = app.get(MailProcessor);
 await queue.work('email.send', (data, attempt) => mail.process(data, attempt));
+await queue.schedule('email.close-abandoned', '*/10 * * * *', () => mail.closeAbandoned());
 logger.log('Worker hazır', 'Worker');

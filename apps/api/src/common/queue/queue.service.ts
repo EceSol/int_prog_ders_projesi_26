@@ -7,11 +7,13 @@ import type { Tx } from '../../db/client.js';
 /** Kuyruklar ve taşıdıkları veri. İşlere kişisel veri değil yalnızca kayıt kimliği konur. */
 export interface Jobs {
   'email.send': { deliveryId: string };
+  'email.close-abandoned': Record<string, never>;
 }
 export type JobName = keyof Jobs;
 
 const QUEUES: Record<JobName, { retryLimit: number; retryDelay: number; retryBackoff: boolean }> = {
   'email.send': { retryLimit: 6, retryDelay: 30, retryBackoff: true },
+  'email.close-abandoned': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
 };
 
 /** pg-boss: iş kuyruğu aynı PostgreSQL'de durur, ayrı bir Redis/RabbitMQ gerekmez. */
@@ -45,6 +47,12 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
     await this.boss.work(name, options, async (jobs: JobWithMetadata<Jobs[N]>[]) => {
       for (const job of jobs) await handler(job.data, { isLast: job.retryCount >= job.retryLimit });
     });
+  }
+
+  /** Zamanlı iş. Kaç worker çalışırsa çalışsın her seferinde bir kez yürür. */
+  async schedule<N extends JobName>(name: N, cron: string, handler: () => Promise<void>) {
+    await this.work(name, handler);
+    await this.boss.schedule(name, cron, {}, { tz: 'Europe/Istanbul' });
   }
 }
 
