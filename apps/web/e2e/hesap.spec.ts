@@ -1,83 +1,98 @@
-import { expect, expectAccessible, readMailLink, SEED_PASSWORD, signIn, test, uniqueEmail } from './support';
-
-const PASSWORD = 'mavi halı üstünde dinozor';
+import {
+  createActiveUser,
+  expect,
+  expectAccessible,
+  invite,
+  PASSWORD,
+  readMailLink,
+  signIn,
+  test,
+} from './support';
 
 test('davet edilen kişi hesabını açar, girer, çıkar; bağlantı ikinci kez çalışmaz', async ({
   page,
-  browser,
-  baseURL,
+  admin,
 }) => {
-  await signIn(page, 'yonetici@ornek.test', SEED_PASSWORD);
-  await expect(page.getByRole('heading', { name: 'Etkinliklerim' })).toBeVisible();
+  const { email, link } = await invite(admin);
+  await page.goto(link);
   await expectAccessible(page);
-  const email = uniqueEmail('davetli');
-  const created = await page.request.post('/api/admin/users', {
-    data: { email, name: 'Davetli Kişi' },
-    headers: { origin: baseURL! },
-  });
-  expect(created.status()).toBe(201);
-  const link = await readMailLink(page, email, 'etkinleştir');
-
-  const guest = await (await browser.newContext({ baseURL })).newPage();
-  await guest.goto(link);
-  await expectAccessible(guest);
-  const password = guest.getByLabel('Yeni parola');
+  const password = page.getByLabel('Yeni parola');
+  const submit = page.getByRole('button', { name: 'Hesabımı etkinleştir' });
   await password.fill('kısa');
-  await guest.getByRole('button', { name: 'Hesabımı etkinleştir' }).click();
-  await expect(guest.getByText('Parola en az 12 karakter olmalı')).toBeVisible();
+  await submit.click();
+  await expect(page.getByText('Parola en az 12 karakter olmalı')).toBeVisible();
   await expect(password).toBeFocused();
 
   await password.fill(PASSWORD);
-  await guest.getByRole('button', { name: 'Hesabımı etkinleştir' }).click();
-  await expect(guest.getByText('Hesabın etkin.')).toBeVisible();
+  await submit.click();
+  await expect(page.getByText('Hesabın etkin.')).toBeVisible();
 
-  await signIn(guest, email, PASSWORD);
-  await expect(guest.getByText('Henüz bir etkinlikte görevin yok.')).toBeVisible();
-  await guest.getByRole('button', { name: 'Çıkış yap' }).click();
-  await expect(guest).toHaveURL('/giris');
-  await guest.goto('/panel');
-  await expect(guest).toHaveURL('/giris');
+  await signIn(page, email, PASSWORD);
+  await expect(page.getByText('Henüz bir etkinlikte görevin yok.')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Çıkış yap' }).click();
+  await expect(page).toHaveURL('/giris');
+  await page.goto('/panel');
+  await expect(page).toHaveURL('/giris');
 
-  await guest.goto(link);
-  await guest.getByLabel('Yeni parola').fill(PASSWORD);
-  await guest.getByRole('button', { name: 'Hesabımı etkinleştir' }).click();
-  await expect(guest.getByText('daha önce kullanılmış')).toBeVisible();
+  await page.goto(link);
+  await password.fill(PASSWORD);
+  await submit.click();
+  await expect(page.getByText('daha önce kullanılmış')).toBeVisible();
+
+  // Aynı sekmede yeni bir bağlantı açılınca eskisinin hatası ekranda kalmaz.
+  const another = await invite(admin);
+  await page.goto(another.link);
+  await expect(page.getByText('daha önce kullanılmış')).toBeHidden();
+  await password.fill(PASSWORD);
+  await submit.click();
+  await expect(page.getByText('Hesabın etkin.')).toBeVisible();
 });
 
 test('parolasını unutan kişi yenisini belirler ve öteki cihazdaki oturumu kapanır', async ({
   page,
-  browser,
-  baseURL,
+  otherDevice,
+  admin,
 }) => {
-  const email = 'yardimci@ornek.test';
-  const otherDevice = await (await browser.newContext({ baseURL })).newPage();
-  await signIn(otherDevice, email, SEED_PASSWORD);
+  const email = await createActiveUser(admin);
+  await signIn(otherDevice, email, PASSWORD);
   await expect(otherDevice).toHaveURL('/panel');
 
   await page.goto('/giris');
   await page.getByRole('link', { name: 'Parolamı unuttum' }).click();
   await page.getByLabel('E-posta').fill(email);
   await page.getByRole('button', { name: 'Bağlantı gönder' }).click();
-  await expect(page.getByText('Bu adrese kayıtlı bir hesap varsa')).toBeVisible();
+  await expect(page.getByText(`${email} adresine kayıtlı bir hesap varsa`)).toBeVisible();
   await expectAccessible(page);
 
-  await page.goto(await readMailLink(page, email, 'Parolanı yenile'));
-  // Aynı parola yeniden verilir: test tekrar çalıştırılabilsin.
-  await page.getByLabel('Yeni parola').fill(SEED_PASSWORD);
+  const newPassword = `${PASSWORD} iki`;
+  await page.goto(await readMailLink(admin, email, 'Parolanı yenile'));
+  await page.getByLabel('Yeni parola').fill(newPassword);
   await page.getByRole('button', { name: 'Parolamı kaydet' }).click();
   await expect(page.getByText('Parolan değişti.')).toBeVisible();
 
   await otherDevice.reload();
   await expect(otherDevice).toHaveURL('/giris');
+  await signIn(page, email, newPassword);
+  await expect(page).toHaveURL('/panel');
 });
 
 test('yanlış parola hangi alanın hatalı olduğunu söylemez; eksik bağlantı açıklanır', async ({ page }) => {
-  await signIn(page, uniqueEmail('olmayan'), 'yanlış parola 123');
+  await signIn(page, 'olmayan@ornek.test', 'yanlış parola 123');
   await expect(page.getByText('E-posta ya da parola hatalı.')).toBeVisible();
   await expectAccessible(page);
   await page.goto('/hesap/etkinlestir');
   await expect(page.getByText('Bu bağlantı eksik görünüyor.')).toBeVisible();
   await expectAccessible(page);
+});
+
+test('cevap yarıda kesilirse form kilitli kalmaz, yeniden denenebilir', async ({ page }) => {
+  await page.route('**/api/auth/sign-in/email', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{"yarim":' }),
+  );
+  await signIn(page, 'biri@ornek.test', PASSWORD);
+  await expect(page.getByText('Bir şeyler ters gitti.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
 });
 
 test('herkese açık ana sayfa yayındaki etkinliği gösterir ve sıkı CSP ile gelir', async ({ page }) => {
