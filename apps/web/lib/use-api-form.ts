@@ -41,16 +41,28 @@ export function useApiForm<Schema extends z.ZodType, Data>(options: {
     const parsed = options.schema.safeParse({ ...Object.fromEntries(new FormData(form)), ...options.extra });
     if (!parsed.success) {
       const fields: Record<string, string> = {};
-      for (const issue of parsed.error.issues) fields[String(issue.path[0])] ??= issue.message;
-      fail(fields);
+      let general: ApiFailure | undefined;
+      for (const issue of parsed.error.issues) {
+        // İç içe alanların adı "aşama.alan" biçimindedir; yolun tamamı kutunun adıyla eşleşir.
+        const name = issue.path.join('.');
+        if (name === '') general ??= { code: 'VALIDATION_FAILED', message: issue.message, fields: {} };
+        else fields[name] ??= issue.message;
+      }
+      fail(fields, general);
       return;
     }
 
     setState({ pending: true, fields: {} });
     const result = await options.send(parsed.data);
     if (!result.ok) {
-      const hasFields = Object.keys(result.error.fields).length > 0;
-      fail(result.error.fields, hasFields ? undefined : result.error);
+      const names = new Set([...form.elements].map((el) => ('name' in el ? String(el.name) : '')));
+      const [firstMessage] = Object.values(result.error.fields);
+      // Hata, formda bulunmayan bir alana aitse kutuya yazılamaz; formun üstünde gösterilir.
+      const visible = Object.keys(result.error.fields).some((name) => names.has(name));
+      fail(
+        result.error.fields,
+        visible ? undefined : firstMessage ? { ...result.error, message: firstMessage } : result.error,
+      );
       return;
     }
     setState({ pending: options.onSuccess?.(result.data) === true, fields: {} });
