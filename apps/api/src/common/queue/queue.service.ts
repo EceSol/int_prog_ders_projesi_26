@@ -1,0 +1,54 @@
+import { Inject, Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { fromDrizzle, type JobWithMetadata, PgBoss, type SendOptions } from 'pg-boss';
+import { ENV, type Env } from '../../config/env.js';
+import type { Tx } from '../../db/client.js';
+
+/** Kuyruklar ve taşıdıkları veri. İşlere kişisel veri değil yalnızca kayıt kimliği konur. */
+export interface Jobs {
+  'email.send': { deliveryId: string };
+}
+export type JobName = keyof Jobs;
+
+const QUEUES: Record<JobName, { retryLimit: number; retryDelay: number; retryBackoff: boolean }> = {
+  'email.send': { retryLimit: 6, retryDelay: 30, retryBackoff: true },
+};
+
+/** pg-boss: iş kuyruğu aynı PostgreSQL'de durur, ayrı bir Redis/RabbitMQ gerekmez. */
+@Injectable()
+export class QueueService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(QueueService.name);
+  private readonly boss: PgBoss;
+
+  constructor(@Inject(ENV) env: Env) {
+    this.boss = new PgBoss({ connectionString: env.DATABASE_URL, schema: 'pgboss', max: 5 });
+    this.boss.on('error', (error) => this.logger.error({ err: error }, 'Kuyruk hatası'));
+  }
+
+  async onModuleInit() {
+    await this.boss.start();
+    for (const [name, options] of Object.entries(QUEUES)) await this.boss.createQueue(name, options);
+  }
+
+  async onApplicationShutdown() {
+    await this.boss.stop({ graceful: true });
+  }
+
+  /** İşi, çağıranın transaction'ı içinde kuyruğa yazar: transaction geri alınırsa iş de hiç oluşmaz. */
+  async send<N extends JobName>(tx: Tx, name: N, data: Jobs[N], options: SendOptions = {}) {
+    await this.boss.send(name, data, { ...options, db: fromDrizzle(tx, sql) });
+  }
+
+  /** Yalnızca worker sürecinden çağrılır. */
+  async work<N extends JobName>(name: N, handler: (data: Jobs[N], attempt: JobAttempt) => Promise<void>) {
+    const options = { includeMetadata: true, pollingIntervalSeconds: 2 } as const;
+    await this.boss.work(name, options, async (jobs: JobWithMetadata<Jobs[N]>[]) => {
+      for (const job of jobs) await handler(job.data, { isLast: job.retryCount >= job.retryLimit });
+    });
+  }
+}
+
+export interface JobAttempt {
+  /** Bu deneme de başarısız olursa kuyruk bir daha denemeyecek. */
+  isLast: boolean;
+}
