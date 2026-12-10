@@ -69,7 +69,7 @@ export function Field({ name, label, hint, error, action, className = '', ...pro
         </p>
       )}
       {error && (
-        <p id={`${id}-hata`} className="text-[0.9375rem] font-medium text-danger">
+        <p id={`${id}-hata`} role="alert" className="text-[0.9375rem] font-medium text-danger">
           {error}
         </p>
       )}

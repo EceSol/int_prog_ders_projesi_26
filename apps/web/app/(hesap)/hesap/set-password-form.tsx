@@ -29,8 +29,20 @@ interface Props {
   recovery: ReactNode;
 }
 
-export function SetPasswordForm({ endpoint, intro, submitLabel, doneMessage, recovery }: Props) {
+export function SetPasswordForm(props: Props) {
   const token = useHashToken();
+  // key: aynı sekmede yeni bir bağlantı açılırsa öncekinin sonucu ekranda kalmaz.
+  return <TokenForm key={token} token={token} {...props} />;
+}
+
+function TokenForm({
+  token,
+  endpoint,
+  intro,
+  submitLabel,
+  doneMessage,
+  recovery,
+}: Props & { token: string | undefined }) {
   const [done, setDone] = useState(false);
   const { onSubmit, pending, error, fields } = useApiForm({
     schema: setPasswordWithTokenSchema,

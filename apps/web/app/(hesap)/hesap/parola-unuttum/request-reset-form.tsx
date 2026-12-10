@@ -7,21 +7,25 @@ import { api } from '@/lib/api';
 import { useApiForm } from '@/lib/use-api-form';
 
 export function RequestResetForm() {
-  const [sent, setSent] = useState(false);
+  const [sentTo, setSentTo] = useState<string>();
   const { onSubmit, pending, error, fields } = useApiForm({
     schema: requestPasswordResetSchema,
-    send: (body) => api('/account/password-reset', { method: 'POST', body }),
-    onSuccess: () => setSent(true),
+    send: async (body) => {
+      setSentTo(undefined);
+      const result = await api('/account/password-reset', { method: 'POST', body });
+      if (result.ok) setSentTo(body.email);
+      return result;
+    },
   });
 
   return (
     <form onSubmit={onSubmit} method="post" noValidate className="mt-8 grid gap-5">
       {error && <Notice tone="danger">{error.message}</Notice>}
-      {sent && (
+      {sentTo && (
         // Hesabın var olup olmadığı bilerek söylenmez.
         <Notice tone="success">
-          Bu adrese kayıtlı bir hesap varsa bağlantı yola çıktı. Bağlantı 30 dakika geçerli. Gelmediyse
-          istenmeyen klasörüne bak.
+          <strong className="break-words">{sentTo}</strong> adresine kayıtlı bir hesap varsa bağlantı yola
+          çıktı. Bağlantı 30 dakika geçerli. Gelmediyse istenmeyen klasörüne bak.
         </Notice>
       )}
       <Field
@@ -33,7 +37,7 @@ export function RequestResetForm() {
         error={fields.email}
       />
       <Button type="submit" pending={pending} pendingLabel="Gönderiliyor" className="min-h-12 w-full">
-        {sent ? 'Yeniden gönder' : 'Bağlantı gönder'}
+        {sentTo ? 'Yeniden gönder' : 'Bağlantı gönder'}
       </Button>
     </form>
   );

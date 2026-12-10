@@ -1,6 +1,7 @@
 'use client';
 
 import { type FormEvent, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { z } from 'zod';
 import type { ApiFailure, ApiResult } from './api';
 
@@ -21,7 +22,7 @@ export function useApiForm<Schema extends z.ZodType, Data>(options: {
   extra?: Record<string, unknown>;
   send: (input: z.output<Schema>) => Promise<ApiResult<Data>>;
   /** true dönerse form kilitli kalır (başka sayfaya geçiliyor). */
-  onSuccess: (data: Data) => boolean | void;
+  onSuccess?: (data: Data) => boolean | void;
 }) {
   const [state, setState] = useState<FormState>({ pending: false, fields: {} });
 
@@ -31,7 +32,8 @@ export function useApiForm<Schema extends z.ZodType, Data>(options: {
     const form = event.currentTarget;
 
     const fail = (fields: Record<string, string>, error?: ApiFailure) => {
-      setState({ pending: false, fields, error });
+      // Hata yazısı önce sayfaya girer, sonra odak taşınır: ekran okuyucu kutuyla birlikte hatayı da okur.
+      flushSync(() => setState({ pending: false, fields, error }));
       const first = [...form.elements].find((el) => 'name' in el && fields[el.name as string]);
       if (first instanceof HTMLElement) first.focus();
     };
@@ -51,7 +53,7 @@ export function useApiForm<Schema extends z.ZodType, Data>(options: {
       fail(result.error.fields, hasFields ? undefined : result.error);
       return;
     }
-    setState({ pending: options.onSuccess(result.data) === true, fields: {} });
+    setState({ pending: options.onSuccess?.(result.data) === true, fields: {} });
   }
 
   return { ...state, onSubmit };
