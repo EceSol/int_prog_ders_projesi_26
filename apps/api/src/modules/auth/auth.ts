@@ -1,7 +1,7 @@
 import { PASSWORD_MAX, PASSWORD_MIN } from '@gamejam/shared';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { APIError, createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { and, count, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -30,6 +30,9 @@ export const ALLOWED_AUTH_PATHS = new Set([
   '/revoke-session',
   '/revoke-other-sessions',
 ]);
+
+/** Oturumsuz ya da başvuru oturumuyla da kullanılabilen uçlar. Kalan hepsi tam oturum ister. */
+const OPEN_AUTH_PATHS = new Set(['/sign-in/email', '/sign-in/applicant', '/sign-out', '/get-session']);
 
 const FULL_SESSION_SECONDS = 7 * 24 * 60 * 60;
 const APPLICANT_SESSION_MS = 2 * 60 * 60 * 1000;
@@ -114,6 +117,13 @@ export function createAuth({ env, db, tokens }: AuthDeps) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Bu uçlar Nest'in AccessGuard'ından geçmez: başvuru oturumu hesabın öteki oturumlarına dokunamaz.
+        if (!OPEN_AUTH_PATHS.has(ctx.path)) {
+          const current = await getSessionFromCtx(ctx);
+          if (current && (current.session.scope !== 'full' || current.user.status !== 'active')) {
+            throw new APIError('FORBIDDEN', { code: 'FORBIDDEN', message: 'Bu işlem için yetkin yok.' });
+          }
+        }
         if (ctx.path === '/sign-in/email') {
           const email = readEmail(ctx.body);
           if (email && (await countFailures(db, email)) >= MAX_FAILURES) {
@@ -135,6 +145,11 @@ export function createAuth({ env, db, tokens }: AuthDeps) {
         if (!email) return;
         const { returned } = ctx.context;
         if (!(returned instanceof APIError)) {
+          const created = ctx.context.newSession;
+          if (created && !(await isCredentialCurrent(db, created.user.id, ctx.body.password))) {
+            await db.delete(sessions).where(eq(sessions.id, created.session.id));
+            throw invalidCredentials();
+          }
           await db.delete(signInFailures).where(eq(signInFailures.email, email));
         } else if (returned.status === 'UNAUTHORIZED') {
           await db.insert(signInFailures).values({ email });
@@ -189,6 +204,27 @@ const invalidCredentials = () =>
     code: 'INVALID_EMAIL_OR_PASSWORD',
     message: 'E-posta ya da parola hatalı.',
   });
+
+/**
+ * Giriş sürerken parola değiştiyse ya da hesap pasifleştiyse false döner. Oturum yazıldıktan SONRA çağrılır:
+ * kilit, süren parola değişikliğinin bitmesini bekler. Değişiklik bizden sonra başlarsa oturumu o siler.
+ */
+async function isCredentialCurrent(db: Db, userId: string, password: string): Promise<boolean> {
+  const hash = await db.transaction(async (tx) => {
+    const [user] = await tx
+      .select({ status: users.status })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for('share');
+    if (user?.status !== 'active') return undefined;
+    const [credential] = await tx
+      .select({ hash: accounts.password })
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), eq(accounts.providerId, 'credential')));
+    return credential?.hash;
+  });
+  return hash ? verifyPassword(hash, password) : false;
+}
 
 function readEmail(body: unknown): string | undefined {
   const parsed = z.object({ email: z.string().max(254) }).safeParse(body);

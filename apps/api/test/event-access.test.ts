@@ -94,6 +94,14 @@ describe('ekip yönetimi', () => {
     expect((await second.client.get(`/api/events/${event.id}/staff`)).status).toBe(403);
   });
 
+  it('daveti bekleyen organizatör, son etkin organizatörün yerine sayılmaz', async () => {
+    const event = await t.createEvent();
+    const { client, role } = await organizerOf(event.id);
+    const pending = await t.grant((await t.createUser({ status: 'pending' })).id, event.id, 'organizer');
+    expect((await client.delete(`/api/events/${event.id}/staff/${role.id}`, REASON)).status).toBe(409);
+    expect((await client.delete(`/api/events/${event.id}/staff/${pending.id}`, REASON)).status).toBe(204);
+  });
+
   it('iki organizatör aynı anda birbirini çıkarsa da etkinlik sahipsiz kalmaz', async () => {
     const event = await t.createEvent();
     const [first, second] = [await organizerOf(event.id), await organizerOf(event.id)];

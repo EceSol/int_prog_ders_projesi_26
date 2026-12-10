@@ -8,6 +8,7 @@ import type { IncomingMessage } from 'node:http';
 import { AccessGuard } from './common/access/access.guard.js';
 import { OriginGuard } from './common/access/origin.guard.js';
 import { CommonModule } from './common/common.module.js';
+import { describeError } from './common/errors/describe-error.js';
 import { ErrorFilter } from './common/errors/error.filter.js';
 import { ENV, type Env } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
@@ -38,6 +39,7 @@ const logger = (env: Env) =>
           path: request.url?.split('?')[0],
         }),
         res: (response: { statusCode: number }) => ({ status: response.statusCode }),
+        err: ({ raw }: { raw: unknown }) => describeError(raw),
       },
       ...(env.NODE_ENV === 'development'
         ? { transport: { target: 'pino-pretty', options: { singleLine: true } } }

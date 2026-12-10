@@ -1,9 +1,17 @@
 import type { TokenPurpose } from '@gamejam/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLogs, emailDeliveries, oneTimeTokens, sessions, users } from '../src/db/schema/index.js';
+import {
+  accounts,
+  auditLogs,
+  emailDeliveries,
+  oneTimeTokens,
+  sessions,
+  users,
+} from '../src/db/schema/index.js';
+import { hashPassword } from '../src/modules/auth/password.js';
 import { TokensService } from '../src/modules/auth/tokens.service.js';
-import { createTestApp, PASSWORD, type TestApp } from './support/app.js';
+import { createTestApp, PASSWORD, type TestApp, waitForBlockedQueries } from './support/app.js';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -12,8 +20,14 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 const NEW_PASSWORD = 'yepyeni-uzun-parola';
+/** E-postası kişiye ulaşmış bir bağlantı. */
 const issue = (userId: string, purpose: TokenPurpose) =>
-  t.db.transaction((tx) => t.app.get(TokensService).issue(tx, userId, purpose));
+  t.db.transaction(async (tx) => {
+    const tokens = t.app.get(TokensService);
+    const { id, token } = await tokens.issue(tx, userId, purpose);
+    await tokens.supersedeOlder(tx, id);
+    return token;
+  });
 const activate = (token: string) =>
   t.client().post('/api/account/activate', { token, password: NEW_PASSWORD });
 
@@ -64,6 +78,29 @@ describe('kabul testi 05: geçici kimlik bilgisi yeniden kullanılamaz', () => {
     expect((await activate(second)).status).toBe(204);
   });
 
+  it('biri kullanılınca aynı amaçla verilmiş ötekiler de geçersiz olur', async () => {
+    const user = await t.createUser();
+    const tokens = t.app.get(TokensService);
+    const [first, second] = [
+      await tokens.issue(t.db, user.id, 'password_reset'),
+      await tokens.issue(t.db, user.id, 'password_reset'),
+    ];
+    const reset = (token: string) =>
+      t.client().post('/api/account/password-reset/confirm', { token, password: NEW_PASSWORD });
+    expect((await reset(first.token)).status).toBe(204);
+    expect((await reset(second.token)).status).toBe(400);
+  });
+
+  it('iki gönderim ters sırayla bitse de en yeni bağlantı geçerli kalır', async () => {
+    const user = await t.createUser({ status: 'pending' });
+    const tokens = t.app.get(TokensService);
+    const older = await tokens.issue(t.db, user.id, 'account_activation');
+    const newer = await tokens.issue(t.db, user.id, 'account_activation');
+    for (const { id } of [newer, older]) await t.db.transaction((tx) => tokens.supersedeOlder(tx, id));
+    expect((await activate(older.token)).status).toBe(400);
+    expect((await activate(newer.token)).status).toBe(204);
+  });
+
   it('geçersiz parola jetonu harcamaz', async () => {
     const user = await t.createUser({ status: 'pending' });
     const token = await issue(user.id, 'account_activation');
@@ -108,6 +145,24 @@ describe('parola yenileme', () => {
     expect((await client.get('/api/me')).status).toBe(401);
     const old = await t.client().post('/api/auth/sign-in/email', { email: user.email, password: PASSWORD });
     expect(old.status).toBe(401);
+  });
+
+  it('parola değişirken eski parolayla süren giriş oturum açamaz', async () => {
+    const user = await t.createUser();
+    let signIn: Promise<{ status: number }> | undefined;
+    await t.db.transaction(async (tx) => {
+      // Parola yenilemenin yaptığı gibi önce kişi kilitlenir; giriş, oturumu yazarken bu kilitte bekler.
+      await tx.select().from(users).where(eq(users.id, user.id)).for('update');
+      signIn = t.client().post('/api/auth/sign-in/email', { email: user.email, password: PASSWORD });
+      await waitForBlockedQueries(t.db, 1);
+      await tx
+        .update(accounts)
+        .set({ password: await hashPassword(NEW_PASSWORD) })
+        .where(eq(accounts.userId, user.id));
+      await tx.delete(sessions).where(eq(sessions.userId, user.id));
+    });
+    expect((await signIn!).status).toBe(401);
+    expect(await t.db.select().from(sessions).where(eq(sessions.userId, user.id))).toEqual([]);
   });
 
   it('pasif hesap parola yenileyerek açılamaz', async () => {
@@ -155,5 +210,19 @@ describe('başvuru sahibinin parolasız girişi', () => {
     expect((await client.get('/api/admin/users')).status).toBe(403);
     expect((await client.get(`/api/events/${event.id}/staff`)).status).toBe(403);
     expect((await client.patch('/api/me', { name: 'Yeni Ad', bio: null })).status).toBe(403);
+  });
+
+  it('başvuru oturumu hesabın öteki oturumlarını göremez, kapatamaz; çıkış yapabilir', async () => {
+    const user = await t.createUser();
+    const full = await t.signIn(user);
+    const applicant = t.client();
+    const token = await issue(user.id, 'applicant_sign_in');
+    await applicant.post('/api/auth/sign-in/applicant', { token });
+
+    expect((await applicant.get('/api/auth/list-sessions')).status).toBe(403);
+    expect((await applicant.post('/api/auth/revoke-other-sessions', {})).status).toBe(403);
+    expect((await full.get('/api/auth/list-sessions')).status).toBe(200);
+    expect((await applicant.post('/api/auth/sign-out', {})).status).toBe(200);
+    expect((await full.get('/api/me')).status).toBe(200);
   });
 });

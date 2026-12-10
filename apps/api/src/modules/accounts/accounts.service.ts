@@ -120,6 +120,10 @@ export class AccountsService {
     });
   }
 
+  /**
+   * Son organizatör de pasifleştirilebilir: ele geçirilmiş bir hesabı kapatmak beklemez.
+   * Etkinlik sahipsiz kalmaz, sistem yöneticisi yeni organizatör atar.
+   */
   async setActive(actor: Actor, userId: string, active: boolean, reason: string) {
     if (userId === actor.userId) throw invalidState('Kendi hesabını pasifleştiremezsin.');
     await this.db.transaction(async (tx) => {

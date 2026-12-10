@@ -11,7 +11,7 @@ const HTTP_CODES: Record<number, [ErrorCode, string]> = {
   401: ['UNAUTHENTICATED', 'Önce giriş yapmalısın.'],
   403: ['FORBIDDEN', 'Bu işlem için yetkin yok.'],
   404: ['NOT_FOUND', 'Aradığın şey bulunamadı.'],
-  413: ['VALIDATION_FAILED', 'Gönderilen veri çok büyük.'],
+  413: ['PAYLOAD_TOO_LARGE', 'Gönderilen veri çok büyük.'],
   429: ['RATE_LIMITED', 'Çok fazla istek gönderdin, biraz bekleyip yeniden dene.'],
 };
 

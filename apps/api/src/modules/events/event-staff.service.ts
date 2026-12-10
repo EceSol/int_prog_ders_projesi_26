@@ -1,6 +1,6 @@
 import { EVENT_ROLE_LABELS, type InviteStaffInput } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { conflict, invalidState, notFound } from '../../common/errors/app-error.js';
@@ -69,11 +69,21 @@ export class EventStaffService {
         throw invalidState('Katılımcılık buradan değil, katılımcı listesinden sonlandırılır.');
       }
       if (target.role === 'organizer') {
-        const [organizers] = await tx
-          .select({ total: count() })
+        // Yalnızca hesabı etkin olanlar sayılır: daveti bekleyen biri etkinliği henüz yönetemez.
+        const active = await tx
+          .select({ roleId: eventRoles.id })
           .from(eventRoles)
-          .where(and(eq(eventRoles.eventId, event.id), eq(eventRoles.role, 'organizer')));
-        if ((organizers?.total ?? 0) <= 1) throw invalidState('Etkinliğin son organizatörü çıkarılamaz.');
+          .innerJoin(users, eq(users.id, eventRoles.userId))
+          .where(
+            and(
+              eq(eventRoles.eventId, event.id),
+              eq(eventRoles.role, 'organizer'),
+              eq(users.status, 'active'),
+            ),
+          );
+        if (active.length === 1 && active[0]?.roleId === roleId) {
+          throw invalidState('Etkinliğin son etkin organizatörü çıkarılamaz.');
+        }
       }
       await tx.delete(eventRoles).where(eq(eventRoles.id, roleId));
       await this.audit.record(tx, actor, {

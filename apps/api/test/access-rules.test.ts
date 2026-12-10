@@ -1,8 +1,10 @@
 import { SwaggerModule } from '@nestjs/swagger';
 import { ModulesContainer, Reflector } from '@nestjs/core';
+import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ACCESS_RULE, type AccessRule } from '../src/common/access/access.js';
+import { describeError } from '../src/common/errors/describe-error.js';
 import { createTestApp, type TestApp } from './support/app.js';
 
 let t: TestApp;
@@ -82,5 +84,23 @@ describe('hata cevapları', () => {
     expect(Object.keys(response.body.error).sort()).toEqual(['code', 'message', 'requestId']);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('x-powered-by')).toBeNull();
+  });
+
+  it('büyük gövde okunmadan reddedilir; giriş uçları da buna dahildir', async () => {
+    const padding = 'a'.repeat(300_000);
+    const paths = ['/api/account/password-reset', '/api/auth/sign-in/email'];
+    for (const path of paths) {
+      const response = await t.client().post(path, { email: 'a@ornek.test', password: 'x', padding });
+      expect([response.status, response.body.error.code], path).toEqual([413, 'PAYLOAD_TOO_LARGE']);
+    }
+  });
+
+  it('veritabanı hatasının logunda sorgu parametreleri yer almaz', async () => {
+    const secret = 'gizli-parola-ozeti';
+    const error = await t.db.execute(sql`select ${secret}::uuid`).catch((reason: unknown) => reason);
+    expect(String(error)).toContain(secret);
+    const described = describeError(error);
+    expect(JSON.stringify(described)).not.toContain(secret);
+    expect(described).toMatchObject({ message: 'Veritabanı hatası', code: '22P02' });
   });
 });

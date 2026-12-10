@@ -18,16 +18,17 @@ export function setupApp(app: NestExpressApplication) {
   app.useLogger(app.get(Logger));
   app.enableShutdownHooks();
   app.setGlobalPrefix('api');
-  // Önümüzde tek bir proxy (Caddy) var; istemci IP'si yalnızca onun eklediği değerden okunur.
-  app.set('trust proxy', 1);
+  const env = app.get<Env>(ENV);
+  // X-Forwarded-For yalnızca bilinen ağdan (ters vekil, Next.js) geliyorsa okunur; dışarıdan gelen taklit edemez.
+  app.set('trust proxy', env.TRUST_PROXY);
   app.use(helmet());
   app.use((_: Request, response: Response, next: NextFunction) => {
     response.setHeader('Cache-Control', 'no-store'); // Kişiye özel cevaplar hiçbir önbelleğe girmez.
     next();
   });
 
-  const env = app.get<Env>(ENV);
-  // Better Auth gövdeyi kendisi okur; bu yüzden JSON ayrıştırıcıdan önce bağlanır.
+  // Better Auth gövdeyi sınırsız okur; bu yüzden gövdeyi ondan önce, türü ne olursa olsun, sınırla biz okuruz.
+  app.use(AUTH_BASE_PATH, json({ limit: '16kb', type: () => true }));
   const handleAuth = toNodeHandler(app.get<Auth>(AUTH));
   app.use(AUTH_BASE_PATH, (request: Request, response: Response, next: NextFunction) => {
     if (!ALLOWED_AUTH_PATHS.has(request.path)) {

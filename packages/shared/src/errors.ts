@@ -11,6 +11,7 @@ export const ERROR_CODES = [
   'TOKEN_INVALID',
   'ORIGIN_REJECTED',
   'RATE_LIMITED',
+  'PAYLOAD_TOO_LARGE',
   'FILE_REJECTED',
   'INTERNAL',
 ] as const;

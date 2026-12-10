@@ -1,6 +1,7 @@
 interface PgErrorLike {
   code: string;
   constraint?: string;
+  table?: string;
 }
 
 const isPgError = (error: unknown): error is PgErrorLike =>

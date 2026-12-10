@@ -10,6 +10,8 @@ const envSchema = z
     DATABASE_URL: z.string().startsWith('postgres'),
     /** Tarayıcının gördüğü adres. Çerez, Origin kontrolü ve e-posta bağlantıları bunu kullanır. */
     APP_URL: z.url().transform((value) => new URL(value).origin),
+    /** X-Forwarded-For başlığına güvenilen ağlar (Express "trust proxy" biçiminde). Docker ağında: uniquelocal */
+    TRUST_PROXY: z.string().default('loopback'),
     AUTH_SECRET: z.string().min(32, 'AUTH_SECRET en az 32 karakter olmalı'),
     SMTP_HOST: z.string().default('localhost'),
     SMTP_PORT: z.coerce.number().int().default(1025),
