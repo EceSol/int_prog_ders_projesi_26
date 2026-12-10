@@ -3,7 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { count, desc, eq, inArray } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
-import { conflict } from '../../common/errors/app-error.js';
+import { conflict, notFound } from '../../common/errors/app-error.js';
 import { isUniqueViolation } from '../../common/errors/pg-error.js';
 import { DB, type Db } from '../../db/client.js';
 import {
@@ -89,6 +89,21 @@ export class EventsService {
         throw conflict('Bu adres başka bir etkinlikte kullanılıyor.');
       throw error;
     }
+  }
+
+  async getForPanel(actor: Actor, event: EventContext) {
+    const [row] = await this.db
+      .select({
+        id: events.id,
+        slug: events.slug,
+        name: events.name,
+        year: events.year,
+        status: events.status,
+      })
+      .from(events)
+      .where(eq(events.id, event.id));
+    if (!row) throw notFound('Etkinlik');
+    return { ...row, roles: event.roles, isAdmin: actor.isAdmin };
   }
 
   async listAuditLogs(event: EventContext, query: PageQuery): Promise<Page<unknown>> {

@@ -39,6 +39,14 @@ export class EventsController {
     return this.events.create(actor, body);
   }
 
+  /** Panelin etkinlik çerçevesi: adı, durumu ve kişinin bu etkinlikteki rolleri. */
+  @Get(':eventId')
+  @EventAccess('organizer', 'instructor', 'assistant', 'jury', 'participant')
+  @ApiParam({ name: 'eventId', format: 'uuid' })
+  getForPanel(@CurrentActor() actor: Actor, @CurrentEvent() event: EventContext) {
+    return this.events.getForPanel(actor, event);
+  }
+
   @Get(':eventId/staff')
   @EventAccess('organizer')
   @ApiParam({ name: 'eventId', format: 'uuid' })
