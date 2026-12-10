@@ -1,0 +1,58 @@
+'use client';
+
+import { type FormEvent, useState } from 'react';
+import type { z } from 'zod';
+import type { ApiFailure, ApiResult } from './api';
+
+interface FormState {
+  pending: boolean;
+  /** Tek bir alana ait olmayan hata. */
+  error?: ApiFailure;
+  fields: Record<string, string>;
+}
+
+/**
+ * Formu API'nin de kullandığı şemayla doğrular, gönderir ve hataları alanlara dağıtır.
+ * Tarayıcıdaki kontrol yalnızca kolaylıktır; geçerli olan API'nin kontrolüdür.
+ */
+export function useApiForm<Schema extends z.ZodType, Data>(options: {
+  schema: Schema;
+  /** Formda görünmeyen değerler (örn. bağlantıdaki jeton). */
+  extra?: Record<string, unknown>;
+  send: (input: z.output<Schema>) => Promise<ApiResult<Data>>;
+  /** true dönerse form kilitli kalır (başka sayfaya geçiliyor). */
+  onSuccess: (data: Data) => boolean | void;
+}) {
+  const [state, setState] = useState<FormState>({ pending: false, fields: {} });
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (state.pending) return;
+    const form = event.currentTarget;
+
+    const fail = (fields: Record<string, string>, error?: ApiFailure) => {
+      setState({ pending: false, fields, error });
+      const first = [...form.elements].find((el) => 'name' in el && fields[el.name as string]);
+      if (first instanceof HTMLElement) first.focus();
+    };
+
+    const parsed = options.schema.safeParse({ ...Object.fromEntries(new FormData(form)), ...options.extra });
+    if (!parsed.success) {
+      const fields: Record<string, string> = {};
+      for (const issue of parsed.error.issues) fields[String(issue.path[0])] ??= issue.message;
+      fail(fields);
+      return;
+    }
+
+    setState({ pending: true, fields: {} });
+    const result = await options.send(parsed.data);
+    if (!result.ok) {
+      const hasFields = Object.keys(result.error.fields).length > 0;
+      fail(result.error.fields, hasFields ? undefined : result.error);
+      return;
+    }
+    setState({ pending: options.onSuccess(result.data) === true, fields: {} });
+  }
+
+  return { ...state, onSubmit };
+}
