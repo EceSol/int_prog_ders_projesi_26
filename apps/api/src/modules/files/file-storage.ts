@@ -29,8 +29,9 @@ export class LocalFileStorage extends FileStorage implements OnModuleInit {
    * yetki kontrolünü atlayıp okuyamaz. Windows'ta bu izinler NTFS ACL ile verilir (README, kurulum).
    */
   async onModuleInit() {
-    await mkdir(this.root, { recursive: true, mode: 0o700 });
-    if (process.platform !== 'win32') await chmod(this.root, 0o700);
+    const created = await mkdir(this.root, { recursive: true, mode: 0o700 });
+    // Yöneticinin hazırladığı (bağlanmış) klasörün iznine dokunulmaz: başlangıç EPERM ile düşmesin.
+    if (created && process.platform !== 'win32') await chmod(this.root, 0o700);
   }
 
   async write(key: string, content: Buffer) {
