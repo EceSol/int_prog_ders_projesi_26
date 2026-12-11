@@ -1,13 +1,15 @@
 import type { UpdateEventInput } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, max, sql } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
-import { conflict, invalidState, notFound } from '../../common/errors/app-error.js';
+import { conflict, invalidState } from '../../common/errors/app-error.js';
 import { isUniqueViolation } from '../../common/errors/pg-error.js';
-import { DB, type Db, type Tx } from '../../db/client.js';
-import { events, eventStages } from '../../db/schema/index.js';
+import { DB, type Db } from '../../db/client.js';
+import { eventArchives, events, eventStages } from '../../db/schema/index.js';
 import { diffFields } from './changes.js';
+import { lockEvent, lockEventForWrite } from './event-lock.js';
+import { EventSiteService } from './event-site.service.js';
 
 /** Etkinliğin bilgileri ve durumu: taslak → yayın → arşiv. Geri dönüş yoktur. */
 @Injectable()
@@ -15,19 +17,14 @@ export class EventLifecycleService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly audit: AuditService,
+    private readonly site: EventSiteService,
   ) {}
-
-  /** Satır kilitlenir: yayın ya da arşiv aynı anda gelse de durum, kontrol edildiği haliyle kalır. */
-  private async lock(tx: Tx, eventId: string) {
-    const [current] = await tx.select().from(events).where(eq(events.id, eventId)).for('update');
-    if (!current) throw notFound('Etkinlik');
-    return current;
-  }
 
   async update(actor: Actor, event: EventContext, input: UpdateEventInput) {
     try {
       await this.db.transaction(async (tx) => {
-        const current = await this.lock(tx, event.id);
+        // Satır kilitlenir ve durum yeniden okunur: yayın ya da arşiv aynı anda gelse de kontrol edilen hal geçerli kalır.
+        const current = await lockEventForWrite(tx, event.id);
         if (input.slug !== undefined && input.slug !== current.slug && current.status !== 'draft') {
           // Kısa ad herkese açık adresin parçası: yayınlandıktan sonra değişirse paylaşılan bağlantılar kırılır.
           throw invalidState('Kısa ad yalnızca etkinlik taslakken değiştirilebilir.');
@@ -55,7 +52,7 @@ export class EventLifecycleService {
 
   async publish(actor: Actor, event: EventContext) {
     await this.db.transaction(async (tx) => {
-      const current = await this.lock(tx, event.id);
+      const current = await lockEvent(tx, event.id);
       if (current.status !== 'draft') throw invalidState('Yalnızca taslak etkinlik yayınlanabilir.');
       const [application] = await tx
         .select({ startsAt: eventStages.startsAt })
@@ -81,12 +78,27 @@ export class EventLifecycleService {
 
   async archive(actor: Actor, event: EventContext, reason: string) {
     await this.db.transaction(async (tx) => {
-      const current = await this.lock(tx, event.id);
+      // Başka yazma işlemleriyle aynı kilit: arşivleme, yarım kalmış bir yazmanın ortasına girmez.
+      const current = await lockEvent(tx, event.id);
       if (current.status !== 'published') throw invalidState('Yalnızca yayındaki etkinlik arşivlenebilir.');
       await tx
         .update(events)
         .set({ status: 'archived', archivedAt: sql`now()`, updatedAt: sql`now()` })
         .where(eq(events.id, event.id));
+
+      // Herkese açık sayfanın o anki hali, aynı transaction'da değişmez kayıt olarak saklanır: arşiv sayfası bundan sunulur,
+      // sonradan değişen hesap adları ya da kayıtlar tarihi sayfayı değiştirmez.
+      const snapshot = await this.site.buildPage(tx, event.id);
+      const [latest] = await tx
+        .select({ value: max(eventArchives.version) })
+        .from(eventArchives)
+        .where(eq(eventArchives.eventId, event.id));
+      await tx.insert(eventArchives).values({
+        eventId: event.id,
+        version: (latest?.value ?? 0) + 1,
+        snapshot,
+        createdBy: actor.userId,
+      });
       await this.audit.record(tx, actor, {
         action: 'event.archived',
         entityType: 'event',
