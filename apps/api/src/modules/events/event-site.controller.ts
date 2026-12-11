@@ -19,6 +19,14 @@ export class EventSiteController {
     return this.site.getPublic(slug);
   }
 
+  /** Yalnızca sayfanın teması: stil dosyası bunu ister, bütün sayfa yeniden kurulmaz. */
+  @Get('public/events/:slug/theme')
+  @Public()
+  getPublicTheme(@Param('slug') slug: string) {
+    if (!slugSchema.safeParse(slug).success) throw notFound('Etkinlik');
+    return this.site.getPublicTheme(slug);
+  }
+
   /** Aynı sayfa, taslak dahil: organizatör yayınlamadan önce nasıl göründüğüne bakar. */
   @Get('events/:eventId/preview')
   @EventAccess('organizer')

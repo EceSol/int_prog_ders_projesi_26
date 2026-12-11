@@ -87,8 +87,8 @@ export class EventLifecycleService {
         .where(eq(events.id, event.id));
 
       // Herkese açık sayfanın o anki hali, aynı transaction'da değişmez kayıt olarak saklanır: arşiv sayfası bundan sunulur,
-      // sonradan değişen hesap adları ya da kayıtlar tarihi sayfayı değiştirmez.
-      const snapshot = await this.site.buildPage(tx, event.id);
+      // sonradan değişen kayıtlar tarihi sayfayı değiştirmez. Kişi adları görüntüye girmez (bkz. EventSiteService.getPublic).
+      const snapshot = await this.site.buildArchiveSnapshot(tx, event.id);
       const [latest] = await tx
         .select({ value: max(eventArchives.version) })
         .from(eventArchives)

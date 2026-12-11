@@ -30,26 +30,66 @@ export class EventSiteService {
 
   /**
    * Yalnızca yayındaki ya da arşivdeki etkinlik; taslak "yok" gibi davranır.
-   * Arşivdeki etkinlik, arşivlenirken saklanan anlık görüntüden sunulur: sonradan değişen
-   * hesap adları ya da kayıtlar tarihi sayfayı değiştirmez.
+   * Arşivdeki etkinlik, arşivlenirken saklanan anlık görüntüden sunulur: sonradan değişen kayıtlar tarihi sayfayı
+   * değiştirmez. Görüntüde kişi adı yoktur (kişisel veri değişmez kayda girmez); ekip listesi her istekte canlı
+   * okunur, pasifleştirilen hesabın adı arşiv sayfasından da kalkar.
+   * Okumalar tek bir anlık görüntüde (REPEATABLE READ) yapılır: arşivleme okumanın ortasında biterse cevap yarı
+   * canlı yarı arşiv olmaz.
    */
   async getPublic(slug: string) {
-    const [event] = await this.db
+    return this.db.transaction(
+      async (tx) => {
+        const event = await this.findPublic(tx, slug);
+        const archived = event.status === 'archived' ? await this.archiveSnapshot(tx, event.id) : undefined;
+        // Anlık görüntü yoksa (arşivleme kaydı bu özellikten önce açılmışsa) sayfa canlı veriden kurulur.
+        const page = archived
+          ? { ...archived, people: await this.loadPeople(tx, event.id) }
+          : await this.buildPage(tx, event.id);
+        return { ...page, now: await databaseNow(tx) };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+  }
+
+  /**
+   * Yalnızca tema: etkinlik sayfasının stil dosyası bunu ister, bütün sayfayı yeniden kurmaz.
+   * Arşivdeki etkinlikte tema da anlık görüntüden gelir.
+   */
+  async getPublicTheme(slug: string): Promise<ThemeTokens> {
+    return this.db.transaction(
+      async (tx) => {
+        const event = await this.findPublic(tx, slug);
+        const archived = event.status === 'archived' ? await this.archiveSnapshot(tx, event.id) : undefined;
+        return archived?.theme ?? (await this.loadTheme(tx, event.id));
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+  }
+
+  private async findPublic(executor: DbOrTx, slug: string) {
+    const [event] = await executor
       .select({ id: events.id, status: events.status })
       .from(events)
       .where(and(eq(events.slug, slug), inArray(events.status, ['published', 'archived'])));
     if (!event) throw notFound('Etkinlik');
-    if (event.status === 'archived') {
-      const [archive] = await this.db
-        .select({ snapshot: eventArchives.snapshot })
-        .from(eventArchives)
-        .where(eq(eventArchives.eventId, event.id))
-        .orderBy(desc(eventArchives.version))
-        .limit(1);
-      // Anlık görüntü yoksa (arşivleme kaydı bu özellikten önce açılmışsa) sayfa canlı veriden kurulur.
-      if (archive) return { ...(archive.snapshot as PublicEventPage), now: await databaseNow(this.db) };
-    }
-    return { ...(await this.buildPage(this.db, event.id)), now: await databaseNow(this.db) };
+    return event;
+  }
+
+  private async archiveSnapshot(executor: DbOrTx, eventId: string) {
+    const [archive] = await executor
+      .select({ snapshot: eventArchives.snapshot })
+      .from(eventArchives)
+      .where(eq(eventArchives.eventId, eventId))
+      .orderBy(desc(eventArchives.version))
+      .limit(1);
+    return archive?.snapshot as ArchivedEventPage | undefined;
+  }
+
+  /** Arşivde saklanan görüntü: sayfanın kendisi, kişi listesi hariç. */
+  async buildArchiveSnapshot(executor: DbOrTx, eventId: string): Promise<ArchivedEventPage> {
+    const page: Partial<PublicEventPage> = await this.buildPage(executor, eventId);
+    delete page.people;
+    return page as ArchivedEventPage;
   }
 
   /** Taslak dahil: organizatör yayınlamadan önce sayfanın nasıl görüneceğine bakar. Her zaman canlı veri. */
@@ -97,31 +137,9 @@ export class EventSiteService {
       .from(sponsors)
       .where(eq(sponsors.eventId, eventId))
       .orderBy(asc(sponsors.position), asc(sponsors.id));
-    // Yalnızca hesabı etkin olanlar: daveti henüz kabul etmemiş ya da pasif kişinin adı sayfaya çıkmaz.
-    const people = await executor
-      .select({ name: users.name, role: eventRoles.role })
-      .from(eventRoles)
-      .innerJoin(users, eq(users.id, eventRoles.userId))
-      .where(
-        and(
-          eq(eventRoles.eventId, eventId),
-          inArray(eventRoles.role, [...PUBLIC_ROLES]),
-          eq(users.status, 'active'),
-        ),
-      );
-    const [settings] = await executor
-      .select({ activeThemeVersionId: eventSettings.activeThemeVersionId })
-      .from(eventSettings)
-      .where(eq(eventSettings.eventId, eventId));
+    const people = await this.loadPeople(executor, eventId);
+    const theme = await this.loadTheme(executor, eventId);
 
-    const [theme] = settings?.activeThemeVersionId
-      ? await executor
-          .select({ tokens: themeVersions.tokens })
-          .from(themeVersions)
-          .where(and(eq(themeVersions.eventId, eventId), eq(themeVersions.id, settings.activeThemeVersionId)))
-      : [];
-
-    const roleOrder = (role: (typeof PUBLIC_ROLES)[number]) => PUBLIC_ROLES.indexOf(role);
     return {
       ...event,
       stages: stages
@@ -134,15 +152,49 @@ export class EventSiteService {
       quotas,
       faqs: faqRows,
       sponsors: sponsorRows,
-      people: people
-        .filter((person): person is { name: string; role: (typeof PUBLIC_ROLES)[number] } =>
-          (PUBLIC_ROLES as readonly string[]).includes(person.role),
-        )
-        .sort((a, b) => roleOrder(a.role) - roleOrder(b.role) || a.name.localeCompare(b.name, 'tr')),
-      theme: (theme?.tokens ?? DEFAULT_THEME_TOKENS) satisfies ThemeTokens,
+      people,
+      theme,
     };
+  }
+
+  /** Yalnızca hesabı etkin olanlar: daveti henüz kabul etmemiş ya da pasif kişinin adı sayfaya çıkmaz. */
+  private async loadPeople(executor: DbOrTx, eventId: string) {
+    const rows = await executor
+      .select({ name: users.name, role: eventRoles.role })
+      .from(eventRoles)
+      .innerJoin(users, eq(users.id, eventRoles.userId))
+      .where(
+        and(
+          eq(eventRoles.eventId, eventId),
+          inArray(eventRoles.role, [...PUBLIC_ROLES]),
+          eq(users.status, 'active'),
+        ),
+      );
+    const roleOrder = (role: (typeof PUBLIC_ROLES)[number]) => PUBLIC_ROLES.indexOf(role);
+    return rows
+      .filter((person): person is { name: string; role: (typeof PUBLIC_ROLES)[number] } =>
+        (PUBLIC_ROLES as readonly string[]).includes(person.role),
+      )
+      .sort((a, b) => roleOrder(a.role) - roleOrder(b.role) || a.name.localeCompare(b.name, 'tr'));
+  }
+
+  private async loadTheme(executor: DbOrTx, eventId: string): Promise<ThemeTokens> {
+    const [settings] = await executor
+      .select({ activeThemeVersionId: eventSettings.activeThemeVersionId })
+      .from(eventSettings)
+      .where(eq(eventSettings.eventId, eventId));
+    const [theme] = settings?.activeThemeVersionId
+      ? await executor
+          .select({ tokens: themeVersions.tokens })
+          .from(themeVersions)
+          .where(and(eq(themeVersions.eventId, eventId), eq(themeVersions.id, settings.activeThemeVersionId)))
+      : [];
+    return (theme?.tokens as ThemeTokens | undefined) ?? DEFAULT_THEME_TOKENS;
   }
 }
 
 /** Herkese açık sayfanın verisi (şimdiki zaman hariç). */
 export type PublicEventPage = Awaited<ReturnType<EventSiteService['buildPage']>>;
+
+/** Arşivde saklanan görüntü: kişi adları değişmez kayda girmez, arşiv sayfasında canlı okunur. */
+export type ArchivedEventPage = Omit<PublicEventPage, 'people'>;

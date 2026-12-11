@@ -45,6 +45,7 @@ const PUBLIC_ROUTES = [
   'AccountsController_requestPasswordReset',
   'AccountsController_resetPassword',
   'EventSiteController_getPublic',
+  'EventSiteController_getPublicTheme',
   'EventsController_listPublic',
   'HealthController_check',
 ];

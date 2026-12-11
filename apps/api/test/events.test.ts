@@ -1191,6 +1191,24 @@ describe('önceki etkinlikten kopyalama', () => {
     expect(missing.status).toBe(400);
     expect(missing.body.error.fields.copyFromEventId).toBeDefined();
 
+    // Sıralanamayacak kadar çok SSS'si olan etkinlik kopyalanmaz; sessizce kırpılmaz, hata döner.
+    const crowded = await t.createEvent();
+    await t.db.insert(faqs).values(
+      Array.from({ length: 201 }, (_, index) => ({
+        eventId: crowded.id,
+        question: `Soru ${index}`,
+        answer: 'Cevap',
+        position: index,
+      })),
+    );
+    const tooMany = await admin.post('/api/events', {
+      name: 'Kalabalık Kopya',
+      slug: `kalabalik-${randomUUID()}`,
+      year: 2029,
+      copyFromEventId: crowded.id,
+    });
+    expect([tooMany.status, tooMany.body.error.code]).toEqual([409, 'INVALID_STATE']);
+
     const { client } = await organizerOf((await t.createEvent()).id);
     expect(
       (
@@ -1400,7 +1418,7 @@ describe('aynı etkinlikteki yazmalar sıraya girer', () => {
 });
 
 describe('arşivlenen etkinliğin herkese açık sayfası', () => {
-  it('arşivleme anındaki hali saklanır; sonradan hesap adı ya da içerik değişse de sayfa değişmez', async () => {
+  it('arşivleme anındaki hali saklanır; içerik değişse de sayfa değişmez, kişi adları kayda girmez ve canlı okunur', async () => {
     const slug = `arsiv-sayfa-${randomUUID()}`;
     const {
       event,
@@ -1447,6 +1465,9 @@ describe('arşivlenen etkinliğin herkese açık sayfası', () => {
       organizer.email,
       juror.email,
       event.id,
+      // Kişi adları değişmez kayda girmez (kişisel veri); arşiv sayfasında canlı, etkin hesap süzgeciyle okunur.
+      'Eski Organizatör',
+      'Eski Jüri',
     ]) {
       expect(stored, secret).not.toContain(secret);
     }
@@ -1463,17 +1484,23 @@ describe('arşivlenen etkinliğin herkese açık sayfası', () => {
       { name: 'Eski Jüri', role: 'jury' },
     ]);
 
-    // Arşivden sonra personel adı değişir, içerik doğrudan veritabanında bozulur: sayfa aynı kalır.
+    // Arşivden sonra içerik doğrudan veritabanında bozulur: sayfa aynı kalır. Ekip listesi canlıdır: ad değişikliği
+    // görünür, pasifleştirilen hesabın adı arşiv sayfasından da kalkar.
     await rename(organizer.id, 'Yeni Organizatör Adı');
-    await rename(juror.id, 'Yeni Jüri Adı');
+    await t.db.update(users).set({ status: 'disabled' }).where(eq(users.id, juror.id));
     await t.db.update(faqs).set({ answer: 'Sonradan değişti' }).where(eq(faqs.eventId, event.id));
     await t.db.update(sponsors).set({ name: 'Sonradan Değişti' }).where(eq(sponsors.eventId, event.id));
     await t.db.update(events).set({ description: 'Sonradan değişti' }).where(eq(events.id, event.id));
     const later = await anonymous.get(`/api/public/events/${slug}`);
-    expect(page(later.body)).toEqual(page(archivedView.body));
-    expect(JSON.stringify(later.body)).not.toContain('Yeni Organizatör Adı');
+    expect({ ...page(later.body), people: null }).toEqual({ ...page(archivedView.body), people: null });
+    expect(later.body.people).toEqual([{ name: 'Yeni Organizatör Adı', role: 'organizer' }]);
     expect(later.body.description).toBe('Arşivlenecek tanıtım');
     expect(later.body.faqs).toEqual([{ question: 'Ücretli mi?', answer: 'Hayır.' }]);
+
+    // Stil dosyası yalnızca temayı ister: arşivde o da anlık görüntüden gelir.
+    const theme = await anonymous.get(`/api/public/events/${slug}/theme`);
+    expect([theme.status, theme.body]).toEqual([200, later.body.theme]);
+    expect((await anonymous.get(`/api/public/events/yok-${randomUUID()}/theme`)).status).toBe(404);
 
     // Organizatör ön izlemesi canlı veridir.
     const preview = await client.get(`/api/events/${event.id}/preview`);
