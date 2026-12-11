@@ -7,6 +7,7 @@ import {
   auditLogs,
   criteriaSets,
   emailDeliveries,
+  eventSettings,
   files,
   formFields,
   formVersions,
@@ -27,6 +28,7 @@ import {
   PDF,
   scan,
   setWindow,
+  submitOf,
   waitUntilPast,
 } from './support/applicants.js';
 
@@ -51,7 +53,7 @@ async function apply(eventId: string, who?: Who, overrides: Record<string, unkno
   const upload = await me.client.upload(`${base}/transcript`, { name: 'transkript.pdf', content: PDF });
   expect(upload.status).toBe(201);
   await scan(t, upload.body.transcript.id);
-  const submit = await me.client.post(`${base}/submit`);
+  const submit = await submitOf(me.client, base);
   expect([submit.status, submit.body?.error]).toEqual([200, undefined]);
   return { ...me, base, fileId: upload.body.transcript.id as string };
 }
@@ -71,13 +73,42 @@ const deliveriesTo = (email: string, template: string) =>
     .from(emailDeliveries)
     .where(and(eq(emailDeliveries.toEmail, email), eq(emailDeliveries.templateKey, template)));
 
+async function publishResults(eventId: string) {
+  const [set] = await t.db
+    .insert(criteriaSets)
+    .values({ eventId, kind: 'selection', version: 1, status: 'active' })
+    .returning();
+  const creator = await t.createUser();
+  await t.db.insert(selectionLists).values({
+    eventId,
+    version: 1,
+    status: 'final',
+    criteriaSetId: set!.id,
+    createdBy: creator.id,
+    finalizedBy: creator.id,
+    finalizedAt: new Date(),
+    publishedAt: new Date(),
+  });
+}
+
+/** Seçim modülünün yaptığı gibi: doğrulanmış başvuru değerlendirmeden sonuca geçer. */
+const setResult = (
+  eventId: string,
+  who: Who & { fileId: string },
+  status: 'selected' | 'waitlisted' | 'rejected',
+) =>
+  t.db
+    .update(applications)
+    .set({ status, studentVerifiedAt: new Date(), verifiedFileId: who.fileId })
+    .where(and(eq(applications.eventId, eventId), eq(applications.applicantId, who.user.id)));
+
 async function addForm(
   eventId: string,
   version: number,
   fields: {
     key: string;
     label: string;
-    type: 'select' | 'short_text';
+    type: 'select' | 'short_text' | 'long_text';
     required: boolean;
     options?: string[];
   }[],
@@ -128,21 +159,54 @@ describe('başvuru girişi (parolasız bağlantı)', () => {
     if (minute() === before) expect(await deliveriesTo(email, 'applicant_sign_in')).toHaveLength(1);
   });
 
-  it('izinsiz alan adı, alan adı listesi boş etkinlik ve taslak etkinlik reddedilir', async () => {
+  it('izinsiz alan adına hata verilmez ama hesap da açılmaz, e-posta da gitmez; cevap izinli adresle aynıdır', async () => {
     const event = await openEvent(t);
-    const wrong = await requestLink(event.id, 'aday@baska-okul.test');
-    expect([wrong.status, wrong.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
-    expect(wrong.body.error.fields.email[0]).toContain(`@${DOMAIN}`);
-    expect(await t.db.select().from(users).where(eq(users.email, 'aday@baska-okul.test'))).toHaveLength(0);
-
-    const noDomains = await openEvent(t, { domains: [] });
-    const empty = await requestLink(noDomains.id, `aday@${DOMAIN}`);
-    expect([empty.status, empty.body.error.code]).toEqual([409, 'INVALID_STATE']);
-    expect(empty.body.error.message).toContain('alan adı');
+    const outsider = `aday-${event.id.slice(0, 8)}@baska-okul.test`;
+    const wrong = await requestLink(event.id, outsider);
+    const right = await requestLink(event.id, `aday-${event.id.slice(0, 8)}@${DOMAIN}`);
+    // Cevap adresin kurala uyup uymadığını ele vermez: başvurusu olan biri alan adı kalktığında farkı ayırt edebilirdi.
+    expect([wrong.status, wrong.body]).toEqual([right.status, right.body]);
+    expect([wrong.status, wrong.body]).toEqual([202, undefined]);
+    expect(await t.db.select().from(users).where(eq(users.email, outsider))).toHaveLength(0);
+    expect(await deliveriesTo(outsider, 'applicant_sign_in')).toHaveLength(0);
 
     const draft = await openEvent(t, { status: 'draft' });
     expect((await requestLink(draft.id, `aday@${DOMAIN}`)).status).toBe(404);
     expect((await requestLink('00000000-0000-4000-8000-000000000000', `aday@${DOMAIN}`)).status).toBe(404);
+  });
+
+  it('alan adı listesi boşsa kısıtlama yoktur: her adrese bağlantı gider ve hesap açılır', async () => {
+    const event = await openEvent(t, { domains: [] });
+    const email = `serbest-${event.id.slice(0, 8)}@baska-okul.test`;
+    const response = await requestLink(event.id, email);
+    expect([response.status, response.body]).toEqual([202, undefined]);
+    expect(await deliveriesTo(email, 'applicant_sign_in')).toHaveLength(1);
+    expect((await t.db.select().from(users).where(eq(users.email, email)))[0]).toMatchObject({
+      status: 'pending',
+    });
+  });
+
+  it('alan adı sonradan listeden çıkarılsa da başvurusu olan kişi bağlantı alır; başkası alamaz, cevap aynıdır', async () => {
+    const event = await openEvent(t);
+    const owner = await applicant(t);
+    expect((await owner.client.patch(baseOf(event.id), draftBody(campus))).status).toBe(200);
+    // Organizatör alan adını listeden çıkarır (başka bir alan adı koyar), başvuru süresi de devam ediyor.
+    await t.db
+      .update(eventSettings)
+      .set({ allowedEmailDomains: ['yeni-okul.test'] })
+      .where(eq(eventSettings.eventId, event.id));
+
+    const stranger = `yabanci-${event.id.slice(0, 8)}@${DOMAIN}`;
+    const responses = [await requestLink(event.id, owner.user.email), await requestLink(event.id, stranger)];
+    for (const response of responses) expect([response.status, response.body]).toEqual([202, undefined]);
+    expect(await deliveriesTo(owner.user.email, 'applicant_sign_in')).toHaveLength(1);
+    expect(await deliveriesTo(stranger, 'applicant_sign_in')).toHaveLength(0);
+    expect(await t.db.select().from(users).where(eq(users.email, stranger))).toHaveLength(0);
+
+    // Yeni alan adına uyan biri ise yeni başvuru için bağlantı alır.
+    const newcomer = `yeni-${event.id.slice(0, 8)}@yeni-okul.test`;
+    await requestLink(event.id, newcomer);
+    expect(await deliveriesTo(newcomer, 'applicant_sign_in')).toHaveLength(1);
   });
 
   it('pasif hesaba e-posta gitmez ama cevap hesap olsa da olmasa da aynıdır', async () => {
@@ -172,14 +236,14 @@ describe('başvuru girişi (parolasız bağlantı)', () => {
     expect(await t.db.select().from(users).where(eq(users.email, stranger))).toHaveLength(0);
   });
 
-  it('etkinlik listesinde açık ve yeni kapanan görünür; yaklaşan, taslak ve alan adsız görünmez', async () => {
+  it('etkinlik listesinde açık ve yeni kapanan görünür; alan adı listesi boş etkinlik de görünür; yaklaşan ve taslak görünmez', async () => {
     const open = await openEvent(t);
     const closed = await openEvent(t, { window: 'closed' });
+    const unrestricted = await openEvent(t, { domains: [] });
     const hidden = [
       await openEvent(t, { window: 'upcoming' }),
       await openEvent(t, { status: 'draft' }),
       await openEvent(t, { status: 'archived' }),
-      await openEvent(t, { domains: [] }),
       await openEvent(t, { window: 'none' }),
     ];
     const response = await t.client().get('/api/applicant/open-events');
@@ -189,6 +253,11 @@ describe('başvuru girişi (parolasız bağlantı)', () => {
     );
     expect(states[open.id]).toBe('open');
     expect(states[closed.id]).toBe('closed');
+    // Boş alan adı listesi "kısıtlama yok" demektir: etkinlik listede, adres kısıtı da boş.
+    expect(states[unrestricted.id]).toBe('open');
+    expect(response.body.find((event: { id: string }) => event.id === unrestricted.id).emailDomains).toEqual(
+      [],
+    );
     for (const { id } of hidden) expect(states[id]).toBeUndefined();
     const item = response.body.find((event: { id: string }) => event.id === open.id);
     expect(Object.keys(item).sort()).toEqual(
@@ -304,7 +373,7 @@ describe('taslak ve gönderim', () => {
     const event = await openEvent(t);
     const who = await applicant(t);
     await who.client.patch(baseOf(event.id), { fullName: 'Ece Örnek' });
-    const response = await who.client.post(`${baseOf(event.id)}/submit`);
+    const response = await submitOf(who.client, baseOf(event.id));
     expect([response.status, response.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
     expect(Object.keys(response.body.error.fields).sort()).toEqual(
       [
@@ -323,7 +392,7 @@ describe('taslak ve gönderim', () => {
 
     // Hiç başvurusu olmayan kişi de aynı hatayı alır ve geride boş kayıt kalmaz.
     const empty = await applicant(t);
-    expect((await empty.client.post(`${baseOf(event.id)}/submit`)).status).toBe(400);
+    expect((await submitOf(empty.client, baseOf(event.id))).status).toBe(400);
     expect(await applicationOf(t, event.id, empty.user.id)).toBeUndefined();
   });
 
@@ -364,7 +433,7 @@ describe('taslak ve gönderim', () => {
     ]);
     expect(await deliveriesTo(me.user.email, 'application_received')).toHaveLength(1);
 
-    const second = await me.client.post(`${me.base}/submit`);
+    const second = await submitOf(me.client, me.base);
     expect([second.status, second.body.error.code]).toEqual([409, 'INVALID_STATE']);
     expect(await deliveriesTo(me.user.email, 'application_received')).toHaveLength(1);
   });
@@ -375,7 +444,7 @@ describe('taslak ve gönderim', () => {
     await me.client.patch(baseOf(event.id), draftBody(campus));
     await me.client.upload(`${baseOf(event.id)}/transcript`, { name: 'transkript.pdf', content: PDF });
     await t.db.update(users).set({ emailVerified: false }).where(eq(users.id, me.user.id));
-    const response = await me.client.post(`${baseOf(event.id)}/submit`);
+    const response = await submitOf(me.client, baseOf(event.id));
     expect([response.status, response.body.error.code]).toEqual([409, 'INVALID_STATE']);
     expect(response.body.error.message).toContain('doğrulanmadığı');
   });
@@ -400,13 +469,13 @@ describe('taslak ve gönderim', () => {
     expect((await me.client.patch(base, draftBody(campus))).status).toBe(200);
     await me.client.upload(`${base}/transcript`, { name: 'transkript.pdf', content: PDF });
 
-    const unanswered = await me.client.post(`${base}/submit`);
+    const unanswered = await submitOf(me.client, base);
     expect(unanswered.body.error.fields['extraAnswers.oyun_motoru']).toEqual(['Bu soruyu yanıtla']);
 
     expect(
       (await me.client.patch(base, { extraAnswers: { oyun_motoru: 'Unity', bilinmeyen: 'x' } })).status,
     ).toBe(200);
-    expect((await me.client.post(`${base}/submit`)).status).toBe(200);
+    expect((await submitOf(me.client, base)).status).toBe(200);
     expect((await applicationOf(t, event.id, me.user.id))?.extraAnswers).toEqual({ oyun_motoru: 'Unity' });
 
     // Organizatör formu değiştirir: yeni sürüm etkin olur.
@@ -477,7 +546,7 @@ describe('son tarih', () => {
 
     await setWindow(t, event.id, 'closed'); // endsAt = now() - 1 sn
     const attempts = [
-      await late.client.post(`${base}/submit`),
+      await submitOf(late.client, base),
       await late.client.patch(base, { fullName: 'Geç Kalan' }),
       await done.client.patch(base, { motivation: 'Son dakika' }),
       await done.client.upload(`${base}/transcript`, { name: 'yeni.pdf', content: PDF }),
@@ -531,7 +600,7 @@ describe('son tarih', () => {
     expect((await applicationOf(t, event.id, me.user.id))?.transcriptFileId).toBe(file!.id); // ...ama dosya kabul edildi.
 
     // Süre dolduktan sonra gelen yeni gönderim reddedilir.
-    const late = await me.client.post(`${base}/submit`);
+    const late = await submitOf(me.client, base);
     expect(late.body.error.code).toBe('DEADLINE_PASSED');
   });
 
@@ -548,24 +617,6 @@ describe('son tarih', () => {
 });
 
 describe('sonuç görünürlüğü', () => {
-  async function publishResults(eventId: string) {
-    const [set] = await t.db
-      .insert(criteriaSets)
-      .values({ eventId, kind: 'selection', version: 1, status: 'active' })
-      .returning();
-    const creator = await t.createUser();
-    await t.db.insert(selectionLists).values({
-      eventId,
-      version: 1,
-      status: 'final',
-      criteriaSetId: set!.id,
-      createdBy: creator.id,
-      finalizedBy: creator.id,
-      finalizedAt: new Date(),
-      publishedAt: new Date(),
-    });
-  }
-
   it('sonuçlar açıklanmadan asil, yedek ve ret "değerlendiriliyor" görünür; açıklanınca gerçek durum gelir', async () => {
     const event = await openEvent(t);
     const selected = await apply(event.id);
@@ -595,11 +646,7 @@ describe('sonuç görünürlüğü', () => {
       expect(locked.body.error.message).not.toMatch(/ret|yedek|asil|seçil/i);
     }
 
-    // Reddedilen aday da "geri çekebilirsin" görür; işlem hata vermez, kayıt değişmez.
-    const withdrawn = await rejected.client.post(`${rejected.base}/withdraw`, {});
-    expect([withdrawn.status, withdrawn.body]).toEqual([200, { status: 'in_review' }]);
-    expect((await applicationOf(t, event.id, rejected.user.id))?.status).toBe('rejected');
-
+    // Reddedilen aday da "geri çekebilirsin" görür; geri çekme sonuca göre dallanmaz (aşağıdaki "geri çekme" bölümü).
     await publishResults(event.id);
     const shown = await Promise.all([selected, waitlisted, rejected].map((who) => who.client.get(who.base)));
     expect(shown.map((view) => view.body.status)).toEqual(['selected', 'waitlisted', 'rejected']);
@@ -661,7 +708,7 @@ describe('etkinlik durumu', () => {
 
     const writes = [
       await me.client.patch(me.base, { motivation: 'x' }),
-      await draft.client.post(`${baseOf(event.id)}/submit`),
+      await submitOf(draft.client, baseOf(event.id)),
       await me.client.upload(`${me.base}/transcript`, { name: 'yeni.pdf', content: PDF }),
       await me.client.post(`${me.base}/withdraw`, {}),
     ];
@@ -700,5 +747,239 @@ describe('başvuru oturumu ve organizatör', () => {
     // Organizatörün kendisi görür.
     const staff = await organizer(t, event.id);
     expect((await staff.client.get(`/api/events/${event.id}/applications`)).status).toBe(200);
+  });
+});
+
+describe('geri çekme sonuca göre dallanmaz', () => {
+  const results = ['selected', 'waitlisted', 'rejected'] as const;
+
+  it('sonuçlar açıklanmadan asil, yedek ve ret aynı davranır: aynı cevap, aynı durum, aynı geçmiş', async () => {
+    const event = await openEvent(t);
+    const people = [];
+    for (const status of results) {
+      const who = await apply(event.id);
+      await setResult(event.id, who, status);
+      people.push({ who, status });
+    }
+
+    const responses = [];
+    for (const { who } of people)
+      responses.push(await who.client.post(`${who.base}/withdraw`, { reason: 'Vazgeçtim' }));
+    // Hiçbir cevap gizli sonuca göre değişmez: reddi sızdıran "değişmedi" cevabı da yok.
+    expect(responses.map((response) => [response.status, response.body])).toEqual(
+      results.map(() => [200, { status: 'withdrawn' }]),
+    );
+    for (const { who, status } of people) {
+      const app = (await applicationOf(t, event.id, who.user.id))!;
+      expect(app.status, status).toBe('withdrawn');
+      const history = await t.db
+        .select()
+        .from(applicationStatusHistory)
+        .where(eq(applicationStatusHistory.applicationId, app.id));
+      expect(history.at(-1), status).toMatchObject({
+        fromStatus: status,
+        toStatus: 'withdrawn',
+        reason: 'Vazgeçtim',
+      });
+    }
+
+    const again = [];
+    for (const { who } of people) again.push(await who.client.post(`${who.base}/withdraw`, {}));
+    expect(again.map((response) => [response.status, response.body.error.code])).toEqual(
+      results.map(() => [409, 'INVALID_STATE']),
+    );
+    expect(new Set(again.map((response) => response.body.error.message)).size).toBe(1);
+  });
+
+  it('sonuçlar açıklanınca ret artık geri çekilemez ama asil ve yedek çekilebilir', async () => {
+    const event = await openEvent(t);
+    const selected = await apply(event.id);
+    const waitlisted = await apply(event.id);
+    const rejected = await apply(event.id);
+    await setResult(event.id, selected, 'selected');
+    await setResult(event.id, waitlisted, 'waitlisted');
+    await setResult(event.id, rejected, 'rejected');
+    await publishResults(event.id);
+
+    expect((await rejected.client.get(rejected.base)).body.can.withdraw).toBe(false);
+    const denied = await rejected.client.post(`${rejected.base}/withdraw`, {});
+    expect([denied.status, denied.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    expect((await applicationOf(t, event.id, rejected.user.id))?.status).toBe('rejected');
+    for (const who of [selected, waitlisted]) {
+      expect((await who.client.post(`${who.base}/withdraw`, {})).body).toEqual({ status: 'withdrawn' });
+    }
+  });
+});
+
+describe('başvuru yazmaları etkinliğin e-posta alan adı kuralına bağlıdır', () => {
+  it('başka etkinlik için açılmış oturumla alan adı kuralı dışındaki etkinliğe başvuru oluşturulamaz, dosya yüklenemez, gönderilemez', async () => {
+    const restricted = await openEvent(t, { domains: ['baska-okul.test'] });
+    const me = await applicant(t); // oturum etkinliğe bağlı değil: adres @ogr.ornek.test
+    const base = baseOf(restricted.id);
+    const attempts = [
+      await me.client.patch(base, draftBody(campus)),
+      await me.client.upload(`${base}/transcript`, { name: 'transkript.pdf', content: PDF }),
+      await submitOf(me.client, base),
+    ];
+    for (const response of attempts) {
+      expect([response.status, response.body.error.code]).toEqual([403, 'FORBIDDEN']);
+      expect(response.body.error.message).toContain('@baska-okul.test');
+    }
+    // Hiçbir şey yazılmaz: ne başvuru satırı ne dosya kaydı kalır.
+    expect(await applicationOf(t, restricted.id, me.user.id)).toBeUndefined();
+    expect(await t.db.select().from(files).where(eq(files.eventId, restricted.id))).toHaveLength(0);
+
+    const view = await me.client.get(base);
+    expect(view.body.eligibility).toEqual({ blocked: true, domains: ['baska-okul.test'] });
+    expect(view.body.can).toMatchObject({ edit: false, submit: false, uploadTranscript: false });
+    // Aynı oturum kuralına uyan etkinliğe başvurabilir.
+    const allowed = await openEvent(t);
+    expect((await me.client.patch(baseOf(allowed.id), draftBody(campus))).status).toBe(200);
+  });
+
+  it('alan adı listesi boşsa her adresle başvurulur', async () => {
+    const event = await openEvent(t, { domains: [] });
+    const me = await applicant(t, `serbest-${event.id.slice(0, 8)}@baska-okul.test`);
+    const done = await apply(event.id, me);
+    expect((await applicationOf(t, event.id, done.user.id))?.status).toBe('submitted');
+    const view = await me.client.get(baseOf(event.id));
+    expect(view.body.eligibility).toEqual({ blocked: false, domains: [] });
+  });
+
+  it('alan adı sonradan çıkarılırsa taslak sahibi yazamaz ve gönderemez; gönderilmiş başvuru sahibi her şeyi yapabilir', async () => {
+    const event = await openEvent(t);
+    const draft = await applicant(t);
+    const done = await apply(event.id);
+    const base = baseOf(event.id);
+    expect((await draft.client.patch(base, draftBody(campus))).status).toBe(200);
+    await t.db
+      .update(eventSettings)
+      .set({ allowedEmailDomains: ['yeni-okul.test'] })
+      .where(eq(eventSettings.eventId, event.id));
+
+    for (const response of [
+      await draft.client.patch(base, { fullName: 'Başka Ad' }),
+      await draft.client.upload(`${base}/transcript`, { name: 'transkript.pdf', content: PDF }),
+      await submitOf(draft.client, base),
+    ]) {
+      expect([response.status, response.body.error.code]).toEqual([403, 'FORBIDDEN']);
+    }
+    expect((await applicationOf(t, event.id, draft.user.id))?.fullName).toBe('Ece Örnek');
+    expect((await draft.client.get(base)).body.eligibility.blocked).toBe(true);
+
+    // Gönderilmiş başvuru: görür, günceller, geri çeker.
+    const view = await done.client.get(base);
+    expect(view.body.eligibility.blocked).toBe(false);
+    expect(view.body.can.edit).toBe(true);
+    expect((await done.client.patch(base, { motivation: 'Oyun yapmak istiyorum.' })).status).toBe(200);
+    expect((await done.client.post(`${base}/withdraw`, {})).status).toBe(200);
+  });
+});
+
+describe('form sürümü değişince', () => {
+  const engine = (options: string[]) => ({
+    key: 'oyun_motoru',
+    label: 'Hangi oyun motoru?',
+    type: 'select' as const,
+    required: true,
+    options,
+  });
+  const note = {
+    key: 'not_alani',
+    label: 'Eklemek istediğin bir şey var mı?',
+    type: 'short_text' as const,
+    required: false,
+  };
+
+  it('eski sürümle kayıt ve gönderim reddedilir; yazılanlar kaybolmaz, yanıtlar yalnızca aynı kalan sorular için taşınır', async () => {
+    const event = await openEvent(t);
+    const v1 = await addForm(event.id, 1, [
+      engine(['Unity', 'Godot']),
+      note,
+      { key: 'silinecek', label: 'Silinecek soru', type: 'short_text', required: false },
+    ]);
+    const me = await applicant(t);
+    const base = baseOf(event.id);
+    const saved = await me.client.patch(
+      base,
+      draftBody(campus, {
+        formVersionId: v1.id,
+        extraAnswers: { oyun_motoru: 'Unity', not_alani: 'Merhaba', silinecek: 'x' },
+      }),
+    );
+    expect(saved.status).toBe(200);
+    expect(
+      await me.client.upload(`${base}/transcript`, { name: 'transkript.pdf', content: PDF }),
+    ).toMatchObject({
+      status: 201,
+    });
+
+    // Organizatör yeni sürümü etkinleştirir: "oyun_motoru" anahtarı başka bir soruya (başka seçeneklere) kalır.
+    const v2 = await addForm(event.id, 2, [
+      engine(['Unreal', 'Godot']),
+      note,
+      { key: 'tecrube', label: 'Kaç yıldır kod yazıyorsun?', type: 'short_text', required: true },
+    ]);
+
+    // Adayın ekranında hâlâ v1 var: kayıt da gönderim de reddedilir, hiçbir şey yazılmaz.
+    const stale = await me.client.patch(base, { formVersionId: v1.id, fullName: 'Yeni Ad' });
+    expect([stale.status, stale.body.error.code]).toEqual([409, 'CONFLICT']);
+    expect(stale.body.error.fields.formVersionId).toBeTruthy();
+    expect((await applicationOf(t, event.id, me.user.id))?.fullName).toBe('Ece Örnek');
+    for (const formVersionId of [v1.id, null, v2.id]) {
+      // v2.id: ekran yenilenmiş ama taslak hâlâ v1'de kayıtlı; önce yeni sürümde kaydedilmeli.
+      const submit = await submitOf(me.client, base, { formVersionId });
+      expect([submit.status, submit.body.error.code], String(formVersionId)).toEqual([409, 'CONFLICT']);
+    }
+
+    // Ekran yenilenir: yeni sürüm görünür, "gözden geçir" der; eski yanıtlardan yalnızca değişmeyen soru dolu gelir.
+    const view = await me.client.get(base);
+    expect(view.body.form).toMatchObject({ versionId: v2.id, reviewNeeded: true });
+    expect(view.body.application.extraAnswers).toEqual({ not_alani: 'Merhaba' });
+
+    // Yeni sürümle kaydedilince diğer girdiler kaybolmaz; eski yanıt yeni soruya yazılmaz.
+    const resaved = await me.client.patch(base, {
+      formVersionId: v2.id,
+      fullName: 'Yeni Ad',
+      extraAnswers: { tecrube: '3 yıl' },
+    });
+    expect(resaved.status).toBe(200);
+    const app = (await applicationOf(t, event.id, me.user.id))!;
+    expect(app).toMatchObject({ fullName: 'Yeni Ad', formVersionId: v2.id });
+    expect(app.extraAnswers).toEqual({ not_alani: 'Merhaba', tecrube: '3 yıl' });
+    expect((await me.client.get(base)).body.form.reviewNeeded).toBe(false);
+
+    const unanswered = await submitOf(me.client, base);
+    expect(unanswered.body.error.fields['extraAnswers.oyun_motoru']).toEqual(['Bu soruyu yanıtla']);
+    await me.client.patch(base, { formVersionId: v2.id, extraAnswers: { oyun_motoru: 'Unreal' } });
+    await scan(t, (await me.client.get(base)).body.transcript.id);
+    const sent = await submitOf(me.client, base);
+    expect([sent.status, sent.body.error]).toEqual([200, undefined]);
+    expect((await applicationOf(t, event.id, me.user.id))?.formVersionId).toBe(v2.id);
+  });
+
+  it('gönderim ekranda görülen sürümü ister; sürümsüz istek reddedilir, etkin sürüm yoksa null gider', async () => {
+    const event = await openEvent(t);
+    const me = await applicant(t);
+    const base = baseOf(event.id);
+    await me.client.patch(base, draftBody(campus));
+    const missing = await me.client.post(`${base}/submit`, {});
+    expect([missing.status, missing.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
+    // Etkin form yokken ekranın sürümü null'dır; başka bir sürüm kimliğiyle gönderilemez.
+    expect((await me.client.get(base)).body.form.versionId).toBeNull();
+    const wrong = await submitOf(me.client, base, { formVersionId: crypto.randomUUID() });
+    expect([wrong.status, wrong.body.error.code]).toEqual([409, 'CONFLICT']);
+  });
+
+  it('gönderilmiş başvuruda ekrandaki sürüm, başvurunun bağlı olduğu sürümdür', async () => {
+    const event = await openEvent(t);
+    const v1 = await addForm(event.id, 1, [note]);
+    const me = await apply(event.id, undefined, { formVersionId: v1.id });
+    const v2 = await addForm(event.id, 2, [{ ...note, label: 'Başka bir soru' }]);
+    // Başvuru v1'e bağlı kalır; v2'yi görmek zorunda değildir ama v2 kimliğiyle de yazamaz.
+    expect((await me.client.get(me.base)).body.form.versionId).toBe(v1.id);
+    const wrong = await me.client.patch(me.base, { formVersionId: v2.id, motivation: 'x' });
+    expect([wrong.status, wrong.body.error.code]).toEqual([409, 'CONFLICT']);
+    expect((await me.client.patch(me.base, { formVersionId: v1.id, motivation: 'Tamam' })).status).toBe(200);
   });
 });

@@ -5,7 +5,8 @@ import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { notFound } from '../../common/errors/app-error.js';
 import { DB, type Db } from '../../db/client.js';
-import { applications, events, formFields, formVersions } from '../../db/schema/index.js';
+import { applications, formFields, formVersions } from '../../db/schema/index.js';
+import { lockEventForWrite } from './application-support.js';
 
 /**
  * Başvuru formunun etkinliğe özel ek soruları. Form sürümlüdür: sürüm hiç değişmez, düzenleme yeni sürüm demektir.
@@ -56,10 +57,13 @@ export class ApplicationFormService {
     }));
   }
 
-  /** Yeni sürüm açar (etkin yapmaz). Sürüm numarası etkinlik satırı kilitlenerek verilir: aynı anda iki sürüm aynı numarayı almaz. */
+  /**
+   * Yeni sürüm açar (etkin yapmaz). Sürüm numarası etkinlik satırı kilitlenerek verilir: aynı anda iki sürüm aynı numarayı
+   * almaz. Kilit altında etkinliğin arşivlenmediği yeniden denetlenir.
+   */
   async create(actor: Actor, event: EventContext, input: CreateFormVersionInput) {
     return this.db.transaction(async (tx) => {
-      await tx.select({ id: events.id }).from(events).where(eq(events.id, event.id)).for('update');
+      await lockEventForWrite(tx, event.id);
       const [latest] = await tx
         .select({ value: sql<number>`coalesce(max(${formVersions.version}), 0)`.mapWith(Number) })
         .from(formVersions)
@@ -94,7 +98,7 @@ export class ApplicationFormService {
   /** Sürümü etkinleştirir. Etkin sürüm tektir: eskisi aynı transaction'da kapanır (veritabanı da tek etkin sürüme izin verir). */
   async activate(actor: Actor, event: EventContext, versionId: string) {
     await this.db.transaction(async (tx) => {
-      await tx.select({ id: events.id }).from(events).where(eq(events.id, event.id)).for('update');
+      await lockEventForWrite(tx, event.id);
       const [target] = await tx
         .select({ id: formVersions.id, version: formVersions.version, isActive: formVersions.isActive })
         .from(formVersions)

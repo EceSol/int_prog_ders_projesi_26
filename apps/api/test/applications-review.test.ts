@@ -10,7 +10,13 @@ import {
   files,
   formVersions,
 } from '../src/db/schema/index.js';
-import { createTestApp, MALWARE_MARKER, type TestApp } from './support/app.js';
+import {
+  createTestApp,
+  MALWARE_MARKER,
+  type TestApp,
+  type TestClient,
+  waitForBlockedQueries,
+} from './support/app.js';
 import {
   applicant,
   applicationBase,
@@ -18,12 +24,16 @@ import {
   type Campus,
   createCampus,
   draftBody,
+  ineligibleOf,
   openEvent,
   organizer,
   PDF,
+  reviewedOf,
   scan,
   setWindow,
   submitApplication,
+  submitOf,
+  verifyOf,
 } from './support/applicants.js';
 
 let t: TestApp;
@@ -75,7 +85,12 @@ describe('kabul testi 07: başka etkinliğin yetkilisi ve yetkisiz roller', () =
     const crossed = await own.client.get(`/api/events/${other.id}/applications/${me.applicationId}`);
     expect([crossed.status, crossed.body.error.code]).toEqual([404, 'NOT_FOUND']);
     expect(
-      (await own.client.post(`/api/events/${other.id}/applications/${me.applicationId}/verify`, {})).status,
+      (
+        await own.client.post(`/api/events/${other.id}/applications/${me.applicationId}/verify`, {
+          fileId: me.fileId,
+          revision: 'x',
+        })
+      ).status,
     ).toBe(404);
   });
 
@@ -108,7 +123,7 @@ describe('liste ve detay', () => {
     await apply(event.id, { fullName: 'Ceren Demir', category: 'programmer' });
     const draft = await applicant(t);
     await draft.client.patch(applicationBase(event.id), draftBody(campus, { fullName: 'Deniz Taslak' }));
-    await staff.client.post(`/api/events/${event.id}/applications/${ada.applicationId}/verify`, {});
+    await verifyOf(staff.client, event.id, ada.applicationId);
 
     const list = (query = '') => staff.client.get(`/api/events/${event.id}/applications${query}`);
     const names = (response: { body: { items: { fullName: string }[] } }) =>
@@ -179,7 +194,7 @@ describe('liste ve detay', () => {
       draftBody(campus, { technologies: 'Unity, C#', extraAnswers: { oyun_motoru: 'Godot' } }),
     );
     await me.client.upload(`${base}/transcript`, { name: 'transkript.pdf', content: PDF });
-    expect((await me.client.post(`${base}/submit`)).status).toBe(200);
+    expect((await submitOf(me.client, base)).status).toBe(200);
     const applicationId = (await applicationOf(t, event.id, me.user.id))!.id;
 
     const detail = await staff.client.get(`/api/events/${event.id}/applications/${applicationId}`);
@@ -208,12 +223,7 @@ describe('liste ve detay', () => {
 });
 
 describe('doğrulama', () => {
-  const verify = (
-    client: Awaited<ReturnType<typeof organizer>>['client'],
-    eventId: string,
-    id: string,
-    body: object = {},
-  ) => client.post(`/api/events/${eventId}/applications/${id}/verify`, body);
+  const verify = verifyOf;
 
   it('temiz transkriptli başvuru doğrulanır: dosyaya bağlanır, geçmişe ve denetime yazılır', async () => {
     const event = await openEvent(t);
@@ -250,7 +260,7 @@ describe('doğrulama', () => {
       name: 'transkript.pdf',
       content: PDF,
     });
-    await waiting.client.post(`${base}/submit`);
+    await submitOf(waiting.client, base);
     const waitingId = (await applicationOf(t, event.id, waiting.user.id))!.id;
     const early = await verify(staff.client, event.id, waitingId);
     expect([early.status, early.body.error.code]).toEqual([409, 'INVALID_STATE']);
@@ -265,7 +275,7 @@ describe('doğrulama', () => {
       name: 'transkript.pdf',
       content: Buffer.concat([PDF, Buffer.from(MALWARE_MARKER)]),
     });
-    await infected.client.post(`${base}/submit`);
+    await submitOf(infected.client, base);
     const infectedId = (await applicationOf(t, event.id, infected.user.id))!.id;
     await scan(t, bad.body.transcript.id);
     expect((await t.db.select().from(files).where(eq(files.id, bad.body.transcript.id)))[0]?.status).toBe(
@@ -336,12 +346,7 @@ describe('doğrulama', () => {
 });
 
 describe('uygun değil', () => {
-  const ineligible = (
-    client: Awaited<ReturnType<typeof organizer>>['client'],
-    eventId: string,
-    id: string,
-    body: object,
-  ) => client.post(`/api/events/${eventId}/applications/${id}/ineligible`, body);
+  const ineligible = ineligibleOf;
 
   it('gerekçesiz ya da kısa gerekçeli istek reddedilir, durum değişmez', async () => {
     const event = await openEvent(t);
@@ -363,7 +368,7 @@ describe('uygun değil', () => {
     const staff = await organizer(t, event.id);
     const sent = await apply(event.id);
     const verified = await apply(event.id);
-    await staff.client.post(`/api/events/${event.id}/applications/${verified.applicationId}/verify`, {});
+    await verifyOf(staff.client, event.id, verified.applicationId);
 
     for (const [who, from] of [
       [sent, 'submitted'],
@@ -609,5 +614,244 @@ describe('fakülte ve bölüm listesi', () => {
     const faculty = response.body.find((item: { id: string }) => item.id === campus.facultyId);
     expect(faculty.departments).toEqual([{ id: campus.departmentId, name: 'Bilgisayar Mühendisliği' }]);
     expect((await t.client().get('/api/faculties')).status).toBe(401);
+  });
+});
+
+describe('karar, organizatörün incelediği sürüme bağlıdır', () => {
+  const decisions = (eventId: string, applicationId: string) => ({
+    verify: `/api/events/${eventId}/applications/${applicationId}/verify`,
+    ineligible: `/api/events/${eventId}/applications/${applicationId}/ineligible`,
+  });
+
+  it('dosya kimliği ya da sürüm eksikse karar alınmaz, durum değişmez', async () => {
+    const event = await openEvent(t);
+    const staff = await organizer(t, event.id);
+    const me = await apply(event.id);
+    const seen = await reviewedOf(staff.client, event.id, me.applicationId);
+    const urls = decisions(event.id, me.applicationId);
+    for (const body of [{}, { fileId: seen.fileId }, { revision: seen.revision }]) {
+      const verify = await staff.client.post(urls.verify, body);
+      expect([verify.status, verify.body.error.code], JSON.stringify(body)).toEqual([
+        400,
+        'VALIDATION_FAILED',
+      ]);
+      const ineligible = await staff.client.post(urls.ineligible, { ...body, reason: 'Öğrenci değil' });
+      expect([ineligible.status, ineligible.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
+    }
+    expect((await rowOf(me.applicationId)).status).toBe('submitted');
+  });
+
+  it('detay cevabı başvurunun sürümünü verir; aday bilgilerini değiştirince sürüm de değişir', async () => {
+    const event = await openEvent(t);
+    const staff = await organizer(t, event.id);
+    const me = await apply(event.id);
+    const before = await reviewedOf(staff.client, event.id, me.applicationId);
+    expect(before.fileId).toBe(me.fileId);
+    expect((await reviewedOf(staff.client, event.id, me.applicationId)).revision).toBe(before.revision);
+    await me.client.patch(me.base, { motivation: 'Oyun yapmak istiyorum.' });
+    expect((await reviewedOf(staff.client, event.id, me.applicationId)).revision).not.toBe(before.revision);
+  });
+
+  it('aday ad, numara ya da not ortalamasını değiştirince eski sürümü gören organizatör doğrulayamaz', async () => {
+    const event = await openEvent(t);
+    const staff = await organizer(t, event.id);
+    const me = await apply(event.id);
+    const seen = await reviewedOf(staff.client, event.id, me.applicationId); // organizatörün ekranı açık
+
+    // Dosya aynı kalır; yalnızca bilgiler değişir. Eskiden bu doğrulama değişen bilgiyi de onaylardı.
+    expect((await me.client.patch(me.base, { fullName: 'Başka Kişi', gpa: '1,00' })).status).toBe(200);
+    const stale = await verifyOf(staff.client, event.id, me.applicationId, seen);
+    expect([stale.status, stale.body.error.code]).toEqual([409, 'CONFLICT']);
+    expect(stale.body.error.message).toContain('güncellemiş');
+    expect(await rowOf(me.applicationId)).toMatchObject({ status: 'submitted', verifiedFileId: null });
+
+    // Yeni hali açıp doğrulayan organizatör doğrulayabilir.
+    const fresh = await reviewedOf(staff.client, event.id, me.applicationId);
+    expect(fresh.fileId).toBe(seen.fileId);
+    expect((await verifyOf(staff.client, event.id, me.applicationId, fresh)).status).toBe(204);
+    expect(await rowOf(me.applicationId)).toMatchObject({ status: 'verified', fullName: 'Başka Kişi' });
+  });
+
+  it('uygun değil kararı da eski sürümle ve eski dosyayla reddedilir', async () => {
+    const event = await openEvent(t);
+    const staff = await organizer(t, event.id);
+    const me = await apply(event.id);
+    const seen = await reviewedOf(staff.client, event.id, me.applicationId);
+
+    await me.client.patch(me.base, { studentNo: '2020-9999 1111' });
+    const staleRevision = await ineligibleOf(staff.client, event.id, me.applicationId, {
+      ...seen,
+      reason: 'Öğrenci numarası geçersiz',
+    });
+    expect([staleRevision.status, staleRevision.body.error.code]).toEqual([409, 'CONFLICT']);
+
+    const replaced = await me.client.upload(`${me.base}/transcript`, { name: 'yeni.pdf', content: PDF });
+    expect(replaced.status).toBe(201);
+    const fresh = await reviewedOf(staff.client, event.id, me.applicationId);
+    const staleFile = await ineligibleOf(staff.client, event.id, me.applicationId, {
+      ...fresh,
+      fileId: me.fileId,
+      reason: 'Öğrenci numarası geçersiz',
+    });
+    expect([staleFile.status, staleFile.body.error.code]).toEqual([409, 'CONFLICT']);
+    expect(staleFile.body.error.message).toContain('transkripti değiştirmiş');
+    expect((await rowOf(me.applicationId)).status).toBe('submitted');
+
+    const done = await ineligibleOf(staff.client, event.id, me.applicationId, {
+      ...fresh,
+      reason: 'Öğrenci numarası geçersiz',
+    });
+    expect(done.status).toBe(204);
+    expect((await rowOf(me.applicationId)).status).toBe('ineligible');
+  });
+});
+
+type ApiResponse = Awaited<ReturnType<TestClient['request']>>;
+
+describe('arşiv yarışı: organizatör yazmaları kilit altında etkinlik durumunu yeniden okur', () => {
+  /**
+   * Arşivleme gibi davranır: etkinlik satırını FOR UPDATE tutar, bırakınca durumu arşive çevirir. İstek erişim kapısından
+   * yayındayken geçer, sonra bu kilitte bekler; kilit bırakılınca etkinlik artık arşivdedir.
+   */
+  async function archiveWhileWaiting(eventId: string, request: () => Promise<ApiResponse>) {
+    let release!: () => void;
+    let locked!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const lockedSignal = new Promise<void>((resolve) => (locked = resolve));
+    const holder = t.db.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from events where id = ${eventId} for update`);
+      locked();
+      await released;
+      await tx.execute(sql`update events set status = 'archived' where id = ${eventId}`);
+    });
+    await lockedSignal;
+    const pending = request();
+    await waitForBlockedQueries(t.db, 1);
+    release();
+    await holder;
+    return pending;
+  }
+
+  const expectArchived = (response: ApiResponse) => {
+    expect([response.status, response.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    expect(response.body.error.message).toContain('Arşiv');
+  };
+
+  it('doğrulama ve uygun değil kararı arşivdeki etkinlikte yazılmaz', async () => {
+    for (const decision of ['verify', 'ineligible'] as const) {
+      const event = await openEvent(t);
+      const staff = await organizer(t, event.id);
+      const me = await apply(event.id);
+      const response = await archiveWhileWaiting(event.id, () =>
+        decision === 'verify'
+          ? verifyOf(staff.client, event.id, me.applicationId)
+          : ineligibleOf(staff.client, event.id, me.applicationId, { reason: 'Öğrenci değil' }),
+      );
+      expectArchived(response);
+      expect((await rowOf(me.applicationId)).status, decision).toBe('submitted');
+      expect(await historyOf(me.applicationId)).toEqual([['draft', 'submitted', null]]);
+    }
+  });
+
+  it('belge talebi arşivdeki etkinlikte açılmaz', async () => {
+    const event = await openEvent(t);
+    const staff = await organizer(t, event.id);
+    const me = await apply(event.id);
+    const response = await archiveWhileWaiting(event.id, () =>
+      staff.client.post(`/api/events/${event.id}/applications/${me.applicationId}/document-request`, {
+        reason: 'Transkript yeniden gerekli',
+        hours: 24,
+      }),
+    );
+    expectArchived(response);
+    expect(
+      await t.db.select().from(documentRequests).where(eq(documentRequests.applicationId, me.applicationId)),
+    ).toHaveLength(0);
+  });
+
+  it('form sürümü arşivdeki etkinlikte ne oluşturulur ne etkinleştirilir', async () => {
+    const field = { key: 'oyun_motoru', label: 'Hangi oyun motoru?', type: 'short_text' };
+    const created = await openEvent(t);
+    const staffOfCreated = await organizer(t, created.id);
+    const create = await archiveWhileWaiting(created.id, () =>
+      staffOfCreated.client.post(`/api/events/${created.id}/application-form`, { fields: [field] }),
+    );
+    expectArchived(create);
+    expect(await t.db.select().from(formVersions).where(eq(formVersions.eventId, created.id))).toHaveLength(
+      0,
+    );
+
+    const event = await openEvent(t);
+    const staff = await organizer(t, event.id);
+    const version = await staff.client.post(`/api/events/${event.id}/application-form`, { fields: [field] });
+    expect(version.status).toBe(201);
+    const activate = await archiveWhileWaiting(event.id, () =>
+      staff.client.post(`/api/events/${event.id}/application-form/${version.body.id}/activate`, {}),
+    );
+    expectArchived(activate);
+    const [row] = await t.db.select().from(formVersions).where(eq(formVersions.id, version.body.id));
+    expect(row?.isActive).toBe(false);
+  });
+});
+
+describe('belge talebi, yeni dosya taramadan geçemezse', () => {
+  it('talep süresi bitene kadar yeniden açık sayılır; kullanılabilir dosya yüklenince kapanır', async () => {
+    const event = await openEvent(t);
+    const staff = await organizer(t, event.id);
+    const me = await apply(event.id);
+    await setWindow(t, event.id, 'closed');
+    const asked = await staff.client.post(
+      `/api/events/${event.id}/applications/${me.applicationId}/document-request`,
+      { reason: 'Transkript yeniden gerekli', hours: 48 },
+    );
+    expect(asked.status).toBe(201);
+
+    const bad = await me.client.upload(`${me.base}/transcript`, {
+      name: 'yeni.pdf',
+      content: Buffer.concat([PDF, Buffer.from(MALWARE_MARKER)]),
+    });
+    expect(bad.status).toBe(201);
+    // Dosya taranırken talep karşılanmış görünür: art arda yükleme yapılamaz.
+    const scanning = await me.client.get(me.base);
+    expect([scanning.body.documentRequest, scanning.body.can.uploadTranscript]).toEqual([null, false]);
+
+    await scan(t, bad.body.transcript.id); // tarayıcı reddeder
+    const view = await me.client.get(me.base);
+    expect(view.body.transcript.status).toBe('rejected');
+    expect(view.body.documentRequest.reason).toContain('yeniden gerekli');
+    expect(view.body.can.uploadTranscript).toBe(true);
+
+    const good = await me.client.upload(`${me.base}/transcript`, { name: 'temiz.pdf', content: PDF });
+    expect([good.status, good.body.status]).toEqual([201, 'submitted']);
+    await scan(t, good.body.transcript.id);
+    const done = await me.client.get(me.base);
+    expect([done.body.transcript.status, done.body.documentRequest]).toEqual(['clean', null]);
+    const third = await me.client.upload(`${me.base}/transcript`, { name: 'fazla.pdf', content: PDF });
+    expect(third.body.error.code).toBe('DEADLINE_PASSED');
+  });
+
+  it('süresi dolan talep reddedilen dosyadan sonra da yeniden açılmaz', async () => {
+    const event = await openEvent(t);
+    const staff = await organizer(t, event.id);
+    const me = await apply(event.id);
+    await setWindow(t, event.id, 'closed');
+    await staff.client.post(`/api/events/${event.id}/applications/${me.applicationId}/document-request`, {
+      reason: 'Transkript yeniden gerekli',
+      hours: 24,
+    });
+    const bad = await me.client.upload(`${me.base}/transcript`, {
+      name: 'yeni.pdf',
+      content: Buffer.concat([PDF, Buffer.from(MALWARE_MARKER)]),
+    });
+    await scan(t, bad.body.transcript.id);
+    await t.db
+      .update(documentRequests)
+      .set({ expiresAt: sql`now() - interval '1 second'` })
+      .where(eq(documentRequests.applicationId, me.applicationId));
+    const view = await me.client.get(me.base);
+    expect([view.body.documentRequest, view.body.can.uploadTranscript]).toEqual([null, false]);
+    expect((await me.client.upload(`${me.base}/transcript`, { name: 'gec.pdf', content: PDF })).status).toBe(
+      409,
+    );
   });
 });

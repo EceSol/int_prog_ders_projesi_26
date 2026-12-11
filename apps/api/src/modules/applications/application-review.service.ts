@@ -26,9 +26,15 @@ import {
 } from '../../db/schema/index.js';
 import { MailService } from '../mail/mail.service.js';
 import { dbNow } from './application-rules.js';
-import { loadForm, moveApplication } from './application-support.js';
+import { loadForm, lockEventForWrite, moveApplication } from './application-support.js';
 
 type Application = typeof applications.$inferSelect;
+
+/**
+ * Başvurunun "sürümü": organizatörün detay ekranını açtığı anda gördüğü hal. Başvuruyu değiştiren her yazma
+ * updatedAt'i yeniler; karar isteği bunu geri gönderir, kilit altında karşılaştırılır.
+ */
+const revisionOf = (app: Pick<Application, 'updatedAt'>) => app.updatedAt.toISOString();
 
 /** Organizatörün gördüğü durumlar gerçektir: sonuç gizliliği yalnızca adaya gösterilen yüzeyler içindir. */
 @Injectable()
@@ -158,6 +164,8 @@ export class ApplicationReviewService {
     const hasOpenRequest = requests.some((request) => !request.fulfilledAt && request.expiresAt > now);
     return {
       now,
+      /** Karar isteği (doğrula, uygun değil) bu değeri ve transkriptin kimliğini geri gönderir. */
+      revision: revisionOf(app),
       application: {
         id: app.id,
         number: app.number,
@@ -216,8 +224,9 @@ export class ApplicationReviewService {
   // ---------------------------------------------------------------- kararlar
 
   /**
-   * Öğrenci durumunu doğrular. Doğrulama, incelenen DOSYAYA bağlanır (verifiedFileId): aday bu arada dosyayı
-   * değiştirdiyse (fileId uyuşmuyorsa) reddedilir. Taranmamış ya da zararlı bulunmuş dosya doğrulanamaz.
+   * Öğrenci durumunu doğrular. Doğrulama, incelenen DOSYAYA ve başvurunun incelenen SÜRÜMÜNE bağlanır: aday bu arada
+   * dosyayı, adını, öğrenci numarasını ya da not ortalamasını değiştirdiyse (fileId ya da revision uyuşmuyorsa) reddedilir.
+   * Taranmamış ya da zararlı bulunmuş dosya doğrulanamaz.
    */
   async verify(actor: Actor, event: EventContext, applicationId: string, input: VerifyApplicationInput) {
     await this.db.transaction(async (tx) => {
@@ -227,9 +236,7 @@ export class ApplicationReviewService {
         throw invalidState('Yalnızca gönderilmiş başvurunun öğrenci durumu doğrulanabilir.');
       }
       if (!app.transcriptFileId) throw invalidState('Başvuruda transkript yok.');
-      if (input.fileId && input.fileId !== app.transcriptFileId) {
-        throw conflict('Aday transkripti değiştirmiş. Yeni dosyayı inceleyip yeniden dene.');
-      }
+      this.assertReviewed(app, input);
       const [file] = await tx
         .select({ status: files.status, deletedAt: files.deletedAt })
         .from(files)
@@ -246,13 +253,17 @@ export class ApplicationReviewService {
     });
   }
 
-  /** Başvuru uygun değil: gerekçe zorunludur ve denetim kaydına yazılır. Bu durumdan geri dönüş yoktur. */
+  /**
+   * Başvuru uygun değil: gerekçe zorunludur ve denetim kaydına yazılır. Bu durumdan geri dönüş yoktur. Karar da
+   * incelenen dosyaya ve sürüme bağlıdır: aday bilgilerini düzeltmişse kapalı karar, düzeltilmiş hale verilmiş olmaz.
+   */
   async markIneligible(actor: Actor, event: EventContext, applicationId: string, input: MarkIneligibleInput) {
     await this.db.transaction(async (tx) => {
       const app = await this.lock(tx, event.id, applicationId);
       if (app.status !== 'submitted' && app.status !== 'verified') {
         throw invalidState('Yalnızca gönderilmiş ya da doğrulanmış başvuru uygun değil işaretlenebilir.');
       }
+      this.assertReviewed(app, input);
       await moveApplication(tx, app, 'ineligible', actor.userId, input.reason);
       await this.record(tx, actor, 'application.ineligible', app, { from: app.status }, input.reason);
     });
@@ -332,8 +343,26 @@ export class ApplicationReviewService {
 
   // ---------------------------------------------------------------- yardımcılar
 
-  /** Başvuruyu bu etkinlikte arar ve kilitler: başka etkinliğin başvurusu "yok" gibi davranır. */
+  /**
+   * Organizatörün karar verdiği dosya ve sürüm, kilit altındaki güncel başvuruyla aynı mı? Değilse karar verilmez:
+   * organizatör yeni halini yeniden inceler.
+   */
+  private assertReviewed(app: Application, input: { fileId: string; revision: string }) {
+    if (input.fileId !== app.transcriptFileId) {
+      throw conflict('Aday transkripti değiştirmiş. Yeni dosyayı inceleyip yeniden dene.');
+    }
+    if (input.revision !== revisionOf(app)) {
+      throw conflict('Aday başvurusunu sen incelerken güncellemiş. Sayfayı yenileyip yeni halini incele.');
+    }
+  }
+
+  /**
+   * Başvuruyu bu etkinlikte arar ve kilitler: başka etkinliğin başvurusu "yok" gibi davranır. Önce etkinlik satırı
+   * kilitlenir ve arşivlenmediği yeniden okunur; yoksa istek erişim kapısından yayındayken geçip kilidi beklerken
+   * etkinlik arşivlenebilir ve karar arşivdeki etkinlikte yazılırdı.
+   */
   private async lock(tx: Tx, eventId: string, applicationId: string): Promise<Application> {
+    await lockEventForWrite(tx, eventId);
     const [app] = await tx
       .select()
       .from(applications)

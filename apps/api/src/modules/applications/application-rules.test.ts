@@ -2,8 +2,10 @@ import { CONSENT } from '@gamejam/shared';
 import { describe, expect, it } from 'vitest';
 import {
   type ApplicationWindow,
+  carryOverAnswers,
   checkAnswers,
   completenessProblems,
+  emailAllowed,
   type FormFieldRow,
   windowProblem,
   windowState,
@@ -74,6 +76,71 @@ describe('ek soru yanıtları', () => {
       'extraAnswers.site',
       'extraAnswers.yil',
     ]);
+  });
+});
+
+describe('boşluktan ibaret sayı yanıtı', () => {
+  const number = (required: boolean) => [field({ key: 'yil', type: 'number', required })];
+
+  it('yanıtsız sayılır: zorunluysa eksik bildirilir, isteğe bağlıysa kaydedilmez', () => {
+    for (const blank of ['', ' ', '   ', '\t\n']) {
+      expect(checkAnswers(number(true), { yil: blank }, 'submit').problems).toEqual({
+        'extraAnswers.yil': ['Bu soruyu yanıtla'],
+      });
+      expect(checkAnswers(number(false), { yil: blank }, 'submit')).toEqual({ values: {}, problems: {} });
+    }
+  });
+
+  it('açıkça yazılmış sıfır geçerli bir yanıttır', () => {
+    for (const zero of ['0', ' 0 ', 0, '0,0'])
+      expect(checkAnswers(number(true), { yil: zero }, 'submit'), String(zero)).toEqual({
+        values: { yil: 0 },
+        problems: {},
+      });
+  });
+});
+
+describe('e-posta alan adı kuralı', () => {
+  it('liste boşsa kısıtlama yoktur; doluysa adresin alan adı listede olmalıdır', () => {
+    expect(emailAllowed([], 'aday@herhangi.test')).toBe(true);
+    expect(emailAllowed(['ogr.ornek.test'], 'aday@ogr.ornek.test')).toBe(true);
+    expect(emailAllowed(['ogr.ornek.test'], 'aday@baska.test')).toBe(false);
+    // Alt alan adı ve benzer son ek aynı sayılmaz.
+    expect(emailAllowed(['ornek.test'], 'aday@ogr.ornek.test')).toBe(false);
+    expect(emailAllowed(['ornek.test'], 'aday@sahte-ornek.test')).toBe(false);
+  });
+});
+
+describe('form sürümü değişince taslak yanıtları', () => {
+  const v1 = [
+    field({ key: 'motor', type: 'select', label: 'Hangi motor?', options: ['Unity', 'Godot'] }),
+    field({ key: 'not_alani', type: 'short_text', label: 'Not' }),
+    field({ key: 'silinen', type: 'short_text', label: 'Silinecek' }),
+  ];
+  const answers = { motor: 'Unity', not_alani: 'Merhaba', silinen: 'x' };
+
+  it('aynı kalan sorunun yanıtı taşınır, silinen sorununki düşer', () => {
+    const v2 = [
+      field({
+        key: 'motor',
+        type: 'select',
+        label: 'Hangi motor?',
+        options: ['Unity', 'Godot'],
+        required: true,
+      }),
+      field({ key: 'not_alani', type: 'short_text', label: 'Not' }),
+      field({ key: 'yeni', type: 'short_text', label: 'Yeni' }),
+    ];
+    expect(carryOverAnswers(answers, v1, v2)).toEqual({ motor: 'Unity', not_alani: 'Merhaba' });
+  });
+
+  it('aynı anahtarı başka bir soru için kullanan sürüme eski yanıt yazılmaz', () => {
+    const v2 = [
+      field({ key: 'motor', type: 'select', label: 'Hangi motor?', options: ['Unreal', 'Godot'] }),
+      field({ key: 'not_alani', type: 'long_text', label: 'Not' }),
+      field({ key: 'silinen', type: 'short_text', label: 'Başka bir şey sor' }),
+    ];
+    expect(carryOverAnswers(answers, v1, v2)).toEqual({});
   });
 });
 

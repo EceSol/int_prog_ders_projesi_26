@@ -5,6 +5,7 @@ import {
   documentRequestSchema,
   markIneligibleSchema,
   signInLinkSchema,
+  submitApplicationSchema,
   verifyApplicationSchema,
   withdrawApplicationSchema,
 } from '@gamejam/shared';
@@ -41,6 +42,7 @@ import { ApplicationsService } from './applications.service.js';
 
 class SignInLinkDto extends createZodDto(signInLinkSchema) {}
 class ApplicationDraftDto extends createZodDto(applicationDraftSchema) {}
+class SubmitDto extends createZodDto(submitApplicationSchema) {}
 class WithdrawDto extends createZodDto(withdrawApplicationSchema) {}
 class ApplicationsQueryDto extends createZodDto(applicationsQuerySchema) {}
 class VerifyDto extends createZodDto(verifyApplicationSchema) {}
@@ -124,8 +126,12 @@ export class ApplicantApplicationsController {
   @ApplicantAccess()
   @ApiParam({ name: 'eventId', format: 'uuid' })
   @HttpCode(200)
-  submit(@CurrentActor() actor: Actor, @Param('eventId', ParseUUIDPipe) eventId: string) {
-    return this.applications.submit(actor, eventId);
+  submit(
+    @CurrentActor() actor: Actor,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Body() body: SubmitDto,
+  ) {
+    return this.applications.submit(actor, eventId, body);
   }
 
   @Post('applicant/events/:eventId/application/withdraw')

@@ -1,11 +1,12 @@
 import { type ApplicationStatus, canTransition } from '@gamejam/shared';
 import { and, asc, eq, type SQL } from 'drizzle-orm';
-import { invalidState } from '../../common/errors/app-error.js';
+import { invalidState, notFound } from '../../common/errors/app-error.js';
 import type { DbOrTx, Tx } from '../../db/client.js';
 import {
   applications,
   applicationStatusHistory,
   departments,
+  events,
   faculties,
   formFields,
   formVersions,
@@ -46,6 +47,27 @@ export async function loadActiveForm(db: DbOrTx, eventId: string): Promise<Loade
     .from(formVersions)
     .where(and(eq(formVersions.eventId, eventId), eq(formVersions.isActive, true)));
   return loadForm(db, eventId, version?.id ?? null);
+}
+
+/**
+ * Organizatör yazmalarının etkinlik kilidi: etkinlik satırını FOR NO KEY UPDATE ile kilitler ve arşivlenmediğini
+ * kilit altında yeniden okur. Erişim kapısı (AccessGuard) durumu transaction'dan ÖNCE okur; o sırada gelen bir arşivleme
+ * yazmadan önce yakalanmazsa arşivdeki etkinlik değişirdi.
+ *
+ * FOR UPDATE değil NO KEY UPDATE: etkinliğe yabancı anahtarla bağlı bir tabloya satır eklemek (başvuru, geçmiş, denetim
+ * kaydı) etkinlik satırında FOR KEY SHARE alır; FOR UPDATE bununla çakışır, NO KEY UPDATE çakışmaz. Adayın yazmaları
+ * etkinliği FOR SHARE ile tutar: organizatör yazması onlarla sıraya girer. Kilit sırası hep aynıdır: önce etkinlik,
+ * sonra başvuru satırı. (events/event-lock.ts'teki lockEventForWrite ile aynı mantık; modüller birleşince ortaklaşır.)
+ */
+export async function lockEventForWrite(tx: Tx, eventId: string) {
+  const [event] = await tx
+    .select({ id: events.id, status: events.status })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .for('no key update');
+  if (!event) throw notFound('Etkinlik');
+  if (event.status === 'archived') throw invalidState('Arşivlenen etkinlik değiştirilemez.');
+  return event;
 }
 
 /** Sütun değeri ya da SQL ifadesi (örn. now()): zaman damgaları uygulamanın değil veritabanının saatini kullanır. */

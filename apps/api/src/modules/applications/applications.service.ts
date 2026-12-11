@@ -3,11 +3,12 @@ import {
   type ApplicationDraftInput,
   type ApplicationStatus,
   CONSENT,
+  type SubmitApplicationInput,
   visibleApplicationStatus,
   type WithdrawApplicationInput,
 } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
 import type { Actor } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { AppError, invalidState, notFound } from '../../common/errors/app-error.js';
@@ -20,6 +21,7 @@ import {
   departments,
   documentRequests,
   events,
+  eventSettings,
   eventStages,
   faculties,
   files,
@@ -31,8 +33,10 @@ import { FilesService, type StoredFile, type UploadedFileData } from '../files/f
 import { MailService } from '../mail/mail.service.js';
 import {
   assertWindowOpen,
+  carryOverAnswers,
   checkAnswers,
   completenessProblems,
+  emailAllowed,
   invalidFields,
   isEditableByApplicant,
   LOCKED_MESSAGE,
@@ -70,6 +74,17 @@ const studentNoTaken = () =>
   );
 
 /**
+ * Ekrandaki form sürümü etkin sürümle uyuşmuyor: organizatör araya yeni sürüm koymuş. Alan adı, ekranın hatayı
+ * "formVersionId" kutusundan tanıyıp "yeni sorular var, gözden geçir" demesi içindir; 409.
+ */
+const staleForm = () =>
+  new AppError(
+    'CONFLICT',
+    'Başvuru formundaki sorular güncellendi. Yeni soruları gözden geçirip yeniden dene; yazdıkların kaybolmadı.',
+    { formVersionId: ['Başvuru formundaki sorular güncellendi'] },
+  );
+
+/**
  * Başvuru sahibinin kendi başvurusu: görme, taslak, transkript, gönderme, geri çekme (yönerge §03).
  * Kurallar:
  * - Her yazma, etkinliğin satırını ve başvuru aşamasının satırını paylaşımlı kilitler (arşivleme ve tarih değişikliği
@@ -77,7 +92,12 @@ const studentNoTaken = () =>
  * - Son tarih veritabanının saatiyle denetlenir. Transkriptte ise dosyanın sunucuya TAMAMEN ulaştığı an (receivedAt)
  *   karşılaştırılır: son saniyede ulaşan dosya, işlem birkaç saniye sonra bitse de geçerlidir.
  * - Adaya gösterilen her durum visibleApplicationStatus'tan geçer: sonuçlar açıklanmadan asil, yedek ve ret
- *   "değerlendiriliyor" görünür; bu bilgi hata mesajlarından da sızmaz.
+ *   "değerlendiriliyor" görünür; bu bilgi hata mesajlarından da sızmaz. Geri çekme de görünen duruma göre karar verir:
+ *   gizli sonuç davranışı değiştirmez.
+ * - Başvuru oluşturma ve gönderme, etkinliğin e-posta alan adı kuralına bağlıdır (boş liste = kısıtsız). Oturum bir
+ *   etkinliğe bağlı olmadığı için kural her yazmada sunucuda denetlenir. Gönderilmiş başvurunun sahibi alan adı sonradan
+ *   çıkarılsa da başvurusunu görür, günceller ve geri çekebilir.
+ * - Taslak ve gönderim, ekranda görülen form sürümünü taşır; sürüm değişmişse 409 döner, yazılanlar korunur.
  */
 @Injectable()
 export class ApplicationsService {
@@ -110,6 +130,16 @@ export class ApplicationsService {
       app && app.status !== 'draft'
         ? await loadForm(this.db, event.id, app.formVersionId)
         : await loadActiveForm(this.db, event.id);
+    // Taslak başka bir form sürümünde kaydedilmişse yalnızca değişmemiş soruların yanıtı gösterilir: yeni sürümde aynı
+    // anahtarı taşıyan başka bir sorunun kutusuna eski yanıt yazılmış gibi görünmez.
+    let extraAnswers: Record<string, unknown> = app?.extraAnswers ?? {};
+    let reviewNeeded = false;
+    if (app?.status === 'draft' && app.formVersionId && app.formVersionId !== form.versionId) {
+      const previous = await loadForm(this.db, event.id, app.formVersionId);
+      extraAnswers = carryOverAnswers(extraAnswers, previous.fields, form.fields);
+      reviewNeeded = true;
+    }
+    const domains = await this.allowedDomains(this.db, event.id);
     const transcript = app?.transcriptFileId ? await this.transcriptOf(this.db, app.transcriptFileId) : null;
     const request = app ? await this.activeRequest(this.db, app.id, window.now) : undefined;
     const published = await resultsPublished(this.db, event.id);
@@ -118,7 +148,9 @@ export class ApplicationsService {
     const state = windowState(window);
     const writable = event.status === 'published';
     const editable = !app || isEditableByApplicant(app.status);
-    const canEdit = writable && editable && state === 'open';
+    // Yeni ve taslak başvuru alan adı kuralına bağlıdır; gönderilmiş başvuru, alan adı çıkarılsa da sahibinde kalır.
+    const blocked = (!app || app.status === 'draft') && !emailAllowed(domains, user.email);
+    const canEdit = writable && editable && state === 'open' && !blocked;
     const onRequest = request !== undefined && (app?.status === 'submitted' || app?.status === 'verified');
     return {
       event,
@@ -143,15 +175,19 @@ export class ApplicationsService {
             experience: app.experience,
             technologies: app.technologies,
             motivation: app.motivation,
-            extraAnswers: app.extraAnswers,
+            extraAnswers,
             consentVersion: app.consentVersion,
             consentAt: app.consentAt,
             submittedAt: app.submittedAt,
             updatedAt: app.updatedAt,
           }
         : null,
+      /** Adayın bu etkinliğe başvurma hakkı: kural alan adı listesidir, boş liste kısıtsız demektir. */
+      eligibility: { blocked, domains },
       form: {
         versionId: form.versionId,
+        /** Taslak başka bir form sürümünde kaydedilmiş: ekran "yeni sorular var, gözden geçir" der. */
+        reviewNeeded,
         fields: form.fields.map(({ key, label, helpText, type, required, options }) => ({
           key,
           label,
@@ -168,7 +204,7 @@ export class ApplicationsService {
       can: {
         edit: canEdit,
         submit: canEdit && (!app || app.status === 'draft'),
-        uploadTranscript: writable && editable && (state === 'open' || onRequest),
+        uploadTranscript: writable && editable && !blocked && (state === 'open' || onRequest),
         // Geri çekme görünen duruma göre sorulur: açıklanmamış ret de "değerlendiriliyor" gibi davranır.
         withdraw: writable && status !== null && WITHDRAWABLE.includes(status),
       },
@@ -253,6 +289,9 @@ export class ApplicationsService {
         const form = submitted
           ? await loadForm(tx, event.id, app.formVersionId)
           : await loadActiveForm(tx, event.id);
+        // Ekranda görülen sürüm etkin sürümle aynı olmalı: yoksa kaldırılan sorunun yanıtı sessizce düşer ya da
+        // aynı anahtarı kullanan başka bir sorunun yanıtı olarak saklanırdı.
+        if (input.formVersionId !== undefined && input.formVersionId !== form.versionId) throw staleForm();
 
         const changes: Partial<typeof applications.$inferInsert> = {};
         for (const key of DRAFT_COLUMNS) {
@@ -289,7 +328,16 @@ export class ApplicationsService {
           }
         }
 
-        const answers = checkAnswers(form.fields, { ...app.extraAnswers, ...input.extraAnswers }, 'draft');
+        // Taslak başka bir sürümde kaydedilmişse yalnızca değişmemiş soruların yanıtı yeni sürüme taşınır.
+        const stored =
+          !submitted && app.formVersionId && app.formVersionId !== form.versionId
+            ? carryOverAnswers(
+                app.extraAnswers,
+                (await loadForm(tx, event.id, app.formVersionId)).fields,
+                form.fields,
+              )
+            : app.extraAnswers;
+        const answers = checkAnswers(form.fields, { ...stored, ...input.extraAnswers }, 'draft');
         if (Object.keys(answers.problems).length > 0) throw invalidFields(answers.problems);
         changes.extraAnswers = answers.values;
         if (!submitted) changes.formVersionId = form.versionId;
@@ -399,8 +447,12 @@ export class ApplicationsService {
 
   // ---------------------------------------------------------------- gönderme ve geri çekme
 
-  /** Taslağı gönderir: zorunlu alanlar, ek sorular, transkript ve KVKK onayı eksiksiz olmalı. */
-  async submit(actor: Actor, eventId: string) {
+  /**
+   * Taslağı gönderir: zorunlu alanlar, ek sorular, transkript ve KVKK onayı eksiksiz olmalı. İstek, adayın ekranında
+   * görünen form sürümünü taşır; etkin sürüm farklıysa ya da taslak başka bir sürümde kaydedilmişse gönderilmez
+   * (aday yeni soruları görüp taslağı o sürümde yeniden kaydetmeli).
+   */
+  async submit(actor: Actor, eventId: string, input: SubmitApplicationInput) {
     await this.event(this.db, eventId, 'write');
     return this.db.transaction(async (tx) => {
       const event = await this.event(tx, eventId, 'write');
@@ -423,6 +475,8 @@ export class ApplicationsService {
       }
 
       const form = await loadActiveForm(tx, event.id);
+      if (input.formVersionId !== form.versionId) throw staleForm();
+      if (app.formVersionId !== null && app.formVersionId !== form.versionId) throw staleForm();
       const transcript = app.transcriptFileId
         ? await this.transcriptRow(tx, app.transcriptFileId)
         : undefined;
@@ -452,7 +506,11 @@ export class ApplicationsService {
     });
   }
 
-  /** Geri çekme. Davet edilmiş aday bu yoldan değil, daveti reddederek çıkar (kabul modülü yönetir). */
+  /**
+   * Geri çekme. Davet edilmiş aday bu yoldan değil, daveti reddederek çıkar (kabul modülü yönetir).
+   * Karar, adaya GÖRÜNEN duruma göre verilir: sonuçlar açıklanmadan asil, yedek ve ret aynı "değerlendiriliyor" görünür
+   * ve aynı davranır (hepsi geri çekilir). Gizli sonuca göre dallanan bir cevap ya da durum, reddi sızdırırdı.
+   */
   async withdraw(actor: Actor, eventId: string, input: WithdrawApplicationInput) {
     await this.event(this.db, eventId, 'write');
     return this.db.transaction(async (tx) => {
@@ -464,11 +522,8 @@ export class ApplicationsService {
           'Davet edildin. Katılmayacaksan e-postandaki davet bağlantısından daveti reddet; başvurun o zaman kapanır.',
         );
       }
-      // Açıklanmamış ret "değerlendiriliyor" görünür ve geri çekilebilir görünür: hata vererek ret bilgisi sızdırılmaz.
-      if (app.status === 'rejected' && !(await resultsPublished(tx, event.id))) {
-        return { status: 'in_review' as const };
-      }
-      if (!WITHDRAWABLE.includes(app.status)) {
+      const visible = visibleApplicationStatus(app.status, await resultsPublished(tx, event.id));
+      if (!WITHDRAWABLE.includes(visible)) {
         throw invalidState('Başvurun şu anki durumunda geri çekilemez.');
       }
       await moveApplication(tx, app, 'withdrawn', actor.userId, input.reason || null);
@@ -519,12 +574,17 @@ export class ApplicationsService {
    * Kişinin başvurusunu kilitleyerek döndürür; yoksa boş taslak açar. Aynı anda iki istek gelse de tek kayıt oluşur:
    * ikinci INSERT, birincinin sonucunu bekler, çakışınca hiçbir şey yazmaz ve var olan kaydı okur
    * (UNIQUE (etkinlik, aday) kısıtı veritabanında durur).
+   * Yeni ve taslak başvuru, etkinliğin e-posta alan adı kuralına bağlıdır (kural ihlalinde hiçbir şey yazılmaz).
    */
   private async ensureOwn(tx: Tx, eventId: string, actor: Actor): Promise<Application> {
     const existing = await this.findOwn(tx, eventId, actor.userId);
-    if (existing) return existing;
     const [user] = await tx.select({ email: users.email }).from(users).where(eq(users.id, actor.userId));
     if (!user) throw notFound('Kullanıcı');
+    if (existing) {
+      if (existing.status === 'draft') await this.assertEmailAllowed(tx, eventId, user.email);
+      return existing;
+    }
+    await this.assertEmailAllowed(tx, eventId, user.email);
     const [created] = await tx
       .insert(applications)
       .values({ eventId, applicantId: actor.userId, email: user.email })
@@ -537,6 +597,25 @@ export class ApplicationsService {
     const raced = await this.findOwn(tx, eventId, actor.userId);
     if (!raced) throw invalidState('Başvuru oluşturulamadı. Yeniden dene.');
     return raced;
+  }
+
+  private async allowedDomains(db: DbOrTx, eventId: string): Promise<string[]> {
+    const [settings] = await db
+      .select({ domains: eventSettings.allowedEmailDomains })
+      .from(eventSettings)
+      .where(eq(eventSettings.eventId, eventId));
+    return settings?.domains ?? [];
+  }
+
+  /** Etkinliğin e-posta alan adı kuralı (boş liste = kısıtsız); sunucuda her yeni ya da taslak başvuru yazmasında denetlenir. */
+  private async assertEmailAllowed(tx: Tx, eventId: string, email: string) {
+    const domains = await this.allowedDomains(tx, eventId);
+    if (!emailAllowed(domains, email)) {
+      throw new AppError(
+        'FORBIDDEN',
+        `Bu etkinlik yalnızca şu e-posta adresleriyle başvuru alıyor: ${domains.map((domain) => `@${domain}`).join(', ')}.`,
+      );
+    }
   }
 
   /** Bölüm seçilen fakülteye ait ve etkin olmalı. Veritabanı yalnızca ikisi de doluysa ilişkiyi denetler. */
@@ -591,25 +670,31 @@ export class ApplicationsService {
     return { ...rest, status: deletedAt ? ('rejected' as const) : file.status };
   }
 
-  /** Henüz karşılanmamış, süresi geçmemiş "belgeyi yeniden yükle" talebi. `at` süre karşılaştırmasının anı. */
+  /**
+   * Süresi geçmemiş "belgeyi yeniden yükle" talebi. `at` süre karşılaştırmasının anı.
+   * Talep, yeni dosya yüklenince "karşılandı" olur; ama yeni dosya güvenlik taramasından geçemezse (reddedilirse) talep
+   * süresi bitene kadar yeniden açık sayılır: aday, ana son tarih geçmiş olsa da kullanılabilir bir dosya yükleyebilir.
+   */
   private async activeRequest(db: DbOrTx, applicationId: string, at: Date) {
-    const [request] = await db
+    const requests = await db
       .select({
         id: documentRequests.id,
         reason: documentRequests.reason,
         expiresAt: documentRequests.expiresAt,
+        fulfilledAt: documentRequests.fulfilledAt,
       })
       .from(documentRequests)
-      .where(
-        and(
-          eq(documentRequests.applicationId, applicationId),
-          isNull(documentRequests.fulfilledAt),
-          gt(documentRequests.expiresAt, at),
-        ),
-      )
-      .orderBy(desc(documentRequests.createdAt))
-      .limit(1);
-    return request;
+      .where(and(eq(documentRequests.applicationId, applicationId), gt(documentRequests.expiresAt, at)))
+      .orderBy(desc(documentRequests.createdAt));
+    const open = requests.find((request) => !request.fulfilledAt);
+    const latest = requests[0];
+    if (open || !latest) return open;
+    const [current] = await db
+      .select({ status: files.status, deletedAt: files.deletedAt })
+      .from(applications)
+      .innerJoin(files, eq(files.id, applications.transcriptFileId))
+      .where(eq(applications.id, applicationId));
+    return current && (current.status === 'rejected' || current.deletedAt) ? latest : undefined;
   }
 
   private record(

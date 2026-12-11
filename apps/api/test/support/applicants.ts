@@ -11,7 +11,7 @@ import {
 } from '../../src/db/schema/index.js';
 import { TokensService } from '../../src/modules/auth/tokens.service.js';
 import { FilesProcessor } from '../../src/modules/files/files.processor.js';
-import type { TestApp } from './app.js';
+import type { TestApp, TestClient } from './app.js';
 
 export const DOMAIN = 'ogr.ornek.test';
 export const PDF = Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
@@ -128,6 +128,48 @@ export async function waitUntilPast(t: TestApp, eventId: string) {
 
 export const applicationBase = (eventId: string) => `/api/applicant/events/${eventId}/application`;
 
+/**
+ * Aday ekranının gönderme isteği: ekranda görülen form sürümünü (etkin sürüm yoksa null) taşır. Sürüm, adayın
+ * görünümünden okunur; `overrides` eski ya da yanlış sürümü denemek içindir.
+ */
+export async function submitOf(client: TestClient, base: string, overrides: Record<string, unknown> = {}) {
+  const view = await client.get(base);
+  return client.post(`${base}/submit`, { formVersionId: view.body?.form?.versionId ?? null, ...overrides });
+}
+
+/**
+ * Organizatörün ekranı: detay cevabındaki incelenen dosya ve başvuru sürümü. Karar isteği bunları geri gönderir;
+ * transkripti olmayan başvuruda dosya yerine rastgele bir kimlik gider (istek biçimi geçerli kalsın diye).
+ */
+export async function reviewedOf(client: TestClient, eventId: string, applicationId: string) {
+  const detail = await client.get(`/api/events/${eventId}/applications/${applicationId}`);
+  return { fileId: detail.body?.transcript?.id ?? randomUUID(), revision: detail.body?.revision ?? 'yok' };
+}
+
+export async function verifyOf(
+  client: TestClient,
+  eventId: string,
+  applicationId: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return client.post(`/api/events/${eventId}/applications/${applicationId}/verify`, {
+    ...(await reviewedOf(client, eventId, applicationId)),
+    ...overrides,
+  });
+}
+
+export async function ineligibleOf(
+  client: TestClient,
+  eventId: string,
+  applicationId: string,
+  body: Record<string, unknown>,
+) {
+  return client.post(`/api/events/${eventId}/applications/${applicationId}/ineligible`, {
+    ...(await reviewedOf(client, eventId, applicationId)),
+    ...body,
+  });
+}
+
 /** Taslağı doldurur, transkripti yükleyip taratır ve gönderir; başvuru "gönderildi" durumunda döner. */
 export async function submitApplication(
   t: TestApp,
@@ -143,7 +185,7 @@ export async function submitApplication(
   if (upload.status !== 201) throw new Error(`Transkript yüklenemedi: ${JSON.stringify(upload.body)}`);
   const fileId: string = upload.body.transcript.id;
   await scan(t, fileId);
-  const submit = await who.client.post(`${base}/submit`);
+  const submit = await submitOf(who.client, base);
   if (submit.status !== 200) throw new Error(`Başvuru gönderilemedi: ${JSON.stringify(submit.body)}`);
   const application = (await applicationOf(t, eventId, who.user.id))!;
   return { ...who, base, fileId, applicationId: application.id };

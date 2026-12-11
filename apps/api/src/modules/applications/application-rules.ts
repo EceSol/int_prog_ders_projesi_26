@@ -67,6 +67,14 @@ export function windowState(window: ApplicationWindow): WindowState {
   return window.now > window.endsAt ? 'closed' : 'open';
 }
 
+/**
+ * Etkinliğin e-posta alan adı kuralı: liste BOŞSA kısıtlama yoktur (ayarlar ekranı da böyle söyler, yeni etkinliklerin
+ * varsayılanı boş listedir). Doluysa adresin alan adı listede olmalıdır. Tek kural: bağlantı isteği, etkinlik listesi
+ * ve yazma uçları hep bunu kullanır.
+ */
+export const emailAllowed = (domains: readonly string[], email: string) =>
+  domains.length === 0 || domains.includes(email.slice(email.lastIndexOf('@') + 1).toLowerCase());
+
 export const isEditableByApplicant = (status: ApplicationStatus) =>
   (APPLICANT_EDITABLE_STATUSES as readonly ApplicationStatus[]).includes(status);
 
@@ -107,7 +115,9 @@ function parseAnswer(field: FormFieldRow, raw: unknown): Parsed {
         : { ok: true, value: text };
     }
     case 'number': {
-      if (raw === undefined || raw === null || raw === '') return empty;
+      if (raw === undefined || raw === null) return empty;
+      // Boşluktan ibaret yanıt "yok" demektir: Number("") 0 verir, kesilmeden sayıya çevrilirse sıfır kaydedilirdi.
+      if (typeof raw === 'string' && raw.trim() === '') return empty;
       const value = typeof raw === 'string' ? Number(raw.trim().replace(',', '.')) : raw;
       if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e12) {
         return { ok: false, message: 'Bir sayı yaz' };
@@ -174,6 +184,32 @@ export function checkAnswers(
     }
   }
   return { values, problems };
+}
+
+/** İki sürümde "aynı soru" demek: anahtar, tür, metin ve seçenekler aynı. Zorunluluk ve açıklama anlamı değiştirmez. */
+const sameQuestion = (a: FormFieldRow, b: FormFieldRow) =>
+  a.type === b.type &&
+  a.label === b.label &&
+  a.options.length === b.options.length &&
+  a.options.every((option, index) => option === b.options[index]);
+
+/**
+ * Taslağın başka bir form sürümüne geçişi: yalnızca iki sürümde de AYNI olan sorunun yanıtı taşınır. Silinen sorunun
+ * yanıtı gider; aynı anahtarı başka bir soru için kullanan sürümde eski yanıt yeni soruya yazılmış olmaz.
+ */
+export function carryOverAnswers(
+  answers: Record<string, unknown>,
+  from: readonly FormFieldRow[],
+  to: readonly FormFieldRow[],
+): Record<string, unknown> {
+  const carried: Record<string, unknown> = {};
+  for (const field of to) {
+    const before = from.find((item) => item.key === field.key);
+    if (before && sameQuestion(before, field) && Object.hasOwn(answers, field.key)) {
+      carried[field.key] = answers[field.key];
+    }
+  }
+  return carried;
 }
 
 // ---------------------------------------------------------------------------------------------

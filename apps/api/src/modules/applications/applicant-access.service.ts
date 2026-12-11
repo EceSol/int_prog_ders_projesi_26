@@ -1,14 +1,14 @@
 import type { SignInLinkInput } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
-import { invalidState, notFound } from '../../common/errors/app-error.js';
+import { notFound } from '../../common/errors/app-error.js';
 import { databaseNow } from '../../common/time.js';
 import { DB, type Db } from '../../db/client.js';
 import { applications, events, eventSettings, eventStages, users } from '../../db/schema/index.js';
 import { MailService } from '../mail/mail.service.js';
 import {
   type ApplicationWindow,
-  invalidFields,
+  emailAllowed,
   readApplicationWindow,
   windowState,
 } from './application-rules.js';
@@ -30,9 +30,14 @@ export class ApplicantAccessService {
   ) {}
 
   /**
-   * Başvuru açıkken: etkinliğe başvurabilecek alan adlarından biriyle gelen herkese bağlantı gider (hesabı yoksa
-   * parolasız bir başvuru hesabı açılır). Başvuru kapandıktan sonra: yalnızca bu etkinlikte başvurusu olan kişiye,
-   * sonuçlarını görebilsin diye. İkisinde de cevap aynıdır.
+   * Başvuru açıkken: etkinliğin alan adı kuralına uyan herkese bağlantı gider (hesabı yoksa parolasız bir başvuru hesabı
+   * açılır). Alan adı listesi boşsa kısıtlama yoktur. Başvuru kapandıktan sonra ve alan adı kuralına uymayanlar için:
+   * yalnızca bu etkinlikte zaten başvurusu olan kişiye, sonuçlarını görebilsin diye. Başvurusu olan kişi, organizatör alan
+   * adını sonradan listeden çıkarsa da bağlantı alır.
+   *
+   * Cevap her durumda aynıdır (202): adres kurala uymuyorsa da, hesap yoksa da, başvuru yoksa da hata verilmez, kimseye
+   * e-posta gitmez. Aksi halde kuralı dışarıda kalan adreslerde hata ile başarı arasındaki fark "bu adresin başvurusu var"
+   * bilgisini sızdırırdı. İzin verilen alan adları herkese açık etkinlik listesinde zaten yazar.
    */
   async requestLink(input: SignInLinkInput): Promise<void> {
     await this.db.transaction(async (tx) => {
@@ -43,40 +48,31 @@ export class ApplicantAccessService {
         .where(eq(events.id, input.eventId));
       // Taslak etkinlik "yok" gibi davranır: yayınlanmamış etkinliğin varlığı dışarıdan anlaşılmaz.
       if (!event || event.status === 'draft') throw notFound('Etkinlik');
-      if (event.domains.length === 0) {
-        throw invalidState(
-          'Bu etkinlik için başvuru yapılabilecek e-posta alan adı henüz belirlenmedi. Organizatörle iletişime geç.',
-        );
-      }
-      const domain = input.email.slice(input.email.lastIndexOf('@') + 1);
-      if (!event.domains.includes(domain)) {
-        throw invalidFields({
-          email: [
-            `Bu etkinlik yalnızca şu adreslerle başvuru alıyor: ${event.domains.map((d) => `@${d}`).join(', ')}`,
-          ],
-        });
-      }
 
       const window = await readApplicationWindow(tx, event.id, { lock: false });
       const open = event.status === 'published' && windowState(window) === 'open';
 
       let [user] = await tx.select().from(users).where(eq(users.email, input.email));
-      if (!user && open) {
-        // İki istek aynı anda gelse de tek hesap açılır.
-        await tx
-          .insert(users)
-          .values({ email: input.email, name: '', status: 'pending' })
-          .onConflictDoNothing({ target: users.email });
-        [user] = await tx.select().from(users).where(eq(users.email, input.email));
+      const [existing] = user
+        ? await tx
+            .select({ id: applications.id })
+            .from(applications)
+            .where(and(eq(applications.eventId, event.id), eq(applications.applicantId, user.id)))
+        : [];
+
+      if (!existing) {
+        // Yeni başvuru: yalnızca başvuru açıkken ve adres alan adı kuralına uyuyorsa.
+        if (!open || !emailAllowed(event.domains, input.email)) return;
+        if (!user) {
+          // İki istek aynı anda gelse de tek hesap açılır.
+          await tx
+            .insert(users)
+            .values({ email: input.email, name: '', status: 'pending' })
+            .onConflictDoNothing({ target: users.email });
+          [user] = await tx.select().from(users).where(eq(users.email, input.email));
+        }
       }
       if (!user || user.status === 'disabled') return;
-      if (!open) {
-        const [existing] = await tx
-          .select({ id: applications.id })
-          .from(applications)
-          .where(and(eq(applications.eventId, event.id), eq(applications.applicantId, user.id)));
-        if (!existing) return;
-      }
 
       // Dakika kovası: aynı kişiye aynı dakikada art arda istenen bağlantı tek e-posta olur.
       const bucket = Math.floor(window.now.getTime() / MINUTE_MS);
@@ -91,7 +87,9 @@ export class ApplicantAccessService {
 
   /**
    * Başvuru formundaki etkinlik listesi: başvurusu açık olanlar ve süresi bitmiş olanlar (başvurusu olan kişi
-   * sonucunu görmek için bağlantı isteyebilir). Henüz açılmamış etkinlik ve alan adı tanımlanmamış etkinlik görünmez.
+   * sonucunu görmek için bağlantı isteyebilir). Henüz açılmamış etkinlik görünmez. Alan adı listesi boş olan etkinlik
+   * kısıtsızdır ve listede yer alır (`emailDomains: []`); etkinlik sayfasındaki "Başvur" düğmesi de aynı kurala bağlıdır:
+   * yayında ve başvuru süreci açık.
    */
   async openEvents() {
     const now = await databaseNow(this.db);
@@ -114,7 +112,7 @@ export class ApplicantAccessService {
     return rows.flatMap(({ startsAt, endsAt, ...event }) => {
       const window: ApplicationWindow = { startsAt, endsAt, now };
       const state = windowState(window);
-      if ((state !== 'open' && state !== 'closed') || event.emailDomains.length === 0) return [];
+      if (state !== 'open' && state !== 'closed') return [];
       return [{ ...event, state: state satisfies PublicWindowState, endsAt }];
     });
   }
