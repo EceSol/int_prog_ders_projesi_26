@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ASSIGNMENT_STATUSES, SELECTION_OUTCOMES } from '../statuses.js';
-import { idSchema, reasonSchema } from './common.js';
+import { hasNoNul, idSchema, NUL_MESSAGE, reasonSchema } from './common.js';
 
 /** Aday seçimi: ölçütler, değerlendirici atama, puanlama ve asil/yedek listesi. */
 
@@ -21,8 +21,15 @@ export const ASSIGNMENT_STATUS_LABELS: Record<(typeof ASSIGNMENT_STATUSES)[numbe
 
 export const criterionInputSchema = z
   .object({
-    name: z.string().trim().min(2, 'Ölçüt adı en az 2 karakter olmalı').max(80, 'Ölçüt adı çok uzun'),
-    description: z.string().trim().max(500, 'Açıklama çok uzun').default(''),
+    // NFC: "İ" tek karakter da, "I" + birleşik nokta da olabilir; ikisi aynı ad sayılsın diye tek biçime çevrilir.
+    name: z
+      .string()
+      .normalize('NFC')
+      .trim()
+      .min(2, 'Ölçüt adı en az 2 karakter olmalı')
+      .max(80, 'Ölçüt adı çok uzun')
+      .refine(hasNoNul, NUL_MESSAGE),
+    description: z.string().trim().max(500, 'Açıklama çok uzun').refine(hasNoNul, NUL_MESSAGE).default(''),
     minScore: z.number().int('Tam sayı gir').min(0, 'En düşük puan 0’dan küçük olamaz').max(99),
     maxScore: z.number().int('Tam sayı gir').min(1, 'En yüksek puan en az 1 olmalı').max(100),
     weight: z
@@ -43,7 +50,7 @@ export const replaceCriteriaSchema = z
   .superRefine((value, context) => {
     const seen = new Set<string>();
     value.criteria.forEach((criterion, index) => {
-      const key = criterion.name.toLocaleLowerCase('tr');
+      const key = criterion.name.toLocaleLowerCase('tr').normalize('NFC');
       if (seen.has(key)) {
         context.addIssue({
           code: 'custom',
@@ -59,13 +66,44 @@ export type ReplaceCriteriaInput = z.infer<typeof replaceCriteriaSchema>;
 export const createCriteriaSetSchema = z.object({ copyFromActive: z.boolean().default(true) });
 export type CreateCriteriaSetInput = z.infer<typeof createCriteriaSetSchema>;
 
+/**
+ * Etkinleştirme, kişinin ekranda gördüğü taslak sürümü için istenir: `revision` ölçüt listesinin özetidir.
+ * Taslak arada başka biri tarafından değiştirildiyse API etkinleştirmeyi reddeder.
+ */
+export const activateCriteriaSetSchema = z.object({
+  revision: z.string().min(1, 'Sürüm bilgisi eksik').max(100),
+});
+export type ActivateCriteriaSetInput = z.infer<typeof activateCriteriaSetSchema>;
+
 export const manualAssignSchema = z.object({ applicationId: idSchema, evaluatorId: idSchema });
 export type ManualAssignInput = z.infer<typeof manualAssignSchema>;
 
-/** Puan taslağı: anahtar ölçüt kimliği, değer puan. Aralık kontrolü ölçütün kendi sınırlarına göre serviste yapılır. */
+/**
+ * Puan taslağı: anahtar ölçüt kimliği, değer puan. Aralık kontrolü ölçütün kendi sınırlarına göre serviste yapılır.
+ * UUID büyük harfle de yazılabilir; veritabanı küçük harfle tuttuğu için anahtarlar küçültülür, küçültünce
+ * aynı kimliğe düşen iki anahtar (aynı ölçüte iki puan) reddedilir.
+ */
 export const evaluationDraftSchema = z.object({
-  scores: z.record(idSchema, z.number('Puanı sayı olarak gir').int('Puan tam sayı olmalı').min(0).max(100)),
-  privateNote: z.string().trim().max(NOTE_MAX, `Not en fazla ${NOTE_MAX} karakter olabilir`).default(''),
+  scores: z
+    .record(idSchema, z.number('Puanı sayı olarak gir').int('Puan tam sayı olmalı').min(0).max(100))
+    .transform((scores, context) => {
+      const lowered: Record<string, number> = {};
+      for (const [key, value] of Object.entries(scores)) {
+        const id = key.toLowerCase();
+        if (Object.hasOwn(lowered, id)) {
+          context.addIssue({ code: 'custom', path: [key], message: 'Aynı ölçüt için iki puan var' });
+          return z.NEVER;
+        }
+        lowered[id] = value;
+      }
+      return lowered;
+    }),
+  privateNote: z
+    .string()
+    .trim()
+    .max(NOTE_MAX, `Not en fazla ${NOTE_MAX} karakter olabilir`)
+    .refine(hasNoNul, NUL_MESSAGE)
+    .default(''),
 });
 export type EvaluationDraftInput = z.infer<typeof evaluationDraftSchema>;
 
