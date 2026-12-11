@@ -47,12 +47,14 @@ export class GithubClient {
 
   async fetchSummary(username: string): Promise<GithubResult> {
     if (!GITHUB_USERNAME.test(username)) return { ok: false, error: 'not_found' };
-    if (!this.breaker.allow()) return { ok: false, error: 'unavailable' };
+    const pass = this.breaker.allow();
+    if (!pass) return { ok: false, error: 'unavailable' };
 
     const result = await this.request(username);
     // 404 GitHub'ın sağlam çalıştığını gösterir; yalnızca kesinti ve kota hata sayılır.
-    if (result.ok || result.error === 'not_found') this.breaker.success();
-    else this.breaker.failure();
+    // Sonuç, isteğin başladığı devre dönemiyle bildirilir: devre arada açıldıysa geç gelen cevap onu kapatamaz.
+    if (result.ok || result.error === 'not_found') this.breaker.success(pass);
+    else this.breaker.failure(pass);
     return result;
   }
 

@@ -201,6 +201,22 @@ export async function createCriteriaSet(
   };
 }
 
+/**
+ * Taslağı ekranın yaptığı gibi etkinleştirir: önce ekranda görülen sürüm bilgisini okur, onu gönderir.
+ * `revision` verilirse o gönderilir (bayat ya da uydurma sürüm denemek için).
+ */
+export async function activateSet(client: TestClient, eventId: string, setId: string, revision?: string) {
+  let seen = revision;
+  if (seen === undefined) {
+    const sets = await client.get(`/api/events/${eventId}/criteria-sets`);
+    const found = Array.isArray(sets.body)
+      ? (sets.body as { id: string; revision: string }[]).find((set) => set.id === setId)
+      : undefined;
+    seen = found?.revision ?? 'bilinmiyor';
+  }
+  return client.post(`/api/events/${eventId}/criteria-sets/${setId}/activate`, { revision: seen });
+}
+
 export interface SelectionWorld {
   event: { id: string };
   set: CriteriaFixture;

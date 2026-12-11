@@ -253,37 +253,134 @@ describe('CSV', () => {
   });
 });
 
+describe('puan, ölçüt ve değerlendirme sırasından bağımsız', () => {
+  const permutations = <T>(items: readonly T[]): T[][] =>
+    items.length <= 1
+      ? [[...items]]
+      : items.flatMap((item, index) =>
+          permutations([...items.slice(0, index), ...items.slice(index + 1)]).map((rest) => [item, ...rest]),
+        );
+
+  // Ağırlıklar 1/1/98, aralıklar 0–3 / 0–8 / 0–15: puanlar 2/3/1 iken kesin sonuç 7,575'tir.
+  // Kayan noktalı toplamda ölçüt sırası bunu 7,57 ya da 7,58 yapıyordu.
+  const BOUNDARY_CRITERIA = [
+    { id: 'a', minScore: 0, maxScore: 3, weight: 1 },
+    { id: 'b', minScore: 0, maxScore: 8, weight: 1 },
+    { id: 'c', minScore: 0, maxScore: 15, weight: 98 },
+  ];
+  const person = (evaluations: Record<string, number>[], id = 'x'): RankingCandidate => ({
+    ...candidate(id, []),
+    evaluations,
+  });
+
+  it('yuvarlama sınırındaki puan ölçütlerin hangi sırayla geldiğine bakmaz', () => {
+    const scores = permutations(BOUNDARY_CRITERIA).map(
+      (order) => rankCandidates([person([{ a: 2, b: 3, c: 1 }])], order, SETTINGS, QUOTAS)[0]!.score,
+    );
+    expect(permutations(BOUNDARY_CRITERIA)).toHaveLength(6);
+    expect(new Set(scores)).toEqual(new Set([7.58])); // .5 her zaman yukarı yuvarlanır
+  });
+
+  it('birden çok değerlendiricide ölçüt ve değerlendirme sırası değişse de liste, puan ve döküm aynı kalır', () => {
+    const evaluations = [
+      { a: 2, b: 3, c: 1 },
+      { a: 1, b: 7, c: 14 },
+      { a: 3, b: 0, c: 9 },
+    ];
+    const others = [person([{ a: 3, b: 8, c: 15 }], 'y'), person([{ a: 0, b: 0, c: 0 }], 'z')];
+    const run = (order: typeof BOUNDARY_CRITERIA, evaluationOrder: typeof evaluations) =>
+      JSON.stringify(
+        rankCandidates([person(evaluationOrder), ...others], order, SETTINGS, QUOTAS).map((entry) => [
+          entry.applicationId,
+          entry.rank,
+          entry.outcome,
+          entry.score,
+          Object.entries(entry.breakdown).sort(([left], [right]) => left.localeCompare(right)),
+        ]),
+      );
+    const results = new Set<string>();
+    for (const order of permutations(BOUNDARY_CRITERIA)) {
+      for (const evaluationOrder of permutations(evaluations)) results.add(run(order, evaluationOrder));
+    }
+    expect(results.size).toBe(1);
+  });
+
+  it('kota sınırındaki iki aday, ölçüt sırası değişse de aynı sırada kalır', () => {
+    // İkisinin de puanı 7,575 → 7,58; eşitlik ikinci ölçütle (başvuru numarası) bozulur.
+    const quotas = { ...QUOTAS, programmer: { capacity: 1, waitlistCapacity: 0 } };
+    const first = person([{ a: 2, b: 3, c: 1 }], 'ilk');
+    const second = person([{ a: 2, b: 3, c: 1 }], 'ikinci');
+    for (const order of permutations(BOUNDARY_CRITERIA)) {
+      const entries = rankCandidates([second, first], order, SETTINGS, quotas);
+      expect(outcomes(entries)).toEqual(['programmer:1:ilk:selected', 'programmer:2:ikinci:rejected']);
+    }
+  });
+});
+
 describe('devre kesici', () => {
+  /** İzin verilen çağrının geçişini alır; izin yoksa testi düşürür. */
+  const pass = (breaker: CircuitBreaker) => {
+    const result = breaker.allow();
+    expect(result).not.toBeNull();
+    return result!;
+  };
+
   it('art arda 3 hatadan sonra 60 saniye kapanır, süre dolunca tek deneme yapar', () => {
     let now = 1_000;
     const breaker = new CircuitBreaker({ threshold: 3, openMs: 60_000 }, () => now);
-    for (let turn = 0; turn < 3; turn++) {
-      expect(breaker.allow()).toBe(true);
-      breaker.failure();
-    }
-    expect(breaker.allow()).toBe(false);
+    for (let turn = 0; turn < 3; turn++) breaker.failure(pass(breaker));
+    expect(breaker.allow()).toBeNull();
     now += 59_999;
-    expect(breaker.allow()).toBe(false);
+    expect(breaker.allow()).toBeNull();
     now += 2;
-    expect(breaker.allow()).toBe(true); // deneme isteği
-    expect(breaker.allow()).toBe(false); // deneme sürerken ikincisi geçmez
-    breaker.failure(); // deneme de başarısız: süre yeniden başlar
+    const probe = pass(breaker); // deneme isteği
+    expect(probe.probe).toBe(true);
+    expect(breaker.allow()).toBeNull(); // deneme sürerken ikincisi geçmez
+    breaker.failure(probe); // deneme de başarısız: süre yeniden başlar
     now += 30_000;
-    expect(breaker.allow()).toBe(false);
+    expect(breaker.allow()).toBeNull();
     now += 31_000;
-    expect(breaker.allow()).toBe(true);
-    breaker.success();
-    expect(breaker.allow()).toBe(true);
-    expect(breaker.allow()).toBe(true);
+    breaker.success(pass(breaker));
+    expect(breaker.allow()?.probe).toBe(false);
+    expect(breaker.allow()?.probe).toBe(false);
   });
 
   it('araya giren başarı sayacı sıfırlar: hatalar art arda olmalı', () => {
     const breaker = new CircuitBreaker({ threshold: 3, openMs: 60_000 });
-    breaker.failure();
-    breaker.failure();
-    breaker.success();
-    breaker.failure();
-    breaker.failure();
-    expect(breaker.allow()).toBe(true);
+    breaker.failure(pass(breaker));
+    breaker.failure(pass(breaker));
+    breaker.success(pass(breaker));
+    breaker.failure(pass(breaker));
+    breaker.failure(pass(breaker));
+    expect(breaker.allow()).not.toBeNull();
+  });
+
+  it('devre açılmadan önce başlamış geç bir başarı devreyi kapatmaz', () => {
+    let now = 1_000;
+    const breaker = new CircuitBreaker({ threshold: 3, openMs: 60_000 }, () => now);
+    // Dört istek aynı anda başlar; üçü hata verip devreyi açar, dördüncüsü geç ve başarılı biter.
+    const overlapping = [pass(breaker), pass(breaker), pass(breaker), pass(breaker)];
+    for (const request of overlapping.slice(0, 3)) breaker.failure(request);
+    expect(breaker.allow()).toBeNull();
+
+    breaker.success(overlapping[3]!);
+    expect(breaker.allow()).toBeNull(); // devre hâlâ açık, 60 saniyelik bekleme sürüyor
+    now += 59_999;
+    expect(breaker.allow()).toBeNull();
+  });
+
+  it('geç gelen eski hata bekleme süresini uzatmaz; yalnızca deneme isteği devreyi kapatır', () => {
+    let now = 1_000;
+    const breaker = new CircuitBreaker({ threshold: 3, openMs: 60_000 }, () => now);
+    const overlapping = [pass(breaker), pass(breaker), pass(breaker), pass(breaker)];
+    for (const request of overlapping.slice(0, 3)) breaker.failure(request);
+
+    now += 30_000;
+    breaker.failure(overlapping[3]!); // eski istek hata verdi: süre yeniden başlamaz
+    now += 30_001;
+    const probe = pass(breaker);
+    expect(probe.probe).toBe(true);
+    breaker.success(probe);
+    expect(breaker.allow()?.probe).toBe(false);
   });
 });

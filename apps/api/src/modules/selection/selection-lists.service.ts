@@ -27,11 +27,13 @@ import {
 } from '../../db/schema/index.js';
 import { toCsv } from './csv.js';
 import { findPreviousRejections } from './previous-rejection.js';
-import { type RankedEntry, type RankingQuota, rankCandidates } from './ranking.js';
+import { type RankedEntry, type RankingCandidate, type RankingQuota, rankCandidates } from './ranking.js';
 import { type CandidateProgress, loadProgress } from './selection.queries.js';
-import { lockEvent, readSettings, requireActiveSet } from './selection.helpers.js';
+import { findActiveSet, lockEvent, readSettings, requireActiveSet } from './selection.helpers.js';
 
 const OUTCOME_ORDER = { selected: 0, waitlisted: 1, rejected: 2 } as const;
+/** Değerlendirmesi beklenen başvurular: atanmış (değerlendirmede) ve henüz kimseye atanmamış (doğrulanmış) olanlar. */
+const AWAITING_SCORES: readonly ApplicationStatus[] = ['verified', 'in_review'];
 /** Yalnızca bu durumlardaki başvuruların durumu liste kesinleşince kendiliğinden değişir. */
 const FOLLOWS_LIST: readonly ApplicationStatus[] = ['in_review', 'selected', 'waitlisted'];
 
@@ -149,6 +151,7 @@ export class SelectionListsService {
         listId: selectionEntries.listId,
         outcome: selectionEntries.outcome,
         total: sql<number>`count(*)::int`,
+        manual: sql<number>`(count(*) filter (where ${selectionEntries.isManual}))::int`,
       })
       .from(selectionEntries)
       .where(eq(selectionEntries.eventId, event.id))
@@ -161,6 +164,8 @@ export class SelectionListsService {
         selected: count('selected'),
         waitlisted: count('waitlisted'),
         rejected: count('rejected'),
+        /** Elle taşınmış kayıtlar: taslağın yerine yenisi açılırsa bunlar kaybolur. */
+        manual: own.reduce((sum, row) => sum + row.manual, 0),
       };
     });
   }
@@ -201,12 +206,15 @@ export class SelectionListsService {
     ]);
     // Düzeltme taslağında eksik değerlendirme kontrolü yoktur: içindeki herkes zaten karara bağlanmıştı.
     const correction = list.status === 'draft' && Boolean(final);
-    const missing =
-      list.status === 'draft' && !correction
-        ? (await loadProgress(this.db, event.id, list.criteriaSetId, ['in_review']))
-            .filter((row) => row.submitted < settings.evaluatorsPerApplication)
-            .map((row) => ({ ...row, required: settings.evaluatorsPerApplication }))
-        : [];
+    const pendingCheck = list.status === 'draft' && !correction;
+    const gathered = pendingCheck ? await this.gather(this.db, event.id, list.criteriaSetId) : undefined;
+    const missing = gathered?.missing ?? [];
+    // Taslak açıldıktan sonra kendi puanını tamamlayan (ya da süreçten çıkan) başvuru olduysa liste güncel değildir.
+    let stale = false;
+    if (gathered) {
+      const active = await findActiveSet(this.db, event.id);
+      stale = active?.id !== list.criteriaSetId || !sameMembers(entries, gathered.ready);
+    }
     return {
       id: list.id,
       version: list.version,
@@ -222,6 +230,8 @@ export class SelectionListsService {
       quotas,
       entries,
       missing,
+      /** true: taslak, şu anki listeye girebilecek adaylarla uyuşmuyor; kesinleştirmeden önce yeniden hesaplanmalı. */
+      stale,
     };
   }
 
@@ -312,9 +322,15 @@ export class SelectionListsService {
         if (active.id !== list.criteriaSetId) {
           throw invalidState('Ölçüt sürümü değişti. Listeyi yeniden oluşturmalısın.');
         }
-        const settings = await readSettings(tx, event.id);
-        const progress = await loadProgress(tx, event.id, active.id, ['in_review']);
-        missingCount = progress.filter((row) => row.submitted < settings.evaluatorsPerApplication).length;
+        // Taslak açıldıktan sonra puanını tamamlayan adayın listede olmaması, eksik sayısının düşmesine
+        // rağmen onu karar dışı bırakırdı. Üye kümesi şimdiki hesapla uyuşmuyorsa önce yeniden hesaplanır.
+        const gathered = await this.gather(tx, event.id, active.id);
+        if (!sameMembers(entries, gathered.ready)) {
+          throw invalidState(
+            'Liste güncel değil, yeniden hesapla: taslak açıldıktan sonra değerlendirmesi tamamlanan ya da süreçten çıkan başvurular var.',
+          );
+        }
+        missingCount = gathered.missing.length;
         if (missingCount > 0 && !input.force) {
           throw invalidState(
             `${missingCount} başvurunun değerlendirmesi eksik. Yine de kesinleştirmek istersen gerekçe yazıp zorla.`,
@@ -455,13 +471,16 @@ export class SelectionListsService {
       .orderBy(asc(selectionEntries.category), asc(selectionEntries.rank));
   }
 
-  /** Puanlardan liste hesaplar. Gerekli sayıda gönderilmiş puanı olmayan başvurular listeye girmez, raporlanır. */
-  private async compute(tx: Tx, eventId: string): Promise<Plan> {
-    const set = await requireActiveSet(tx, eventId, 'share');
-    const settings = await readSettings(tx, eventId);
+  /**
+   * Listeye şu an girebilecek adaylar ve girmesi beklenenler. Gerekli sayıda gönderilmiş puanı olmayan başvurular
+   * `missing` olur; hiçbir değerlendirici atanmamış doğrulanmış başvurular da buna dahildir (puanları 0/gerekli).
+   * Hem hesaplama hem "taslak hâlâ güncel mi" kontrolü aynı tanımı kullanır.
+   */
+  private async gather(db: DbOrTx, eventId: string, setId: string) {
+    const settings = await readSettings(db, eventId);
     const required = settings.evaluatorsPerApplication;
     // İşlem tek bağlantıdır: sorgular aynı anda değil sırayla atılır.
-    const criteriaRows = await tx
+    const criteriaRows = await db
       .select({
         id: criteria.id,
         minScore: criteria.minScore,
@@ -469,8 +488,8 @@ export class SelectionListsService {
         weight: criteria.weight,
       })
       .from(criteria)
-      .where(and(eq(criteria.eventId, eventId), eq(criteria.setId, set.id)));
-    const progress = await loadProgress(tx, eventId, set.id, ['in_review']);
+      .where(and(eq(criteria.eventId, eventId), eq(criteria.setId, setId)));
+    const progress = await loadProgress(db, eventId, setId, AWAITING_SCORES);
     const complete = progress.filter((row) => row.submitted >= required);
     const missing = progress.filter((row) => row.submitted < required).map((row) => ({ ...row, required }));
     const ids = complete.map((row) => row.applicationId);
@@ -478,7 +497,7 @@ export class SelectionListsService {
     const people =
       ids.length === 0
         ? []
-        : await tx
+        : await db
             .select({
               id: applications.id,
               number: applications.number,
@@ -492,7 +511,7 @@ export class SelectionListsService {
     const scoreRows =
       ids.length === 0
         ? []
-        : await tx
+        : await db
             .select({
               applicationId: evaluatorAssignments.applicationId,
               assignmentId: evaluatorAssignments.id,
@@ -504,13 +523,11 @@ export class SelectionListsService {
             .where(
               and(
                 eq(evaluatorAssignments.eventId, eventId),
-                eq(evaluatorAssignments.criteriaSetId, set.id),
+                eq(evaluatorAssignments.criteriaSetId, setId),
                 eq(evaluatorAssignments.status, 'submitted'),
                 inArray(evaluatorAssignments.applicationId, ids),
               ),
             );
-    const rejected = await findPreviousRejections(tx, eventId, ids);
-    const quotaRows = await tx.select().from(categoryQuotas).where(eq(categoryQuotas.eventId, eventId));
 
     const evaluations = new Map<string, Map<string, Record<string, number>>>();
     for (const row of scoreRows) {
@@ -520,7 +537,7 @@ export class SelectionListsService {
       perApplication.set(row.assignmentId, scores);
       evaluations.set(row.applicationId, perApplication);
     }
-    const candidates = people.flatMap((person) => {
+    const candidates = people.flatMap((person): RankingCandidate[] => {
       if (
         person.category === null ||
         person.classYear === null ||
@@ -541,7 +558,7 @@ export class SelectionListsService {
           classYear: person.classYear,
           gpa: person.gpa,
           submittedAt: person.submittedAt,
-          previousRejection: rejected.has(person.id),
+          previousRejection: false,
           evaluations: full,
         },
       ];
@@ -552,9 +569,31 @@ export class SelectionListsService {
       const row = complete.find((item) => item.applicationId === candidate.applicationId);
       if (row) missing.push({ ...row, submitted: candidate.evaluations.length, required });
     }
-    if (ready.length === 0) {
+    return {
+      settings,
+      criteriaRows,
+      ready,
+      missing: missing.sort((a, b) => a.number - b.number),
+    };
+  }
+
+  /** Puanlardan liste hesaplar. Gerekli sayıda gönderilmiş puanı olmayan başvurular listeye girmez, raporlanır. */
+  private async compute(tx: Tx, eventId: string): Promise<Plan> {
+    const set = await requireActiveSet(tx, eventId, 'share');
+    const { settings, criteriaRows, ready: unmarked, missing } = await this.gather(tx, eventId, set.id);
+    if (unmarked.length === 0) {
       throw invalidState('Listeye alınacak başvuru yok: hiçbir başvurunun değerlendirmesi tamamlanmadı.');
     }
+    const rejected = await findPreviousRejections(
+      tx,
+      eventId,
+      unmarked.map((candidate) => candidate.applicationId),
+    );
+    const ready = unmarked.map((candidate) => ({
+      ...candidate,
+      previousRejection: rejected.has(candidate.applicationId),
+    }));
+    const quotaRows = await tx.select().from(categoryQuotas).where(eq(categoryQuotas.eventId, eventId));
 
     const none: RankingQuota = { capacity: 0, waitlistCapacity: 0 };
     const quotas = {
@@ -562,7 +601,7 @@ export class SelectionListsService {
       designer: quotaRows.find((quota) => quota.category === 'designer') ?? none,
     };
     const entries: RankedEntry[] = rankCandidates(ready, criteriaRows, settings, quotas);
-    return { setId: set.id, entries, missing: missing.sort((a, b) => a.number - b.number) };
+    return { setId: set.id, entries, missing };
   }
 
   /** Liste kesinleşince başvuru durumlarını listeye uydurur; izin verilmeyen geçişleri yapmaz, raporlar. */
@@ -628,6 +667,16 @@ export class SelectionListsService {
     }
     return { applied, skipped: skipped.sort((a, b) => a.applicationNumber - b.applicationNumber) };
   }
+}
+
+/** Taslağın adayları, şu an listeye girebilecek adaylarla aynı mı (sıra ve sonuç önemli değil)? */
+function sameMembers(
+  entries: readonly { applicationId: string }[],
+  ready: readonly { applicationId: string }[],
+): boolean {
+  if (entries.length !== ready.length) return false;
+  const current = new Set(ready.map((candidate) => candidate.applicationId));
+  return entries.every((entry) => current.has(entry.applicationId));
 }
 
 /** Listede ve dışa aktarmada gösterilen işaretler; hepsi dökümden ve elle değişiklik kaydından türer. */

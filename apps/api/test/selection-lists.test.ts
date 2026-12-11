@@ -14,6 +14,7 @@ import { createTestApp, type TestApp } from './support/app.js';
 import {
   type ApplicationFixture,
   type ApplicationOptions,
+  activateSet,
   assignmentOf,
   createApplication,
   rawGet,
@@ -76,7 +77,8 @@ async function detail(world: SelectionWorld, listId: string) {
     version: number;
     correction: boolean;
     entries: Entry[];
-    missing: { applicationId: string; submitted: number; required: number }[];
+    missing: { applicationId: string; assigned: number; submitted: number; required: number }[];
+    stale: boolean;
   };
 }
 
@@ -480,7 +482,7 @@ describe('kesinleştirme', () => {
     expect(scores.length).toBeGreaterThan(0);
     // Yeni ölçüt sürümü etkinleşse de.
     const next = (await world.organizers[0]!.client.post(`${base(world)}/criteria-sets`)).body.id as string;
-    await world.organizers[0]!.client.post(`${base(world)}/criteria-sets/${next}/activate`);
+    await activateSet(world.organizers[0]!.client, world.event.id, next);
     const after = await detail(world, created);
     expect(after.entries).toEqual(before.entries);
     expect(after.version).toBe(1);
@@ -603,11 +605,117 @@ describe('kesinleştirme', () => {
     );
   });
 
+  it('hiçbir değerlendiricisi atanmamış doğrulanmış başvuru da eksik sayılır; gerekçesiz kesinleşmez', async () => {
+    const { world } = await scene();
+    // Atama yapılmadan önce açılmış başvuru: kimseye atanmadı, durumu 'verified'.
+    const unassigned = await createApplication(t, world.event.id, { status: 'verified' });
+    const created = await createList(world);
+    expect(created.body.missing).toHaveLength(1);
+    expect(created.body.missing[0]).toMatchObject({
+      applicationId: unassigned.id,
+      assigned: 0,
+      submitted: 0,
+      required: 2,
+    });
+    const draft = await detail(world, created.body.id);
+    expect(draft.missing).toMatchObject([{ applicationId: unassigned.id, assigned: 0 }]);
+
+    const refused = await finalize(world, created.body.id);
+    expect([refused.status, refused.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    expect(refused.body.error.message).toContain('1 başvurunun değerlendirmesi eksik');
+
+    const forced = await finalize(world, created.body.id, { force: true, reason: 'Atama sonra yapılacak' });
+    expect(forced.body).toMatchObject({ missingCount: 1, forced: true });
+    expect(
+      (await t.db.select().from(applications).where(eq(applications.id, unassigned.id)))[0]?.status,
+    ).toBe('verified');
+  });
+
+  it('taslak açıldıktan sonra puanı tamamlanan aday listede yoksa taslak güncel değildir, kesinleşmez', async () => {
+    const { world, p } = await scene();
+    const [a, b] = world.organizers as [Organizer, Organizer];
+    const late = await createApplication(t, world.event.id);
+    await a.client.post(`${base(world)}/assignments/auto`);
+    await submitScores(a.client, world.event.id, (await assignmentOf(t, late.id, a.id))!.id, world.set, 10);
+
+    const created = (await createList(world)).body.id as string;
+    const before = await detail(world, created);
+    expect(before.stale).toBe(false);
+    expect(before.missing.map((row) => row.applicationId)).toEqual([late.id]);
+
+    // Taslaktan sonra son puan gelir: eksik listesi boşalır ama aday taslakta yok.
+    await submitScores(b.client, world.event.id, (await assignmentOf(t, late.id, b.id))!.id, world.set, 10);
+    const after = await detail(world, created);
+    expect(after.missing).toHaveLength(0);
+    expect(after.entries.map((entry) => entry.applicationId)).not.toContain(late.id);
+    expect(after.stale).toBe(true);
+
+    for (const body of [{}, { force: true, reason: 'Yine de kesinleştir' }]) {
+      const refused = await finalize(world, created, body);
+      expect([refused.status, refused.body.error.code]).toEqual([409, 'INVALID_STATE']);
+      expect(refused.body.error.message).toContain('yeniden hesapla');
+    }
+    expect((await t.db.select().from(selectionLists).where(eq(selectionLists.id, created)))[0]?.status).toBe(
+      'draft',
+    );
+    expect((await t.db.select().from(applications).where(eq(applications.id, late.id)))[0]?.status).toBe(
+      'in_review',
+    );
+
+    // Yeniden hesaplanınca aday listeye girer ve kesinleştirme olur.
+    const fresh = (await createList(world)).body.id as string;
+    const renewed = await detail(world, fresh);
+    expect(renewed.stale).toBe(false);
+    expect(renewed.entries.map((entry) => entry.applicationId)).toContain(late.id);
+    expect(renewed.entries).toHaveLength(p.length + 3);
+    expect((await finalize(world, fresh)).status).toBe(200);
+  });
+
+  it('değerlendirmeden çıkan aday da taslağı güncel olmaktan çıkarır', async () => {
+    const { world, p } = await scene();
+    const created = (await createList(world)).body.id as string;
+    expect((await detail(world, created)).stale).toBe(false);
+    await t.db.update(applications).set({ status: 'withdrawn' }).where(eq(applications.id, p[0]!.id));
+    expect((await detail(world, created)).stale).toBe(true);
+    expect((await finalize(world, created)).status).toBe(409);
+  });
+
+  it('ölçüt sürümü değişmiş taslak güncel değil sayılır', async () => {
+    const { world } = await scene();
+    const created = (await createList(world)).body.id as string;
+    const next = (await world.organizers[0]!.client.post(`${base(world)}/criteria-sets`)).body.id as string;
+    await activateSet(world.organizers[0]!.client, world.event.id, next);
+    expect((await detail(world, created)).stale).toBe(true);
+  });
+
+  it('liste özeti, elle taşınan kayıt sayısını verir: yeni liste açılınca bunlar kaybolur', async () => {
+    const { world, p } = await scene();
+    const created = (await createList(world)).body.id as string;
+    const entry = (await detail(world, created)).entries.find((item) => item.applicationId === p[1]!.id)!;
+    const client = world.organizers[0]!.client;
+    const summaryOf = async (id: string) =>
+      (await client.get(`${base(world)}/selection-lists`)).body.find(
+        (item: { id: string }) => item.id === id,
+      );
+
+    expect((await summaryOf(created)).manual).toBe(0);
+    const moved = await client.patch(`${base(world)}/selection-lists/${created}/entries/${entry.id}`, {
+      outcome: 'rejected',
+      reason: 'Disiplin sorunu bildirildi',
+    });
+    expect(moved.status).toBe(204);
+    expect((await summaryOf(created)).manual).toBe(1);
+
+    const replacement = (await createList(world)).body.id as string;
+    expect((await summaryOf(created)).status).toBe('superseded');
+    expect((await summaryOf(replacement)).manual).toBe(0);
+  });
+
   it('ölçüt sürümü değişmiş taslak kesinleştirilemez; boş ve yabancı liste de olmaz', async () => {
     const { world } = await scene();
     const created = (await createList(world)).body.id as string;
     const next = (await world.organizers[0]!.client.post(`${base(world)}/criteria-sets`)).body.id as string;
-    await world.organizers[0]!.client.post(`${base(world)}/criteria-sets/${next}/activate`);
+    await activateSet(world.organizers[0]!.client, world.event.id, next);
     const stale = await finalize(world, created);
     expect([stale.status, stale.body.error.code]).toEqual([409, 'INVALID_STATE']);
     expect(stale.body.error.message).toContain('Ölçüt sürümü değişti');

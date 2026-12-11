@@ -1,6 +1,7 @@
-import type { CreateCriteriaSetInput, ReplaceCriteriaInput } from '@gamejam/shared';
+import type { ActivateCriteriaSetInput, CreateCriteriaSetInput, ReplaceCriteriaInput } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { AppError, conflict, invalidState, notFound } from '../../common/errors/app-error.js';
@@ -26,7 +27,35 @@ export interface CriteriaSetView {
   createdAt: Date;
   /** Ağırlıkların toplamı; etkinleştirmek için 100 olmalı. */
   weightTotal: number;
+  /** Ölçüt listesinin özeti: etkinleştirirken gönderilir, taslak arada değiştiyse etkinleştirme reddedilir. */
+  revision: string;
   criteria: CriterionView[];
+}
+
+/**
+ * Kümenin içeriğinin özeti (şema değişmeden "hangi sürümü gördün" kanıtı). Ölçüt kimlikleri her kayıtta yenilendiği
+ * için özete girmez: aynı içerik yeniden kaydedilince başkasının ekranındaki sürüm geçersiz olmaz.
+ */
+export function criteriaRevision(
+  setId: string,
+  rows: readonly Pick<
+    CriterionView,
+    'name' | 'description' | 'minScore' | 'maxScore' | 'weight' | 'position'
+  >[],
+): string {
+  const ordered = [...rows].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+  const content = ordered.map((row) => [
+    row.name,
+    row.description,
+    row.minScore,
+    row.maxScore,
+    row.weight,
+    row.position,
+  ]);
+  return createHash('sha256')
+    .update(JSON.stringify([setId, content]))
+    .digest('hex')
+    .slice(0, 32);
 }
 
 @Injectable()
@@ -75,6 +104,7 @@ export class CriteriaService {
         lockedAt: set.lockedAt,
         createdAt: set.createdAt,
         weightTotal: own.reduce((sum, criterion) => sum + criterion.weight, 0),
+        revision: criteriaRevision(set.id, own),
         criteria: own,
       };
     });
@@ -132,9 +162,12 @@ export class CriteriaService {
     });
   }
 
-  /** Taslak kümenin ölçütlerini baştan yazar. Etkin, eski ve kilitli kümeler değiştirilemez. */
+  /**
+   * Taslak kümenin ölçütlerini baştan yazar. Etkin, eski ve kilitli kümeler değiştirilemez.
+   * Dönen `revision`, kaydedilen halin özetidir: ekran bununla etkinleştirme ister.
+   */
   async replace(actor: Actor, event: EventContext, setId: string, input: ReplaceCriteriaInput) {
-    await this.db.transaction(async (tx) => {
+    return this.db.transaction(async (tx) => {
       await lockEvent(tx, event.id);
       const set = await this.lockSet(tx, event.id, setId);
       if (set.lockedAt) {
@@ -163,6 +196,12 @@ export class CriteriaService {
         eventId: event.id,
         details: { version: set.version, criteriaCount: input.criteria.length },
       });
+      return {
+        revision: criteriaRevision(
+          setId,
+          input.criteria.map((criterion, position) => ({ ...criterion, position })),
+        ),
+      };
     });
   }
 
@@ -170,16 +209,27 @@ export class CriteriaService {
    * Taslağı etkinleştirir, önceki aktif kümeyi eski sürüme çevirir. Eski sürümle verilmiş puanlar artık
    * sıralamaya girmez; değerlendirme yapılmış başvurular için aynı kişilere yeni sürümden bekleyen atama açılır.
    */
-  async activate(actor: Actor, event: EventContext, setId: string) {
+  async activate(actor: Actor, event: EventContext, setId: string, input: ActivateCriteriaSetInput) {
     return this.db.transaction(async (tx) => {
       await lockEvent(tx, event.id);
       const set = await this.lockSet(tx, event.id, setId);
       if (set.status !== 'draft') throw invalidState('Yalnızca taslak küme etkinleştirilir.');
 
       const rows = await tx
-        .select({ weight: criteria.weight })
+        .select({
+          name: criteria.name,
+          description: criteria.description,
+          minScore: criteria.minScore,
+          maxScore: criteria.maxScore,
+          weight: criteria.weight,
+          position: criteria.position,
+        })
         .from(criteria)
         .where(and(eq(criteria.eventId, event.id), eq(criteria.setId, setId)));
+      // Kişi etkinleştirmeyi başka bir halini görerek istedi: taslak arada değiştiyse eski bakışla yayına alınmaz.
+      if (criteriaRevision(setId, rows) !== input.revision) {
+        throw conflict('Taslak sen bakarken değişti. Sayfayı yenileyip güncel ölçütleri gözden geçir.');
+      }
       const total = rows.reduce((sum, row) => sum + row.weight, 0);
       if (rows.length === 0 || total !== 100) {
         const message =

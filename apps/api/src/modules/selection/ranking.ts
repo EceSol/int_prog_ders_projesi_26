@@ -3,6 +3,8 @@ import type { Category } from '@gamejam/shared';
 /**
  * Puanlama ve sıralama: saf fonksiyonlar, veritabanına dokunmaz.
  * Aynı girdi (girdinin sırası ne olursa olsun) her zaman aynı listeyi verir; test bunu doğrular.
+ * Ağırlıklı toplamlar tam sayı (BigInt) kesirleriyle yapılır: kayan noktalı toplam sıraya duyarlıdır ve
+ * 7,575 gibi yuvarlama sınırındaki bir puan ölçüt sırasına göre 7,57 ya da 7,58 çıkabilir.
  */
 
 export interface RankingCriterion {
@@ -58,18 +60,12 @@ export const criterionKey = (criterionId: string) => `criterion:${criterionId}`;
 
 export const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
-/** Bir değerlendiricinin puanları, 0–100'e ölçeklenmiş ağırlıklı toplam. */
-function weightedBase(
-  scores: Record<string, number>,
-  criteria: readonly RankingCriterion[],
-  totalWeight: number,
-) {
-  let sum = 0;
-  for (const criterion of criteria) {
-    const score = scores[criterion.id] ?? criterion.minScore;
-    sum += (criterion.weight * (score - criterion.minScore)) / (criterion.maxScore - criterion.minScore);
-  }
-  return (100 * sum) / totalWeight;
+/** Puan farkı binde birlik tam sayıya çevrilir (gerçek puanlar tam sayıdır; 5,5 gibi değerler de tam kalsın diye). */
+const milli = (value: number) => BigInt(Math.round(value * 1000));
+
+/** Yüzdeye çevrilmiş kesri (pay / payda) iki ondalığa, .5 yukarı olacak biçimde yuvarlar. */
+function roundHundredths(numerator: bigint, denominator: bigint): number {
+  return Number((2n * numerator * 100n + denominator) / (2n * denominator)) / 100;
 }
 
 export function rankCandidates(
@@ -81,11 +77,32 @@ export function rankCandidates(
   const totalWeight = criteria.reduce((sum, criterion) => sum + criterion.weight, 0);
   if (totalWeight <= 0) throw new Error('Ölçüt ağırlıkları toplamı sıfır');
 
+  // Bir değerlendiricinin 0–100 puanı = 100 · Σ ağırlık · (puan − en düşük) / aralık / toplam ağırlık.
+  // Ortak payda (aralıkların çarpımı) ile pay tam sayı olur; toplamın sırası sonucu değiştiremez.
+  const ranges = criteria.map((criterion) => {
+    if (criterion.maxScore <= criterion.minScore) throw new Error('Ölçüt puan aralığı geçersiz');
+    return milli(criterion.maxScore - criterion.minScore);
+  });
+  const commonRange = ranges.reduce((product, range) => product * range, 1n);
+  const scale = commonRange * BigInt(totalWeight);
+  const numeratorOf = (scores: Record<string, number>) =>
+    criteria.reduce(
+      (sum, criterion, index) =>
+        sum +
+        BigInt(criterion.weight) *
+          milli((scores[criterion.id] ?? criterion.minScore) - criterion.minScore) *
+          (commonRange / ranges[index]!),
+      0n,
+    );
+
   const scored = candidates.map((candidate) => {
     const count = candidate.evaluations.length;
-    const evaluatorBases = candidate.evaluations.map((scores) => weightedBase(scores, criteria, totalWeight));
-    const base = round2(count === 0 ? 0 : evaluatorBases.reduce((sum, value) => sum + value, 0) / count);
-    const gap = count < 2 ? 0 : round2(Math.max(...evaluatorBases) - Math.min(...evaluatorBases));
+    const numerators = candidate.evaluations.map(numeratorOf);
+    const sum = numerators.reduce((total, value) => total + value, 0n);
+    const base = count === 0 ? 0 : roundHundredths(100n * sum, BigInt(count) * scale);
+    const highest = numerators.reduce((top, value) => (value > top ? value : top), numerators[0] ?? 0n);
+    const lowest = numerators.reduce((low, value) => (value < low ? value : low), numerators[0] ?? 0n);
+    const gap = count < 2 ? 0 : roundHundredths(100n * (highest - lowest), scale);
     const classPoints = settings.priorityClassYears.includes(candidate.classYear)
       ? settings.priorityClassPoints
       : 0;
@@ -101,18 +118,15 @@ export function rankCandidates(
       previousRejectionPoints: rejectionPoints,
       belowThreshold: base < settings.scoreThreshold ? 1 : 0,
     };
-    for (const criterion of criteria) {
-      const average =
-        count === 0
-          ? criterion.minScore
-          : candidate.evaluations.reduce(
-              (sum, scores) => sum + (scores[criterion.id] ?? criterion.minScore),
-              0,
-            ) / count;
-      breakdown[criterionKey(criterion.id)] = round2(
-        (100 * (average - criterion.minScore)) / (criterion.maxScore - criterion.minScore),
+    criteria.forEach((criterion, index) => {
+      // Ölçütün değerlendiriciler arasındaki ortalaması, 0–100'e ölçeklenmiş.
+      const above = candidate.evaluations.reduce(
+        (total, scores) => total + milli((scores[criterion.id] ?? criterion.minScore) - criterion.minScore),
+        0n,
       );
-    }
+      breakdown[criterionKey(criterion.id)] =
+        count === 0 ? 0 : roundHundredths(100n * above, BigInt(count) * ranges[index]!);
+    });
     return {
       candidate,
       breakdown,

@@ -12,6 +12,7 @@ import {
 } from '../src/db/schema/index.js';
 import { createTestApp, type TestApp } from './support/app.js';
 import {
+  activateSet,
   assignmentOf,
   createApplication,
   createCriteriaSet,
@@ -49,9 +50,10 @@ describe('kabul testi 15: ölçütler sürümlü, ağırlık toplamı 100, kilit
     const save = await client.request('PUT', `/api/events/${event.id}/criteria-sets/${setId}/criteria`, {
       criteria: [ok('Teknik', 60), ok('Motivasyon', 30)],
     });
-    expect(save.status).toBe(204);
+    expect(save.status).toBe(200);
+    expect(save.body.revision).toMatch(/^[0-9a-f]{32}$/);
 
-    const response = await client.post(`/api/events/${event.id}/criteria-sets/${setId}/activate`);
+    const response = await activateSet(client, event.id, setId);
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('VALIDATION_FAILED');
     expect(response.body.error.fields.weight[0]).toContain('100');
@@ -63,11 +65,11 @@ describe('kabul testi 15: ölçütler sürümlü, ağırlık toplamı 100, kilit
   it('boş küme etkinleştirilemez; 100’ü aşan toplam da reddedilir', async () => {
     const { event, client } = await bareEvent();
     const setId = await draftSet(client, event.id);
-    expect((await client.post(`/api/events/${event.id}/criteria-sets/${setId}/activate`)).status).toBe(400);
+    expect((await activateSet(client, event.id, setId)).status).toBe(400);
     await client.request('PUT', `/api/events/${event.id}/criteria-sets/${setId}/criteria`, {
       criteria: [ok('Ölçüt A', 70), ok('Ölçüt B', 50)],
     });
-    expect((await client.post(`/api/events/${event.id}/criteria-sets/${setId}/activate`)).status).toBe(400);
+    expect((await activateSet(client, event.id, setId)).status).toBe(400);
   });
 
   it('aralık dışı ağırlık, ters puan aralığı ve aynı adlı ölçüt kaydedilmez', async () => {
@@ -94,7 +96,7 @@ describe('kabul testi 15: ölçütler sürümlü, ağırlık toplamı 100, kilit
     await client.request('PUT', `/api/events/${event.id}/criteria-sets/${first}/criteria`, {
       criteria: [ok('Ölçüt A', 100)],
     });
-    expect((await client.post(`/api/events/${event.id}/criteria-sets/${first}/activate`)).status).toBe(200);
+    expect((await activateSet(client, event.id, first)).status).toBe(200);
 
     const second = (await client.post(`/api/events/${event.id}/criteria-sets`, { copyFromActive: true }))
       .body;
@@ -104,9 +106,7 @@ describe('kabul testi 15: ölçütler sürümlü, ağırlık toplamı 100, kilit
     await client.request('PUT', `/api/events/${event.id}/criteria-sets/${second.id}/criteria`, {
       criteria: [ok('Ölçüt A', 50), ok('Ölçüt B', 50)],
     });
-    expect((await client.post(`/api/events/${event.id}/criteria-sets/${second.id}/activate`)).status).toBe(
-      200,
-    );
+    expect((await activateSet(client, event.id, second.id)).status).toBe(200);
 
     const list = await client.get(`/api/events/${event.id}/criteria-sets`);
     expect(list.body.map((set: { version: number; status: string }) => [set.version, set.status])).toEqual([
@@ -153,7 +153,7 @@ describe('kabul testi 15: ölçütler sürümlü, ağırlık toplamı 100, kilit
 
     // Eski sürüm de değiştirilemez.
     const next = (await client.post(`/api/events/${world.event.id}/criteria-sets`)).body.id as string;
-    await client.post(`/api/events/${world.event.id}/criteria-sets/${next}/activate`);
+    await activateSet(client, world.event.id, next);
     expect((await edit(world.set.id)).status).toBe(409);
     expect(await t.db.select().from(criteria).where(eq(criteria.setId, world.set.id))).toHaveLength(2);
   });
@@ -169,7 +169,7 @@ describe('kabul testi 15: ölçütler sürümlü, ağırlık toplamı 100, kilit
     });
     const rows = await t.db.select().from(criteria).where(eq(criteria.setId, setId));
     expect(rows.map((row) => row.name)).toEqual(['Ölçüt C']);
-    await client.post(`/api/events/${event.id}/criteria-sets/${setId}/activate`);
+    await activateSet(client, event.id, setId);
     const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.eventId, event.id));
     expect(logs.map((log) => log.action).sort()).toEqual([
       'criteria_set.activated',
@@ -189,15 +189,9 @@ describe('kabul testi 15: ölçütler sürümlü, ağırlık toplamı 100, kilit
       { criteria: [ok('Ölçüt A', 100)] },
     );
     expect(edit.status).toBe(404);
-    expect(
-      (await mine.client.post(`/api/events/${mine.event.id}/criteria-sets/${foreign}/activate`)).status,
-    ).toBe(404);
-    expect(
-      (await mine.client.post(`/api/events/${mine.event.id}/criteria-sets/${randomUUID()}/activate`)).status,
-    ).toBe(404);
-    expect((await mine.client.post(`/api/events/${mine.event.id}/criteria-sets/bozuk/activate`)).status).toBe(
-      400,
-    );
+    expect((await activateSet(mine.client, mine.event.id, foreign)).status).toBe(404);
+    expect((await activateSet(mine.client, mine.event.id, randomUUID(), 'x')).status).toBe(404);
+    expect((await activateSet(mine.client, mine.event.id, 'bozuk', 'x')).status).toBe(400);
     const [row] = await t.db.select().from(criteriaSets).where(eq(criteriaSets.id, foreign));
     expect(row?.status).toBe('draft');
   });
@@ -216,9 +210,7 @@ describe('yeni sürüm etkinleşince eski puanlar sıralamaya girmez', () => {
     await submitScores(first.client, world.event.id, mine!.id, world.set, 8);
 
     const next = (await first.client.post(`/api/events/${world.event.id}/criteria-sets`)).body.id as string;
-    const activation = await first.client.post(
-      `/api/events/${world.event.id}/criteria-sets/${next}/activate`,
-    );
+    const activation = await activateSet(first.client, world.event.id, next);
     expect(activation.body.carriedOver).toBe(2);
 
     const rows = await t.db
@@ -260,7 +252,7 @@ describe('yeni sürüm etkinleşince eski puanlar sıralamaya girmez', () => {
       reason: 'Aday arkadaşım',
     });
     const next = (await a.client.post(`/api/events/${world.event.id}/criteria-sets`)).body.id as string;
-    await a.client.post(`/api/events/${world.event.id}/criteria-sets/${next}/activate`);
+    await activateSet(a.client, world.event.id, next);
     const fresh = await t.db
       .select()
       .from(evaluatorAssignments)
@@ -282,9 +274,7 @@ describe('yeni sürüm etkinleşince eski puanlar sıralamaya girmez', () => {
     await t.db.update(applications).set({ status: 'withdrawn' }).where(eq(applications.id, withdrawn.id));
     const next = (await world.organizers[0]!.client.post(`/api/events/${world.event.id}/criteria-sets`)).body
       .id as string;
-    const activation = await world.organizers[0]!.client.post(
-      `/api/events/${world.event.id}/criteria-sets/${next}/activate`,
-    );
+    const activation = await activateSet(world.organizers[0]!.client, world.event.id, next);
     expect(activation.body.carriedOver).toBe(1);
     const rows = await t.db
       .select()
@@ -303,10 +293,7 @@ describe('yetki', () => {
       const client = await t.signIn(user);
       expect((await client.get(`/api/events/${world.event.id}/criteria-sets`)).status, role).toBe(403);
       expect((await client.post(`/api/events/${world.event.id}/criteria-sets`)).status, role).toBe(403);
-      expect(
-        (await client.post(`/api/events/${world.event.id}/criteria-sets/${world.set.id}/activate`)).status,
-        role,
-      ).toBe(403);
+      expect((await activateSet(client, world.event.id, world.set.id)).status, role).toBe(403);
     }
   });
 
@@ -326,5 +313,106 @@ describe('yetki', () => {
     expect([response.status, response.body.error.code]).toEqual([409, 'INVALID_STATE']);
     expect(await createCriteriaSet(t, event.id, { status: 'draft' })).toBeTruthy();
     expect((await client.post(`/api/events/${event.id}/assignments/auto`)).status).toBe(409);
+  });
+});
+
+describe('etkinleştirme: ekranda görülen sürüm', () => {
+  const put = (
+    client: Awaited<ReturnType<typeof bareEvent>>['client'],
+    eventId: string,
+    setId: string,
+    list: unknown[],
+  ) => client.request('PUT', `/api/events/${eventId}/criteria-sets/${setId}/criteria`, { criteria: list });
+
+  it('sürüm bilgisi olmadan etkinleştirilemez', async () => {
+    const { event, client } = await bareEvent();
+    const setId = await draftSet(client, event.id);
+    await put(client, event.id, setId, [ok('Ölçüt A', 100)]);
+    const response = await client.post(`/api/events/${event.id}/criteria-sets/${setId}/activate`, {});
+    expect([response.status, response.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
+    const [row] = await t.db.select().from(criteriaSets).where(eq(criteriaSets.id, setId));
+    expect(row?.status).toBe('draft');
+  });
+
+  it('kayıt ve liste aynı sürüm özetini verir; içerik değişince özet değişir, aynı içerik özeti korur', async () => {
+    const { event, client } = await bareEvent();
+    const setId = await draftSet(client, event.id);
+    const listed = async () =>
+      (await client.get(`/api/events/${event.id}/criteria-sets`)).body.find(
+        (set: { id: string }) => set.id === setId,
+      ).revision as string;
+
+    const first = await put(client, event.id, setId, [ok('Ölçüt A', 60), ok('Ölçüt B', 40)]);
+    expect(first.body.revision).toBe(await listed());
+    // Aynı içerik yeniden kaydedilirse (ölçüt kimlikleri yenilense de) özet aynı kalır.
+    const again = await put(client, event.id, setId, [ok('Ölçüt A', 60), ok('Ölçüt B', 40)]);
+    expect(again.body.revision).toBe(first.body.revision);
+    const changed = await put(client, event.id, setId, [ok('Ölçüt A', 50), ok('Ölçüt B', 50)]);
+    expect(changed.body.revision).not.toBe(first.body.revision);
+    expect(changed.body.revision).toBe(await listed());
+  });
+
+  it('başkası taslağı değiştirdiyse eski sürümle etkinleştirme reddedilir; taslak etkinleşmez', async () => {
+    const world = await setupSelection(t, { organizers: 2 });
+    const [first, second] = world.organizers as [
+      (typeof world.organizers)[number],
+      (typeof world.organizers)[number],
+    ];
+    const next = (await first.client.post(`/api/events/${world.event.id}/criteria-sets`)).body.id as string;
+    const seen = (await put(first.client, world.event.id, next, [ok('Ölçüt A', 60), ok('Ölçüt B', 40)])).body
+      .revision as string;
+    // İkinci organizatör, birincinin ekranındaki halin yerine başka bir ağırlık dağılımı kaydeder.
+    await put(second.client, world.event.id, next, [ok('Ölçüt A', 30), ok('Ölçüt B', 70)]);
+
+    const stale = await activateSet(first.client, world.event.id, next, seen);
+    expect([stale.status, stale.body.error.code]).toEqual([409, 'CONFLICT']);
+    expect(stale.body.error.message).toContain('değişti');
+    const [row] = await t.db.select().from(criteriaSets).where(eq(criteriaSets.id, next));
+    expect(row?.status).toBe('draft');
+    expect((await t.db.select().from(criteriaSets).where(eq(criteriaSets.id, world.set.id)))[0]?.status).toBe(
+      'active',
+    );
+
+    // Güncel sürümü gören, etkinleştirebilir.
+    const fresh = await activateSet(first.client, world.event.id, next);
+    expect(fresh.status).toBe(200);
+  });
+});
+
+describe('ölçüt adı ve metin doğrulaması', () => {
+  it('aynı görünen ama NFC/NFD yazılmış iki ad ayrı ölçüt sayılmaz', async () => {
+    const { event, client } = await bareEvent();
+    const setId = await draftSet(client, event.id);
+    const name = 'İş birliği';
+    const response = await client.request('PUT', `/api/events/${event.id}/criteria-sets/${setId}/criteria`, {
+      criteria: [ok(name.normalize('NFC'), 50), ok(name.normalize('NFD'), 50)],
+    });
+    expect([response.status, response.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
+    expect(await t.db.select().from(criteria).where(eq(criteria.setId, setId))).toHaveLength(0);
+  });
+
+  it('ad NFC biçimiyle kaydedilir', async () => {
+    const { event, client } = await bareEvent();
+    const setId = await draftSet(client, event.id);
+    const response = await client.request('PUT', `/api/events/${event.id}/criteria-sets/${setId}/criteria`, {
+      criteria: [ok('İş birliği'.normalize('NFD'), 100)],
+    });
+    expect(response.status).toBe(200);
+    const [row] = await t.db.select().from(criteria).where(eq(criteria.setId, setId));
+    expect(row?.name).toBe('İş birliği'.normalize('NFC'));
+  });
+
+  it('ölçüt adı ve açıklamasındaki NUL karakteri 500 değil, alan hatası verir', async () => {
+    const { event, client } = await bareEvent();
+    const setId = await draftSet(client, event.id);
+    const path = `/api/events/${event.id}/criteria-sets/${setId}/criteria`;
+    for (const field of ['name', 'description'] as const) {
+      const response = await client.request('PUT', path, {
+        criteria: [{ ...ok('Teknik', 100), [field]: 'ab\u0000cd' }],
+      });
+      expect([response.status, response.body.error.code], field).toEqual([400, 'VALIDATION_FAILED']);
+      expect(Object.keys(response.body.error.fields)[0], field).toContain(field);
+    }
+    expect(await t.db.select().from(criteria).where(eq(criteria.setId, setId))).toHaveLength(0);
   });
 });

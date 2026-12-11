@@ -6,11 +6,13 @@ import {
   auditLogs,
   evaluationScores,
   evaluatorAssignments,
+  eventRoles,
   eventStages,
   events,
 } from '../src/db/schema/index.js';
 import { createTestApp, type TestApp, waitForBlockedQueries } from './support/app.js';
 import {
+  activateSet,
   assignmentOf,
   createApplication,
   type SelectionWorld,
@@ -548,6 +550,222 @@ describe('"Bu kişiyi tanıyorum": çekilme', () => {
   });
 });
 
+describe('puan gövdesi doğrulaması', () => {
+  async function single() {
+    const world = await setupSelection(t, { organizers: 1, required: 1 });
+    const application = await createApplication(t, world.event.id, { status: 'verified' });
+    const [{ client, id }] = world.organizers as [Organizer];
+    await client.post(`${base(world)}/assignments/auto`);
+    const assignment = (await assignmentOf(t, application.id, id))!;
+    return { world, client, assignment };
+  }
+
+  it('büyük harfle yazılmış ölçüt kimliği küçük harfe çevrilir: taslak ve gönderim çalışır', async () => {
+    const { world, client, assignment } = await single();
+    const [first, second] = world.set.criteria as [
+      (typeof world.set.criteria)[number],
+      (typeof world.set.criteria)[number],
+    ];
+    const save = await client.request('PUT', `${base(world)}/assignments/${assignment.id}/scores`, {
+      scores: { [first.id.toUpperCase()]: 7 },
+      privateNote: '',
+    });
+    expect(save.status).toBe(204);
+    const saved = await t.db
+      .select()
+      .from(evaluationScores)
+      .where(eq(evaluationScores.assignmentId, assignment.id));
+    expect(saved.map((row) => [row.criterionId, row.score])).toEqual([[first.id, 7]]);
+
+    const submit = await client.post(`${base(world)}/assignments/${assignment.id}/submit`, {
+      scores: { [first.id.toUpperCase()]: 7, [second.id.toUpperCase()]: 8 },
+      privateNote: '',
+    });
+    expect(submit.status).toBe(204);
+  });
+
+  it('küçültünce aynı kimliğe düşen iki anahtar reddedilir', async () => {
+    const { world, client, assignment } = await single();
+    const first = world.set.criteria[0]!;
+    const response = await client.request('PUT', `${base(world)}/assignments/${assignment.id}/scores`, {
+      scores: { [first.id.toUpperCase()]: 7, [first.id]: 8 },
+      privateNote: '',
+    });
+    expect([response.status, response.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
+    expect(
+      await t.db.select().from(evaluationScores).where(eq(evaluationScores.assignmentId, assignment.id)),
+    ).toHaveLength(0);
+  });
+
+  it('notta ve çekilme gerekçesinde NUL karakteri 500 değil, alan hatası verir', async () => {
+    const { world, client, assignment } = await single();
+    const note = await client.request('PUT', `${base(world)}/assignments/${assignment.id}/scores`, {
+      scores: {},
+      privateNote: 'ab\u0000cd',
+    });
+    expect([note.status, note.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
+    expect(Object.keys(note.body.error.fields)[0]).toContain('privateNote');
+    const reason = await client.post(`${base(world)}/assignments/${assignment.id}/recuse`, {
+      reason: 'tanıyorum\u0000kendisini',
+    });
+    expect([reason.status, reason.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
+    const [row] = await t.db
+      .select()
+      .from(evaluatorAssignments)
+      .where(eq(evaluatorAssignments.id, assignment.id));
+    expect(row?.status).toBe('pending');
+  });
+});
+
+describe('erişimi kalkan değerlendirici', () => {
+  const revoke = (world: SelectionWorld, userId: string) =>
+    t.db.delete(eventRoles).where(and(eq(eventRoles.eventId, world.event.id), eq(eventRoles.userId, userId)));
+
+  it('bekleyen ataması yer tutmaz: otomatik atama o yeri başka organizatöre verir', async () => {
+    const world = await setupSelection(t, { organizers: 3, required: 2 });
+    const [a, b, c] = world.organizers as [Organizer, Organizer, Organizer];
+    const application = await createApplication(t, world.event.id, { status: 'verified' });
+    for (const person of [a, b]) {
+      await a.client.post(`${base(world)}/assignments`, {
+        applicationId: application.id,
+        evaluatorId: person.id,
+      });
+    }
+    await revoke(world, b.id);
+
+    // Genel bakış başvuruyu yeniden atama bekler gösterir; b'nin satırı yer tutmuyor.
+    const overview = await a.client.get(`${base(world)}/selection/overview`);
+    expect(overview.body.counts.awaitingAssignment).toBe(1);
+    expect(overview.body.awaiting[0]).toMatchObject({ applicationId: application.id, assigned: 1 });
+
+    const response = await a.client.post(`${base(world)}/assignments/auto`);
+    expect(response.body).toEqual({ assigned: 1, applications: 1, unfilled: 0 });
+    const rows = await rowsOf(application.id);
+    expect(rows.map((row) => row.evaluatorId).sort()).toEqual([a.id, b.id, c.id].sort());
+    expect((await a.client.get(`${base(world)}/selection/overview`)).body.counts.awaitingAssignment).toBe(0);
+  });
+
+  it('elle atama da o yeri doldurabilir', async () => {
+    const world = await setupSelection(t, { organizers: 3, required: 2 });
+    const [a, b, c] = world.organizers as [Organizer, Organizer, Organizer];
+    const application = await createApplication(t, world.event.id, { status: 'verified' });
+    for (const person of [a, b]) {
+      await a.client.post(`${base(world)}/assignments`, {
+        applicationId: application.id,
+        evaluatorId: person.id,
+      });
+    }
+    await revoke(world, b.id);
+    const assigned = await a.client.post(`${base(world)}/assignments`, {
+      applicationId: application.id,
+      evaluatorId: c.id,
+    });
+    expect(assigned.status).toBe(201);
+    // Şimdi iki yer de dolu; üçüncü atama reddedilir.
+    const fourth = await t.createUser();
+    await t.grant(fourth.id, world.event.id, 'organizer');
+    const extra = await a.client.post(`${base(world)}/assignments`, {
+      applicationId: application.id,
+      evaluatorId: fourth.id,
+    });
+    expect([extra.status, extra.body.error.code]).toEqual([409, 'INVALID_STATE']);
+  });
+
+  it('gönderilmiş puan korunur ve yer tutmaya devam eder', async () => {
+    const world = await setupSelection(t, { organizers: 2, required: 1 });
+    const [a, b] = world.organizers as [Organizer, Organizer];
+    const application = await createApplication(t, world.event.id, { status: 'verified' });
+    await a.client.post(`${base(world)}/assignments`, { applicationId: application.id, evaluatorId: b.id });
+    const mine = (await assignmentOf(t, application.id, b.id))!;
+    expect((await submitScores(b.client, world.event.id, mine.id, world.set, 8)).status).toBe(204);
+    await revoke(world, b.id);
+
+    expect((await a.client.post(`${base(world)}/assignments/auto`)).body.assigned).toBe(0);
+    expect((await a.client.get(`${base(world)}/selection/overview`)).body.counts).toMatchObject({
+      awaitingAssignment: 0,
+      complete: 1,
+    });
+    const rows = await rowsOf(application.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ evaluatorId: b.id, status: 'submitted' });
+    expect(
+      await t.db.select().from(evaluationScores).where(eq(evaluationScores.assignmentId, mine.id)),
+    ).toHaveLength(world.set.criteria.length);
+  });
+});
+
+describe('çekilme ve ölçüt etkinleştirme sıraya girer', () => {
+  /** Üç organizatör, iki yer; ikisine atanmış bir başvuru ve çekilecek kişi. */
+  async function scene() {
+    const world = await setupSelection(t, { organizers: 3, required: 2 });
+    const application = await createApplication(t, world.event.id, { status: 'verified' });
+    await world.organizers[0]!.client.post(`${base(world)}/assignments/auto`);
+    const old = (await rowsOf(application.id))[0]!;
+    const recuser = world.organizers.find((organizer) => organizer.id === old.evaluatorId)!;
+    const next = (await recuser.client.post(`${base(world)}/criteria-sets`)).body.id as string;
+    return { world, application, old, recuser, next };
+  }
+
+  it('eski atamaya gelen çekilme, güncel sürümdeki atamaya uygulanır', async () => {
+    const { world, application, old, recuser, next } = await scene();
+    expect((await activateSet(recuser.client, world.event.id, next)).body.carriedOver).toBe(2);
+
+    // Sayfa eski sürümdeyken açılmıştı: istek eski atamanın kimliğiyle gelir.
+    const response = await recuser.client.post(`${base(world)}/assignments/${old.id}/recuse`, {
+      reason: 'Aday arkadaşım',
+    });
+    expect([response.status, response.body]).toEqual([200, { replaced: true }]);
+
+    const rows = await rowsOf(application.id);
+    const current = rows.filter((row) => row.criteriaSetId === next);
+    expect(current.find((row) => row.evaluatorId === recuser.id)).toMatchObject({
+      status: 'recused',
+      recusedReason: 'Aday arkadaşım',
+    });
+    // Yerine üçüncü organizatör geldi: güncel sürümde iki yer dolu, çekilen kişi tutmuyor.
+    expect(current.filter((row) => row.status === 'pending')).toHaveLength(2);
+    expect(current.some((row) => row.status === 'pending' && row.evaluatorId === recuser.id)).toBe(false);
+  });
+
+  it('güncel sürümde atama yoksa eski atamaya gelen çekilme reddedilir', async () => {
+    const { world, application, old, recuser, next } = await scene();
+    // Başvuru geri çekilince yeni sürüme taşınmaz.
+    await t.db.update(applications).set({ status: 'withdrawn' }).where(eq(applications.id, application.id));
+    await activateSet(recuser.client, world.event.id, next);
+
+    const response = await recuser.client.post(`${base(world)}/assignments/${old.id}/recuse`, {
+      reason: 'Aday arkadaşım',
+    });
+    expect([response.status, response.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    expect((await rowsOf(application.id)).filter((row) => row.status === 'recused')).toHaveLength(0);
+  });
+
+  it('etkinlik kilidi tutulurken gelen çekilme ve etkinleştirme sırayla çalışır; çekilen kişi yeni sürümde atanmış kalmaz', async () => {
+    const { world, application, old, recuser, next } = await scene();
+    let calls: Promise<[{ status: number; body: unknown }, { status: number; body: unknown }]> | undefined;
+    // Etkinleştirme için ekrandaki sürüm bilgisi kilit alınmadan önce okunur.
+    const seen = (await recuser.client.get(`${base(world)}/criteria-sets`)).body.find(
+      (set: { id: string }) => set.id === next,
+    ).revision as string;
+    await t.db.transaction(async (tx) => {
+      await tx.select().from(events).where(eq(events.id, world.event.id)).for('no key update');
+      calls = Promise.all([
+        recuser.client.post(`${base(world)}/assignments/${old.id}/recuse`, { reason: 'Aday arkadaşım' }),
+        activateSet(recuser.client, world.event.id, next, seen),
+      ]);
+      await waitForBlockedQueries(t.db, 2);
+    });
+    const [recusal, activation] = await calls!;
+    expect([recusal.status, activation.status]).toEqual([200, 200]);
+
+    // Hangisi önce çalışırsa çalışsın: çekilen kişi yeni sürümde bekleyen atama olarak kalmaz.
+    const rows = await rowsOf(application.id);
+    const inNext = rows.filter((row) => row.criteriaSetId === next && row.evaluatorId === recuser.id);
+    expect(inNext.every((row) => row.status === 'recused')).toBe(true);
+    expect(rows.filter((row) => row.criteriaSetId === next && row.status === 'pending')).toHaveLength(2);
+  });
+});
+
 describe('genel bakış ve listeler', () => {
   it('atanmayı bekleyen ve değerlendirmesi eksik başvuruları, organizatör bazında sayar', async () => {
     const world = await setupSelection(t, { organizers: 2, required: 2 });
@@ -570,6 +788,18 @@ describe('genel bakış ve listeler', () => {
     expect(body.criteriaSet).toMatchObject({ version: 1 });
     expect(body.counts).toEqual({ candidates: 3, awaitingAssignment: 1, evaluating: 1, complete: 1 });
     expect(body.awaiting.map((row: { applicationId: string }) => row.applicationId)).toEqual([waiting.id]);
+    // Puanı eksik kalan başvuru, kimin bekleniyor olduğuyla birlikte ayrıca görünür.
+    expect(body.scoring).toEqual([
+      {
+        applicationId: halfway.id,
+        number: halfway.number,
+        fullName: 'Aday Kişi',
+        category: 'programmer',
+        assigned: 2,
+        submitted: 1,
+        waitingOn: ['Test Kişisi'],
+      },
+    ]);
     const byId = Object.fromEntries(
       body.evaluators.map((row: { id: string; pending: number; submitted: number }) => [row.id, row]),
     );

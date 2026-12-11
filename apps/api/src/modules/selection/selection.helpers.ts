@@ -1,7 +1,14 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { invalidState } from '../../common/errors/app-error.js';
 import type { DbOrTx, Tx } from '../../db/client.js';
-import { criteriaSets, events, eventSettings, eventStages } from '../../db/schema/index.js';
+import {
+  criteriaSets,
+  events,
+  eventRoles,
+  eventSettings,
+  eventStages,
+  users,
+} from '../../db/schema/index.js';
 
 /**
  * Seçim işlemlerinin ortak kilidi. events satırı "no key update" ile kilitlenir: aynı etkinlikte iki yönetim
@@ -10,6 +17,34 @@ import { criteriaSets, events, eventSettings, eventStages } from '../../db/schem
  */
 export async function lockEvent(tx: Tx, eventId: string) {
   await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for('no key update');
+}
+
+/**
+ * Puanlayabilecek kişiler: etkinlikte organizatör rolü olan etkin kullanıcılar (kimliğe göre sıralı).
+ * Rolü alınan ya da hesabı kapanan kişi puanlama uçlarına giremez; ataması da bu yüzden bir "yer" sayılmaz.
+ */
+export async function eligibleEvaluatorIds(db: DbOrTx, eventId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: users.id })
+    .from(eventRoles)
+    .innerJoin(users, eq(users.id, eventRoles.userId))
+    .where(and(eq(eventRoles.eventId, eventId), eq(eventRoles.role, 'organizer'), eq(users.status, 'active')))
+    .orderBy(asc(users.id));
+  return rows.map((row) => row.id);
+}
+
+/**
+ * Atama bir değerlendirici yeri tutuyor mu? Gönderilmiş puan her zaman korunur ve sayılır; bekleyen atama
+ * yalnızca kişi hâlâ puanlayabiliyorsa sayılır. Çekilmiş atama yer tutmaz.
+ */
+export function holdsSlot(
+  assignment: { status: 'pending' | 'submitted' | 'recused'; evaluatorId: string },
+  eligible: ReadonlySet<string>,
+) {
+  return (
+    assignment.status === 'submitted' ||
+    (assignment.status === 'pending' && eligible.has(assignment.evaluatorId))
+  );
 }
 
 export type SelectionSettings = typeof eventSettings.$inferSelect;

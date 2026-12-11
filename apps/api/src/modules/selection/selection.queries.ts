@@ -9,7 +9,7 @@ export type CandidateProgress = {
   fullName: string | null;
   category: Category | null;
   status: ApplicationStatus;
-  /** Çekilmemiş (bekleyen ya da gönderilmiş) atama sayısı. */
+  /** Yer tutan atama sayısı: gönderilmiş puanlar ile hâlâ puanlayabilen kişilerin bekleyen atamaları. */
   assigned: number;
   /** Gönderilmiş puan sayısı. */
   submitted: number;
@@ -31,7 +31,10 @@ export async function loadProgress(
   );
   const { rows } = await db.execute<CandidateProgress>(sql`
     select a.id as "applicationId", a.number, a.full_name as "fullName", a.category, a.status,
-      (count(ea.id) filter (where ea.status in ('pending', 'submitted')))::int as assigned,
+      (count(ea.id) filter (where ea.status = 'submitted' or (ea.status = 'pending' and exists (
+        select 1 from event_roles er join users u on u.id = er.user_id
+        where er.event_id = ea.event_id and er.user_id = ea.evaluator_id
+          and er.role = 'organizer' and u.status = 'active'))))::int as assigned,
       (count(ea.id) filter (where ea.status = 'submitted'))::int as submitted
     from applications a
     left join evaluator_assignments ea

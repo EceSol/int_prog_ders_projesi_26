@@ -1,7 +1,7 @@
 import type { ApplicationStatus, AssignmentQuery, ManualAssignInput, RecuseInput } from '@gamejam/shared';
 import { canTransition } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { conflict, invalidState, notFound } from '../../common/errors/app-error.js';
@@ -11,7 +11,6 @@ import {
   applicationStatusHistory,
   criteria,
   departments,
-  eventRoles,
   evaluationScores,
   evaluatorAssignments,
   faculties,
@@ -22,7 +21,9 @@ import { loadProgress } from './selection.queries.js';
 import {
   type ActiveSet,
   assertApplicationStageEnded,
+  eligibleEvaluatorIds,
   findActiveSet,
+  holdsSlot,
   isApplicationStageEnded,
   lockEvent,
   readSettings,
@@ -98,19 +99,9 @@ export class AssignmentsService {
       if (application.status !== 'verified' && application.status !== 'in_review') {
         throw invalidState('Yalnızca doğrulanmış ya da değerlendirmedeki başvuruya değerlendirici atanır.');
       }
-      const [evaluator] = await tx
-        .select({ id: users.id })
-        .from(eventRoles)
-        .innerJoin(users, eq(users.id, eventRoles.userId))
-        .where(
-          and(
-            eq(eventRoles.eventId, event.id),
-            eq(eventRoles.userId, input.evaluatorId),
-            eq(eventRoles.role, 'organizer'),
-            eq(users.status, 'active'),
-          ),
-        );
-      if (!evaluator) throw notFound('Değerlendirici');
+      const eligible = new Set(await eligibleEvaluatorIds(tx, event.id));
+      if (!eligible.has(input.evaluatorId)) throw notFound('Değerlendirici');
+      const evaluator = { id: input.evaluatorId };
 
       const rows = await tx
         .select({
@@ -131,7 +122,8 @@ export class AssignmentsService {
       }
       if (theirs.some((row) => row.criteriaSetId === set.id))
         throw conflict('Bu kişi bu başvuruya zaten atanmış.');
-      const filled = rows.filter((row) => row.criteriaSetId === set.id && row.status !== 'recused').length;
+      // Erişimi kalkmış kişinin bekleyen ataması yer tutmaz; gönderilmiş puanlar tutar.
+      const filled = rows.filter((row) => row.criteriaSetId === set.id && holdsSlot(row, eligible)).length;
       if (filled >= settings.evaluatorsPerApplication) {
         throw invalidState('Bu başvuru için gerekli sayıda değerlendirici zaten atanmış.');
       }
@@ -276,24 +268,58 @@ export class AssignmentsService {
     };
   }
 
-  /** "Bu kişiyi tanıyorum": gerekçeyle atamadan çekilir; mümkünse yerine başka bir organizatör atanır. */
+  /**
+   * "Bu kişiyi tanıyorum": gerekçeyle atamadan çekilir; mümkünse yerine başka bir organizatör atanır.
+   * Kilit sırası diğer yönetim işlemleriyle aynıdır: önce etkinlik, sonra atama ve başvuru. Etkinleştirme de
+   * etkinlik kilidiyle çalıştığı için çekilme, ölçüt sürümü değişirken yarım kalıp eski atamaya uygulanmaz.
+   * (Aktif küme kilitsiz okunur: etkinlik kilidi tutulduğu sürece değişemez; puan gönderme ise önce atamayı,
+   * sonra kümeyi kilitler, burada küme kilitlenseydi iki işlem birbirini bekleyebilirdi.)
+   */
   async recuse(actor: Actor, event: EventContext, assignmentId: string, input: RecuseInput) {
     return this.db.transaction(async (tx) => {
-      const [assignment] = await tx
-        .select()
-        .from(evaluatorAssignments)
-        .where(
-          and(
-            eq(evaluatorAssignments.id, assignmentId),
-            eq(evaluatorAssignments.eventId, event.id),
-            eq(evaluatorAssignments.evaluatorId, actor.userId),
-          ),
-        )
-        .for('update');
-      if (!assignment) throw notFound('Atama');
-      if (assignment.status !== 'pending') {
+      await lockEvent(tx, event.id);
+      const active = await findActiveSet(tx, event.id);
+      const findOwn = async (condition: SQL | undefined) => {
+        const [row] = await tx
+          .select()
+          .from(evaluatorAssignments)
+          .where(
+            and(
+              eq(evaluatorAssignments.eventId, event.id),
+              eq(evaluatorAssignments.evaluatorId, actor.userId),
+              condition,
+            ),
+          )
+          .for('no key update');
+        return row;
+      };
+      const requested = await findOwn(eq(evaluatorAssignments.id, assignmentId));
+      if (!requested) throw notFound('Atama');
+      if (requested.status !== 'pending') {
         throw invalidState('Gönderilmiş puan geri alınamaz; çekilmiş atamadan yeniden çekilemezsin.');
       }
+
+      // İstek eski ölçüt sürümündeki bir atamaya gelmiş olabilir (sayfa açıkken sürüm değişti).
+      // Çekilme niyeti aynı başvuru içindir: aynı kişinin güncel sürümdeki atamasına uygulanır.
+      let assignment = requested;
+      if (requested.criteriaSetId !== active?.id) {
+        const current = active
+          ? await findOwn(
+              and(
+                eq(evaluatorAssignments.applicationId, requested.applicationId),
+                eq(evaluatorAssignments.criteriaSetId, active.id),
+              ),
+            )
+          : undefined;
+        if (!current) {
+          throw invalidState('Ölçütler güncellendi; bu atama artık geçerli değil. Puanlama listeni yenile.');
+        }
+        if (current.status !== 'pending') {
+          throw invalidState('Gönderilmiş puan geri alınamaz; çekilmiş atamadan yeniden çekilemezsin.');
+        }
+        assignment = current;
+      }
+
       await tx.delete(evaluationScores).where(eq(evaluationScores.assignmentId, assignment.id));
       await tx
         .update(evaluatorAssignments)
@@ -307,11 +333,10 @@ export class AssignmentsService {
         reason: input.reason,
       });
 
-      // Yerine biri atanır: yalnızca aşama bitmişse ve bu atama hâlâ güncel ölçüt sürümündeyse.
-      if ((await isApplicationStageEnded(tx, event.id, 'share')) !== true) return { replaced: false };
-      await lockEvent(tx, event.id);
-      const active = await findActiveSet(tx, event.id, 'share');
-      if (!active || active.id !== assignment.criteriaSetId) return { replaced: false };
+      // Yerine biri atanır: yalnızca aşama bitmişse. Bu noktada atama güncel ölçüt sürümündedir.
+      if (!active || (await isApplicationStageEnded(tx, event.id, 'share')) !== true) {
+        return { replaced: false };
+      }
       const settings = await readSettings(tx, event.id);
       const [application] = await tx
         .select({ id: applications.id, number: applications.number, status: applications.status })
@@ -356,6 +381,35 @@ export class AssignmentsService {
     `);
 
     const awaiting = progress.filter((row) => row.assigned < required);
+    // Yeterince değerlendirici atanmış ama puanları tamamlanmamış başvurular: kimin puanı eksik görünsün.
+    const scoring = progress.filter((row) => row.assigned >= required && row.submitted < required);
+    const shownScoring = scoring.slice(0, 100);
+    const waiting = new Map<string, string[]>();
+    if (active && shownScoring.length > 0) {
+      const pendingRows = await this.db
+        .select({ applicationId: evaluatorAssignments.applicationId, name: users.name })
+        .from(evaluatorAssignments)
+        .innerJoin(users, eq(users.id, evaluatorAssignments.evaluatorId))
+        .where(
+          and(
+            eq(evaluatorAssignments.eventId, event.id),
+            eq(evaluatorAssignments.criteriaSetId, active.id),
+            eq(evaluatorAssignments.status, 'pending'),
+            inArray(
+              evaluatorAssignments.applicationId,
+              shownScoring.map((row) => row.applicationId),
+            ),
+            // Erişimi kalkmış kişinin bekleyen ataması yer tutmuyor (loadProgress ile aynı kural).
+            sql`exists (select 1 from event_roles er where er.event_id = ${evaluatorAssignments.eventId}
+              and er.user_id = ${evaluatorAssignments.evaluatorId} and er.role = 'organizer')`,
+            eq(users.status, 'active'),
+          ),
+        )
+        .orderBy(asc(users.name), asc(users.id));
+      for (const row of pendingRows) {
+        waiting.set(row.applicationId, [...(waiting.get(row.applicationId) ?? []), row.name]);
+      }
+    }
     return {
       stageEnded,
       criteriaSet: active ?? null,
@@ -373,6 +427,15 @@ export class AssignmentsService {
         fullName: row.fullName,
         category: row.category,
         assigned: row.assigned,
+      })),
+      scoring: shownScoring.map((row) => ({
+        applicationId: row.applicationId,
+        number: row.number,
+        fullName: row.fullName,
+        category: row.category,
+        assigned: row.assigned,
+        submitted: row.submitted,
+        waitingOn: waiting.get(row.applicationId) ?? [],
       })),
     };
   }
@@ -392,14 +455,8 @@ export class AssignmentsService {
     const empty = { created: 0, touched: 0, unfilled: 0 };
     if (targets.length === 0) return empty;
 
-    const evaluators = await tx
-      .select({ id: users.id })
-      .from(eventRoles)
-      .innerJoin(users, eq(users.id, eventRoles.userId))
-      .where(
-        and(eq(eventRoles.eventId, eventId), eq(eventRoles.role, 'organizer'), eq(users.status, 'active')),
-      )
-      .orderBy(asc(users.id));
+    const evaluatorIds = await eligibleEvaluatorIds(tx, eventId);
+    const eligible = new Set(evaluatorIds);
     const existing = await tx
       .select({
         applicationId: evaluatorAssignments.applicationId,
@@ -434,20 +491,21 @@ export class AssignmentsService {
     let unfilled = 0;
     for (const target of [...targets].sort((a, b) => a.number - b.number)) {
       const rows = existing.filter((row) => row.applicationId === target.id);
-      const filled = rows.filter((row) => row.criteriaSetId === set.id && row.status !== 'recused').length;
+      // Erişimi kalkmış kişinin bekleyen ataması yer tutmaz; gönderilmiş puanlar tutar.
+      const filled = rows.filter((row) => row.criteriaSetId === set.id && holdsSlot(row, eligible)).length;
       const taken = new Set(
         rows
           .filter((row) => row.status === 'recused' || row.criteriaSetId === set.id)
           .map((row) => row.evaluatorId),
       );
-      const free = evaluators
-        .filter((evaluator) => !taken.has(evaluator.id))
-        .sort((a, b) => (load.get(a.id) ?? 0) - (load.get(b.id) ?? 0) || a.id.localeCompare(b.id));
+      const free = evaluatorIds
+        .filter((id) => !taken.has(id))
+        .sort((a, b) => (load.get(a) ?? 0) - (load.get(b) ?? 0) || a.localeCompare(b));
       const missing = Math.max(0, required - filled);
       const chosen = free.slice(0, missing);
-      for (const evaluator of chosen) {
-        created.push({ applicationId: target.id, evaluatorId: evaluator.id });
-        load.set(evaluator.id, (load.get(evaluator.id) ?? 0) + 1);
+      for (const evaluatorId of chosen) {
+        created.push({ applicationId: target.id, evaluatorId });
+        load.set(evaluatorId, (load.get(evaluatorId) ?? 0) + 1);
       }
       if (chosen.length < missing) unfilled += 1;
     }

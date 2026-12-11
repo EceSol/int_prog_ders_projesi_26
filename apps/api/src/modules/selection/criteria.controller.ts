@@ -1,4 +1,4 @@
-import { createCriteriaSetSchema, replaceCriteriaSchema } from '@gamejam/shared';
+import { activateCriteriaSetSchema, createCriteriaSetSchema, replaceCriteriaSchema } from '@gamejam/shared';
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
@@ -13,6 +13,7 @@ import { CriteriaService } from './criteria.service.js';
 
 class CreateCriteriaSetDto extends createZodDto(createCriteriaSetSchema) {}
 class ReplaceCriteriaDto extends createZodDto(replaceCriteriaSchema) {}
+class ActivateCriteriaSetDto extends createZodDto(activateCriteriaSetSchema) {}
 
 /** Aday değerlendirme ölçütleri: sürümlü kümeler. Yalnızca organizatör. */
 @ApiTags('Aday seçimi')
@@ -39,7 +40,7 @@ export class CriteriaController {
 
   @Put(':setId/criteria')
   @EventAccess('organizer')
-  @HttpCode(204)
+  @HttpCode(200)
   replace(
     @CurrentActor() actor: Actor,
     @CurrentEvent() event: EventContext,
@@ -56,7 +57,8 @@ export class CriteriaController {
     @CurrentActor() actor: Actor,
     @CurrentEvent() event: EventContext,
     @Param('setId', ParseUUIDPipe) setId: string,
+    @Body() body: ActivateCriteriaSetDto,
   ) {
-    return this.criteria.activate(actor, event, setId);
+    return this.criteria.activate(actor, event, setId, body);
   }
 }
