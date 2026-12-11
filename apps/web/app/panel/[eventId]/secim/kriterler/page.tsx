@@ -1,0 +1,159 @@
+import type { Metadata } from 'next';
+import { EmptyState } from '@/components/ui';
+import { listCriteriaSets } from '@/lib/server-api';
+import { formatDateTime } from '@/lib/selection';
+import { Badge, DataTable, td, th } from '../_parts';
+import { CriteriaEditor } from './criteria-editor';
+import { NewVersionButton } from './new-version-button';
+
+export const metadata: Metadata = { title: 'Seçim · Kriterler' };
+
+const STATUS_LABELS = { draft: 'Taslak', active: 'Etkin', retired: 'Kullanımdan kalktı' } as const;
+
+export default async function CriteriaPage({ params }: { params: Promise<{ eventId: string }> }) {
+  const { eventId } = await params;
+  const sets = await listCriteriaSets(eventId);
+  const active = sets.find((set) => set.status === 'active');
+  const draft = sets.find((set) => set.status === 'draft');
+
+  return (
+    <div className="grid gap-10">
+      <p className="max-w-prose text-ink-soft">
+        Adaylar bu ölçütlere göre 0–100 üzerinden puanlanır. Ağırlıkların toplamı tam 100 olmalı. İlk puan
+        gönderilince küme kilitlenir; değiştirmek için yeni bir sürüm açılır.
+      </p>
+
+      <section aria-labelledby="etkin">
+        <h2 id="etkin" className="text-xl font-bold">
+          Etkin ölçütler
+        </h2>
+        {active ? (
+          <div className="mt-4 grid gap-3">
+            <p className="text-ink-soft">
+              Sürüm {active.version}
+              {active.lockedAt
+                ? ` · ${formatDateTime(active.lockedAt)} tarihinde puanlama başladığı için kilitli`
+                : ' · henüz puan gönderilmedi, kilitli değil'}
+            </p>
+            <DataTable label={`Sürüm ${active.version} ölçütleri`}>
+              <thead>
+                <tr>
+                  <th scope="col" className={th}>
+                    Ölçüt
+                  </th>
+                  <th scope="col" className={th}>
+                    Puan aralığı
+                  </th>
+                  <th scope="col" className={th}>
+                    Ağırlık
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {active.criteria.map((criterion) => (
+                  <tr key={criterion.id}>
+                    <th scope="row" className={`${td} font-semibold`}>
+                      {criterion.name}
+                      {criterion.description && (
+                        <span className="block font-normal text-ink-soft">{criterion.description}</span>
+                      )}
+                    </th>
+                    <td className={td}>
+                      {criterion.minScore} – {criterion.maxScore}
+                    </td>
+                    <td className={td}>%{criterion.weight}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </DataTable>
+          </div>
+        ) : (
+          <div className="mt-4">
+            <EmptyState title="Henüz etkin ölçüt kümesi yok">
+              Aşağıdan bir taslak hazırla, ağırlıkları 100’e tamamla ve etkinleştir. Etkinleşmeden atama ve
+              puanlama başlamaz.
+            </EmptyState>
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="taslak">
+        <h2 id="taslak" className="text-xl font-bold">
+          {draft ? `Taslak (sürüm ${draft.version})` : 'Yeni sürüm'}
+        </h2>
+        <div className="mt-4">
+          {draft ? (
+            <CriteriaEditor
+              key={draft.id}
+              eventId={eventId}
+              setId={draft.id}
+              version={draft.version}
+              initial={draft.criteria}
+            />
+          ) : (
+            <div className="grid gap-3">
+              <p className="max-w-prose text-ink-soft">
+                {active
+                  ? 'Yeni sürüm, etkin kümenin bir kopyası olarak açılır; istediğin gibi değiştirip etkinleştirirsin.'
+                  : 'İlk ölçüt kümesini oluştur.'}
+              </p>
+              <NewVersionButton
+                eventId={eventId}
+                copyFromActive={Boolean(active)}
+                label={active ? 'Yeni sürüm taslağı aç' : 'Taslak oluştur'}
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {sets.length > 0 && (
+        <section aria-labelledby="gecmis">
+          <h2 id="gecmis" className="text-xl font-bold">
+            Sürüm geçmişi
+          </h2>
+          <div className="mt-4">
+            <DataTable label="Ölçüt kümesi sürümleri" minWidth="min-w-[34rem]">
+              <thead>
+                <tr>
+                  <th scope="col" className={th}>
+                    Sürüm
+                  </th>
+                  <th scope="col" className={th}>
+                    Durum
+                  </th>
+                  <th scope="col" className={th}>
+                    Oluşturulma
+                  </th>
+                  <th scope="col" className={th}>
+                    Kilitlenme
+                  </th>
+                  <th scope="col" className={th}>
+                    Ağırlık toplamı
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {sets.map((set) => (
+                  <tr key={set.id}>
+                    <th scope="row" className={`${td} font-semibold`}>
+                      {set.version}
+                    </th>
+                    <td className={td}>
+                      <Badge tone={set.status === 'active' ? 'success' : 'plain'}>
+                        {STATUS_LABELS[set.status]}
+                      </Badge>
+                    </td>
+                    <td className={td}>{formatDateTime(set.createdAt)}</td>
+                    <td className={td}>{formatDateTime(set.lockedAt)}</td>
+                    <td className={td}>{set.weightTotal}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </DataTable>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

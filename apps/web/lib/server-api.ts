@@ -1,8 +1,17 @@
 import 'server-only';
 import type { EventRole, EventStatus, Page } from '@gamejam/shared';
 import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { API_URL } from './config';
+import type {
+  AssignmentDetail,
+  CriteriaSetView,
+  ListDetail,
+  ListSummary,
+  MyAssignments,
+  SelectionOverview,
+} from './selection';
 
 export interface Me {
   id: string;
@@ -69,3 +78,30 @@ export const getPanelEvent = cache(async (eventId: string): Promise<PanelEvent |
   if ([400, 401, 403, 404].includes(response.status)) return null;
   return read<PanelEvent>(response);
 });
+
+/** Yetkisiz, olmayan ya da bozuk kimlikli kayıt "bulunamadı" sayfasına gider; diğer hatalar hata sayfasına düşer. */
+async function getOrNotFound<T>(path: string): Promise<T> {
+  const response = await get(path);
+  if ([400, 401, 403, 404].includes(response.status)) notFound();
+  return read<T>(response);
+}
+
+const selectionPath = (eventId: string, rest: string) => `/events/${encodeURIComponent(eventId)}${rest}`;
+
+export const getSelectionOverview = (eventId: string) =>
+  getOrNotFound<SelectionOverview>(selectionPath(eventId, '/selection/overview'));
+
+export const listCriteriaSets = (eventId: string) =>
+  getOrNotFound<CriteriaSetView[]>(selectionPath(eventId, '/criteria-sets'));
+
+export const listMyAssignments = (eventId: string) =>
+  getOrNotFound<MyAssignments>(selectionPath(eventId, '/assignments/mine'));
+
+export const getAssignment = (eventId: string, assignmentId: string) =>
+  getOrNotFound<AssignmentDetail>(selectionPath(eventId, `/assignments/${encodeURIComponent(assignmentId)}`));
+
+export const listSelectionLists = (eventId: string) =>
+  getOrNotFound<ListSummary[]>(selectionPath(eventId, '/selection-lists'));
+
+export const getSelectionList = (eventId: string, listId: string) =>
+  getOrNotFound<ListDetail>(selectionPath(eventId, `/selection-lists/${encodeURIComponent(listId)}`));
