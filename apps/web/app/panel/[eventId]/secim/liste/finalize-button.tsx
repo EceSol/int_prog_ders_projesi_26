@@ -1,15 +1,24 @@
 'use client';
 
+import type { ApplicationStatus } from '@gamejam/shared';
 import { finalizeListSchema } from '@gamejam/shared';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ConfirmButton } from '@/components/confirm-button';
-import { Notice, TextArea } from '@/components/ui';
+import { Button, Notice, TextArea } from '@/components/ui';
 import { api } from '@/lib/api';
+import { APPLICATION_STATUS_LABELS } from '@/lib/labels';
+
+interface SkippedChange {
+  applicationNumber: number;
+  from: ApplicationStatus;
+  to: ApplicationStatus;
+  reason: string;
+}
 
 interface Result {
   applied: number;
-  skipped: { applicationNumber: number; from: string; to: string; reason: string }[];
+  skipped: SkippedChange[];
   missingCount: number;
 }
 
@@ -29,6 +38,7 @@ export function FinalizeButton({
   const [reason, setReason] = useState('');
   const [fieldError, setFieldError] = useState<string>();
   const [result, setResult] = useState<Result>();
+  const latest = useRef<Result>(undefined);
 
   return (
     <div className="grid justify-items-start gap-3">
@@ -37,6 +47,7 @@ export function FinalizeButton({
         title={`Sürüm ${version} kesinleştirilsin mi?`}
         confirmLabel="Kesinleştir"
         pendingLabel="Kesinleştiriliyor"
+        disabled={result !== undefined}
         onConfirm={async () => {
           const parsed = finalizeListSchema.safeParse(
             missing > 0 ? { force: true, reason } : { force: false },
@@ -51,10 +62,17 @@ export function FinalizeButton({
             method: 'POST',
             body: parsed.data,
           });
-          if (response.ok) setResult(response.data);
+          if (response.ok) {
+            latest.current = response.data;
+            setResult(response.data);
+          }
           return response;
         }}
-        onDone={() => router.refresh()}
+        // Atlanan durum değişikliği varsa sayfa yenilenmez: düğme kaybolacağı için rapor da kaybolurdu.
+        // Kişi raporu okuyup onaylayınca yenilenir.
+        onDone={() => {
+          if (latest.current && latest.current.skipped.length === 0) router.refresh();
+        }}
       >
         <p>
           Kesinleşen liste dondurulur; sonradan puanlar ya da ölçütler değişse de bu liste değişmez.
@@ -77,14 +95,30 @@ export function FinalizeButton({
           </>
         )}
       </ConfirmButton>
-      {result && (
-        <Notice tone="success">
-          {result.applied} başvurunun durumu güncellendi.
-          {result.skipped.length > 0 &&
-            ` ${result.skipped.length} başvuru, durumu uygun olmadığı için değişmedi: ${result.skipped
-              .map((item) => item.applicationNumber)
-              .join(', ')}.`}
-        </Notice>
+      {result && result.skipped.length === 0 && (
+        <Notice tone="success">{result.applied} başvurunun durumu güncellendi.</Notice>
+      )}
+      {result && result.skipped.length > 0 && (
+        <div className="grid max-w-prose justify-items-start gap-3">
+          <Notice tone="danger">
+            <p className="font-semibold">
+              Liste kesinleşti. {result.applied} başvurunun durumu güncellendi, {result.skipped.length}{' '}
+              başvurunun durumu değişmedi:
+            </p>
+            <ul className="mt-2 grid list-disc gap-1 pl-5">
+              {result.skipped.map((item) => (
+                <li key={item.applicationNumber}>
+                  Başvuru {item.applicationNumber}: {APPLICATION_STATUS_LABELS[item.from]} →{' '}
+                  {APPLICATION_STATUS_LABELS[item.to]} yapılmadı. {item.reason}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2">Bu başvuruların durumunu gerekirse başvuru kayıtlarından elle düzelt.</p>
+          </Notice>
+          <Button type="button" onClick={() => router.refresh()}>
+            Okudum, kesin listeyi göster
+          </Button>
+        </div>
       )}
     </div>
   );

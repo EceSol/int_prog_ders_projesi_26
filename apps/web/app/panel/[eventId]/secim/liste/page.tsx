@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { buttonClass, EmptyState, Notice, textLink } from '@/components/ui';
 import { APPLICATION_STATUS_LABELS } from '@/lib/labels';
 import { entryFlags, formatDateTime, formatScore, type ListDetail, type ListEntry } from '@/lib/selection';
-import { getSelectionList, listSelectionLists } from '@/lib/server-api';
-import { Badge, DataTable, td, th } from '../_parts';
+import { getSelectionList, isEventArchived, listSelectionLists } from '@/lib/server-api';
+import { ArchivedNote, Badge, DataTable, td, th } from '../_parts';
 import { CreateListForm } from './create-list-form';
 import { FinalizeButton } from './finalize-button';
 import { MoveEntry } from './move-entry';
@@ -46,16 +46,19 @@ function CategoryTable({
   list,
   category,
   entries,
+  readOnly,
 }: {
   eventId: string;
   list: ListDetail;
   category: 'programmer' | 'designer';
   entries: ListEntry[];
+  /** Arşivdeki etkinlikte taslak liste de değiştirilemez. */
+  readOnly: boolean;
 }) {
   const quota = list.quotas.find((item) => item.category === category);
   const count = (outcome: ListEntry['outcome']) =>
     entries.filter((entry) => entry.outcome === outcome).length;
-  const editable = list.status === 'draft';
+  const editable = list.status === 'draft' && !readOnly;
 
   return (
     <section aria-labelledby={`kategori-${category}`}>
@@ -167,18 +170,22 @@ export default async function SelectionListPage({
 }) {
   const { eventId } = await params;
   const { liste } = await searchParams;
-  const lists = await listSelectionLists(eventId);
+  const [lists, archived] = await Promise.all([listSelectionLists(eventId), isEventArchived(eventId)]);
   const base = `/panel/${eventId.toLowerCase()}/secim/liste`;
   const hasFinal = lists.some((item) => item.status === 'final');
+  const openDraft = lists.find((item) => item.status === 'draft');
+  // Yeni liste, açık taslağın yerine geçer; onay penceresi bu taslağı ve kaybolacak elle değişiklikleri söyler.
+  const replacing = openDraft ? { version: openDraft.version, manual: openDraft.manual } : undefined;
 
   if (lists.length === 0) {
     return (
       <div className="grid gap-6">
         <EmptyState title="Henüz liste yok">
-          Değerlendirmeler tamamlanınca burada asil ve yedek listesi hazırlanır. Puanlar gönderilmiş
-          başvurular listeye girer; eksik olanlar ayrıca bildirilir.
+          {archived
+            ? 'Bu etkinlikte liste hazırlanmadan arşivlendi.'
+            : 'Değerlendirmeler tamamlanınca burada asil ve yedek listesi hazırlanır. Puanlar gönderilmiş başvurular listeye girer; eksik olanlar ayrıca bildirilir.'}
         </EmptyState>
-        <CreateListForm eventId={eventId} hasFinal={false} />
+        {archived ? <ArchivedNote /> : <CreateListForm eventId={eventId} hasFinal={false} />}
       </div>
     );
   }
@@ -210,25 +217,39 @@ export default async function SelectionListPage({
             Bu liste artık geçerli değil; yerine yeni bir sürüm kesinleşti. Kayıt olarak saklanır.
           </Notice>
         )}
+        {list.stale && (
+          <Notice tone="danger">
+            Bu taslak güncel değil: taslak açıldıktan sonra listeye girebilecek adaylar değişti (örneğin puanı
+            tamamlanan bir başvuru listede yok). Güncel olmayan liste kesinleştirilemez; önce listeyi yeniden
+            hesapla.
+          </Notice>
+        )}
         {list.missing.length > 0 && (
           <Notice tone="danger">
             {list.missing.length} başvurunun değerlendirmesi eksik; bu başvurular listede yok:{' '}
             {list.missing
               .slice(0, 10)
-              .map((row) => `${row.number} (${row.submitted}/${row.required})`)
+              .map(
+                (row) =>
+                  `${row.number} (${row.submitted}/${row.required}${row.assigned === 0 ? ', değerlendirici atanmamış' : ''})`,
+              )
               .join(', ')}
             {list.missing.length > 10 && ' ve diğerleri'}.
           </Notice>
         )}
         <div className="flex flex-wrap items-start gap-3">
-          {list.status === 'draft' && (
-            <FinalizeButton
-              eventId={eventId}
-              listId={list.id}
-              version={list.version}
-              missing={list.missing.length}
-            />
-          )}
+          {list.status === 'draft' &&
+            !archived &&
+            (list.stale ? (
+              <CreateListForm eventId={eventId} hasFinal={false} draft={replacing} recompute />
+            ) : (
+              <FinalizeButton
+                eventId={eventId}
+                listId={list.id}
+                version={list.version}
+                missing={list.missing.length}
+              />
+            ))}
           {/* Dosya indirme: sayfa değişmez, tarayıcı Content-Disposition ile kaydeder. */}
           <a href={exportHref} download className={buttonClass('quiet')}>
             CSV indir
@@ -242,19 +263,35 @@ export default async function SelectionListPage({
         </EmptyState>
       ) : (
         <div className="grid gap-10">
-          <CategoryTable eventId={eventId} list={list} category="programmer" entries={programmers} />
-          <CategoryTable eventId={eventId} list={list} category="designer" entries={designers} />
+          <CategoryTable
+            eventId={eventId}
+            list={list}
+            category="programmer"
+            entries={programmers}
+            readOnly={archived}
+          />
+          <CategoryTable
+            eventId={eventId}
+            list={list}
+            category="designer"
+            entries={designers}
+            readOnly={archived}
+          />
         </div>
       )}
 
-      <section aria-labelledby="yeni-liste">
-        <h2 id="yeni-liste" className="text-xl font-bold">
-          {hasFinal ? 'Düzeltme' : 'Yeni liste'}
-        </h2>
-        <div className="mt-4">
-          <CreateListForm eventId={eventId} hasFinal={hasFinal} />
-        </div>
-      </section>
+      {archived ? (
+        <ArchivedNote />
+      ) : (
+        <section aria-labelledby="yeni-liste">
+          <h2 id="yeni-liste" className="text-xl font-bold">
+            {hasFinal ? 'Düzeltme' : 'Yeni liste'}
+          </h2>
+          <div className="mt-4">
+            <CreateListForm eventId={eventId} hasFinal={hasFinal} draft={replacing} />
+          </div>
+        </section>
+      )}
 
       <section aria-labelledby="surumler">
         <h2 id="surumler" className="text-xl font-bold">

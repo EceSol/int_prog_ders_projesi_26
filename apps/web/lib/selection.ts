@@ -19,6 +19,8 @@ export interface CriteriaSetView {
   lockedAt: string | null;
   createdAt: string;
   weightTotal: number;
+  /** Ölçüt listesinin özeti: etkinleştirirken gönderilir; taslak arada değiştiyse API reddeder. */
+  revision: string;
   criteria: CriterionView[];
 }
 
@@ -34,6 +36,17 @@ export interface SelectionOverview {
     fullName: string;
     category: Category;
     assigned: number;
+  }[];
+  /** Değerlendiricisi tamam ama puanları henüz tamamlanmamış başvurular: kim ne kadar yapmış, kim bekliyor. */
+  scoring: {
+    applicationId: string;
+    number: number;
+    fullName: string;
+    category: Category;
+    assigned: number;
+    submitted: number;
+    /** Puanını henüz göndermemiş değerlendiricilerin adları. */
+    waitingOn: string[];
   }[];
 }
 
@@ -107,6 +120,8 @@ export interface ListSummary {
   selected: number;
   waitlisted: number;
   rejected: number;
+  /** Elle taşınmış kayıt sayısı: taslak yerine yenisi açılırsa bunlar kaybolur. */
+  manual: number;
 }
 
 export interface ListEntry {
@@ -147,6 +162,26 @@ export interface ListDetail {
     assigned: number;
     submitted: number;
     required: number;
+  }[];
+  /** true: taslak açıldıktan sonra listeye girebilecek adaylar değişti; kesinleştirmeden önce yeniden hesaplanmalı. */
+  stale: boolean;
+}
+
+/** Bir başvurunun, puanını gönderen değerlendiriciye açılan öteki değerlendirmeleri. */
+export interface ApplicationEvaluations {
+  applicationId: string;
+  criteriaSets: {
+    id: string;
+    version: number;
+    criteria: { id: string; name: string; minScore: number; maxScore: number; weight: number }[];
+    evaluations: {
+      assignmentId: string;
+      evaluatorName: string;
+      mine: boolean;
+      privateNote: string;
+      submittedAt: string | null;
+      scores: Record<string, number>;
+    }[];
   }[];
 }
 

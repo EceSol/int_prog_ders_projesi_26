@@ -61,11 +61,14 @@ export function CriteriaEditor({
   setId,
   version,
   initial,
+  initialRevision,
 }: {
   eventId: string;
   setId: string;
   version: number;
   initial: readonly CriterionView[];
+  /** Sayfa açılırken sunucudaki taslağın özeti. */
+  initialRevision: string;
 }) {
   const router = useRouter();
   const nextKey = useRef(initial.length);
@@ -78,6 +81,9 @@ export function CriteriaEditor({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string }>();
   const [savedSnapshot, setSavedSnapshot] = useState(() => snapshotOf(rows));
+  // Etkinleştirirken "ekranda gördüğüm sürüm" gönderilir: açılışta sunucudan gelen, kaydedince kaydın döndürdüğü.
+  // Başkası araya girip taslağı değiştirirse API etkinleştirmeyi reddeder; eski bakışla yayına alınmaz.
+  const [revision, setRevision] = useState(initialRevision);
 
   const snapshot = snapshotOf(rows);
   const dirty = snapshot !== savedSnapshot;
@@ -106,7 +112,7 @@ export function CriteriaEditor({
       return;
     }
     setPending(true);
-    const result = await api(`/events/${eventId}/criteria-sets/${setId}/criteria`, {
+    const result = await api<{ revision: string }>(`/events/${eventId}/criteria-sets/${setId}/criteria`, {
       method: 'PUT',
       body: data,
     });
@@ -122,6 +128,7 @@ export function CriteriaEditor({
       return;
     }
     setSavedSnapshot(snapshot);
+    setRevision(result.data.revision);
     setMessage({ tone: 'success', text: 'Taslak kaydedildi.' });
     router.refresh();
   }
@@ -240,7 +247,7 @@ export function CriteriaEditor({
           pendingLabel="Etkinleştiriliyor"
           disabled={!activatable}
           onConfirm={() =>
-            api(`/events/${eventId}/criteria-sets/${setId}/activate`, { method: 'POST', body: {} })
+            api(`/events/${eventId}/criteria-sets/${setId}/activate`, { method: 'POST', body: { revision } })
           }
           onDone={() => router.refresh()}
         >

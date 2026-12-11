@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { Notice, textLink } from '@/components/ui';
 import { APPLICATION_STATUS_LABELS } from '@/lib/labels';
 import { formatDateTime, formatScore } from '@/lib/selection';
-import { getAssignment } from '@/lib/server-api';
-import { Badge, DataTable, td, th } from '../../_parts';
+import { getApplicationEvaluations, getAssignment, isEventArchived } from '@/lib/server-api';
+import { ArchivedNote, Badge, DataTable, td, th } from '../../_parts';
 import { GithubCardView } from './github-card';
+import { PeerEvaluations } from './peer-evaluations';
 import { RecuseForm } from './recuse-form';
 import { ScoreForm } from './score-form';
 
@@ -27,10 +28,19 @@ export default async function AssignmentPage({
   params: Promise<{ eventId: string; assignmentId: string }>;
 }) {
   const { eventId, assignmentId } = await params;
-  const assignment = await getAssignment(eventId, assignmentId);
+  const [assignment, archived] = await Promise.all([
+    getAssignment(eventId, assignmentId),
+    isEventArchived(eventId),
+  ]);
   const { application } = assignment;
   const back = `/panel/${eventId.toLowerCase()}/secim/puanlama`;
-  const editable = assignment.status === 'pending' && assignment.current;
+  // API, başvuru değerlendirmede değilse hem taslağı hem göndermeyi reddeder; ekran da formu göstermez.
+  const waiting = assignment.status === 'pending' && assignment.current;
+  const inReview = application.status === 'in_review';
+  const editable = waiting && inReview && !archived;
+  // Puanını gönderen, öteki değerlendiricilerin gönderilmiş puanlarını görür.
+  const peers =
+    assignment.status === 'submitted' ? await getApplicationEvaluations(eventId, application.id) : undefined;
 
   return (
     <div className="grid gap-8">
@@ -98,6 +108,13 @@ export default async function AssignmentPage({
               yeniden açıldı.
             </Notice>
           )}
+          {waiting && !inReview && (
+            <p className="max-w-prose rounded-control bg-surface px-4 py-3">
+              Bu başvuru artık değerlendirmede değil (durumu: {APPLICATION_STATUS_LABELS[application.status]}
+              ). Senden puan beklenmiyor; bu atama için yapman gereken bir şey yok.
+            </p>
+          )}
+          {waiting && inReview && archived && <ArchivedNote />}
           {assignment.status === 'submitted' && (
             <p>Puanın {formatDateTime(assignment.submittedAt)} tarihinde gönderildi ve değiştirilemez.</p>
           )}
@@ -122,7 +139,10 @@ export default async function AssignmentPage({
           ) : (
             assignment.status !== 'recused' && (
               <>
-                <DataTable label="Verdiğin puanlar" minWidth="min-w-[26rem]">
+                <DataTable
+                  label={assignment.status === 'submitted' ? 'Verdiğin puanlar' : 'Kayıtlı taslak puanların'}
+                  minWidth="min-w-[26rem]"
+                >
                   <thead>
                     <tr>
                       <th scope="col" className={th}>
@@ -161,6 +181,8 @@ export default async function AssignmentPage({
           )}
         </div>
       </section>
+
+      {peers !== undefined && <PeerEvaluations data={peers} />}
     </div>
   );
 }

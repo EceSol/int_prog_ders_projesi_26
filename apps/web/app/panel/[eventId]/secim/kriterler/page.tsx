@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { EmptyState } from '@/components/ui';
-import { listCriteriaSets } from '@/lib/server-api';
-import { formatDateTime } from '@/lib/selection';
-import { Badge, DataTable, td, th } from '../_parts';
+import { isEventArchived, listCriteriaSets } from '@/lib/server-api';
+import { type CriterionView, formatDateTime } from '@/lib/selection';
+import { ArchivedNote, Badge, DataTable, td, th } from '../_parts';
 import { CriteriaEditor } from './criteria-editor';
 import { NewVersionButton } from './new-version-button';
 
@@ -10,9 +10,45 @@ export const metadata: Metadata = { title: 'Seçim · Kriterler' };
 
 const STATUS_LABELS = { draft: 'Taslak', active: 'Etkin', retired: 'Kullanımdan kalktı' } as const;
 
+function CriteriaTable({ label, criteria }: { label: string; criteria: readonly CriterionView[] }) {
+  return (
+    <DataTable label={label}>
+      <thead>
+        <tr>
+          <th scope="col" className={th}>
+            Ölçüt
+          </th>
+          <th scope="col" className={th}>
+            Puan aralığı
+          </th>
+          <th scope="col" className={th}>
+            Ağırlık
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {criteria.map((criterion) => (
+          <tr key={criterion.id}>
+            <th scope="row" className={`${td} font-semibold`}>
+              {criterion.name}
+              {criterion.description && (
+                <span className="block font-normal text-ink-soft">{criterion.description}</span>
+              )}
+            </th>
+            <td className={td}>
+              {criterion.minScore} – {criterion.maxScore}
+            </td>
+            <td className={td}>%{criterion.weight}</td>
+          </tr>
+        ))}
+      </tbody>
+    </DataTable>
+  );
+}
+
 export default async function CriteriaPage({ params }: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await params;
-  const sets = await listCriteriaSets(eventId);
+  const [sets, archived] = await Promise.all([listCriteriaSets(eventId), isEventArchived(eventId)]);
   const active = sets.find((set) => set.status === 'active');
   const draft = sets.find((set) => set.status === 'draft');
 
@@ -35,37 +71,7 @@ export default async function CriteriaPage({ params }: { params: Promise<{ event
                 ? ` · ${formatDateTime(active.lockedAt)} tarihinde puanlama başladığı için kilitli`
                 : ' · henüz puan gönderilmedi, kilitli değil'}
             </p>
-            <DataTable label={`Sürüm ${active.version} ölçütleri`}>
-              <thead>
-                <tr>
-                  <th scope="col" className={th}>
-                    Ölçüt
-                  </th>
-                  <th scope="col" className={th}>
-                    Puan aralığı
-                  </th>
-                  <th scope="col" className={th}>
-                    Ağırlık
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {active.criteria.map((criterion) => (
-                  <tr key={criterion.id}>
-                    <th scope="row" className={`${td} font-semibold`}>
-                      {criterion.name}
-                      {criterion.description && (
-                        <span className="block font-normal text-ink-soft">{criterion.description}</span>
-                      )}
-                    </th>
-                    <td className={td}>
-                      {criterion.minScore} – {criterion.maxScore}
-                    </td>
-                    <td className={td}>%{criterion.weight}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </DataTable>
+            <CriteriaTable label={`Sürüm ${active.version} ölçütleri`} criteria={active.criteria} />
           </div>
         ) : (
           <div className="mt-4">
@@ -82,13 +88,21 @@ export default async function CriteriaPage({ params }: { params: Promise<{ event
           {draft ? `Taslak (sürüm ${draft.version})` : 'Yeni sürüm'}
         </h2>
         <div className="mt-4">
-          {draft ? (
+          {archived ? (
+            <div className="grid gap-3">
+              <ArchivedNote />
+              {draft && (
+                <CriteriaTable label={`Taslak sürüm ${draft.version} ölçütleri`} criteria={draft.criteria} />
+              )}
+            </div>
+          ) : draft ? (
             <CriteriaEditor
               key={draft.id}
               eventId={eventId}
               setId={draft.id}
               version={draft.version}
               initial={draft.criteria}
+              initialRevision={draft.revision}
             />
           ) : (
             <div className="grid gap-3">

@@ -2,20 +2,21 @@ import { CATEGORY_LABELS } from '@gamejam/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { EmptyState, Notice, textLink } from '@/components/ui';
-import { getSelectionOverview } from '@/lib/server-api';
+import { getSelectionOverview, isEventArchived } from '@/lib/server-api';
 import { AutoAssign } from './auto-assign';
 import { ManualAssign } from './manual-assign';
-import { DataTable, Stat, td, th } from './_parts';
+import { ArchivedNote, DataTable, Stat, td, th } from './_parts';
 
 export const metadata: Metadata = { title: 'Seçim · Genel bakış' };
 
 export default async function SelectionOverviewPage({ params }: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await params;
-  const overview = await getSelectionOverview(eventId);
+  const [overview, archived] = await Promise.all([getSelectionOverview(eventId), isEventArchived(eventId)]);
   const base = `/panel/${eventId.toLowerCase()}/secim`;
   const { counts } = overview;
   const canAssign = overview.stageEnded === true && overview.criteriaSet !== null;
   const hiddenAwaiting = counts.awaitingAssignment - overview.awaiting.length;
+  const hiddenScoring = counts.evaluating - overview.scoring.length;
 
   return (
     <div className="grid gap-10">
@@ -51,7 +52,15 @@ export default async function SelectionOverviewPage({ params }: { params: Promis
           {overview.criteriaSet && ` Geçerli ölçüt sürümü: ${overview.criteriaSet.version}.`}
         </p>
         <div className="mt-4">
-          <AutoAssign eventId={eventId} disabled={!canAssign} required={overview.evaluatorsPerApplication} />
+          {archived ? (
+            <ArchivedNote />
+          ) : (
+            <AutoAssign
+              eventId={eventId}
+              disabled={!canAssign}
+              required={overview.evaluatorsPerApplication}
+            />
+          )}
         </div>
       </section>
 
@@ -114,7 +123,7 @@ export default async function SelectionOverviewPage({ params }: { params: Promis
         ) : (
           <>
             <p className="mt-2 text-ink-soft">
-              Otomatik atamayı beklemeden elle de atayabilirsin.
+              {archived ? '' : 'Otomatik atamayı beklemeden elle de atayabilirsin.'}
               {hiddenAwaiting > 0 && ` İlk ${overview.awaiting.length} başvuru gösteriliyor.`}
             </p>
             <div className="mt-4">
@@ -133,9 +142,11 @@ export default async function SelectionOverviewPage({ params }: { params: Promis
                     <th scope="col" className={th}>
                       Atanan
                     </th>
-                    <th scope="col" className={th}>
-                      Elle ata
-                    </th>
+                    {!archived && (
+                      <th scope="col" className={th}>
+                        Elle ata
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -149,14 +160,75 @@ export default async function SelectionOverviewPage({ params }: { params: Promis
                       <td className={td}>
                         {row.assigned} / {overview.evaluatorsPerApplication}
                       </td>
-                      <td className={`${td} min-w-64`}>
-                        <ManualAssign
-                          eventId={eventId}
-                          applicationId={row.applicationId}
-                          applicationNumber={row.number}
-                          evaluators={overview.evaluators}
-                        />
+                      {!archived && (
+                        <td className={`${td} min-w-64`}>
+                          <ManualAssign
+                            eventId={eventId}
+                            applicationId={row.applicationId}
+                            applicationNumber={row.number}
+                            evaluators={overview.evaluators}
+                          />
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </DataTable>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="puan-bekleyen">
+        <h2 id="puan-bekleyen" className="text-xl font-bold">
+          Puan bekleyen başvurular
+        </h2>
+        {overview.scoring.length === 0 ? (
+          <div className="mt-4">
+            <EmptyState title="Puan bekleyen başvuru yok">
+              Değerlendirici atanmış her başvurunun puanları tamamlanmış.
+            </EmptyState>
+          </div>
+        ) : (
+          <>
+            <p className="mt-2 max-w-prose text-ink-soft">
+              Değerlendiricisi atanmış ama puanları henüz tamamlanmamış başvurular. Liste, bunlar
+              tamamlanmadan eksiksiz çıkmaz.
+              {hiddenScoring > 0 && ` İlk ${overview.scoring.length} başvuru gösteriliyor.`}
+            </p>
+            <div className="mt-4">
+              <DataTable label="Puan bekleyen başvurular" minWidth="min-w-[40rem]">
+                <thead>
+                  <tr>
+                    <th scope="col" className={th}>
+                      No
+                    </th>
+                    <th scope="col" className={th}>
+                      Aday
+                    </th>
+                    <th scope="col" className={th}>
+                      Kategori
+                    </th>
+                    <th scope="col" className={th}>
+                      Gönderilen puan
+                    </th>
+                    <th scope="col" className={th}>
+                      Puan bekleyen organizatör
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {overview.scoring.map((row) => (
+                    <tr key={row.applicationId}>
+                      <td className={td}>{row.number}</td>
+                      <th scope="row" className={`${td} font-semibold`}>
+                        {row.fullName}
+                      </th>
+                      <td className={td}>{CATEGORY_LABELS[row.category]}</td>
+                      <td className={td}>
+                        {row.submitted} / {overview.evaluatorsPerApplication}
                       </td>
+                      <td className={td}>{row.waitingOn.length > 0 ? row.waitingOn.join(', ') : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

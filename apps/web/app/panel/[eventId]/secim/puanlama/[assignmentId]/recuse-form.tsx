@@ -2,16 +2,20 @@
 
 import { recuseSchema } from '@gamejam/shared';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ConfirmButton } from '@/components/confirm-button';
 import { TextArea } from '@/components/ui';
 import { api } from '@/lib/api';
 
-/** "Bu kişiyi tanıyorum": çıkar çatışması. Gerekçeyle atamadan çekilir; yerine başka biri atanır. */
+/**
+ * "Bu kişiyi tanıyorum": çıkar çatışması. Gerekçeyle atamadan çekilir; uygun başka bir organizatör varsa
+ * yerine o atanır. Kimse atanamazsa (`replaced: false`) bu, çekilenin vardığı sayfada ayrıca söylenir.
+ */
 export function RecuseForm({ eventId, assignmentId }: { eventId: string; assignmentId: string }) {
   const router = useRouter();
   const [reason, setReason] = useState('');
   const [fieldError, setFieldError] = useState<string>();
+  const replaced = useRef<boolean>(undefined);
 
   return (
     <ConfirmButton
@@ -28,19 +32,22 @@ export function RecuseForm({ eventId, assignmentId }: { eventId: string; assignm
           return { ok: false, error: { code: 'VALIDATION_FAILED', message, fields: {} } } as const;
         }
         setFieldError(undefined);
-        return api(`/events/${eventId}/assignments/${assignmentId}/recuse`, {
-          method: 'POST',
-          body: parsed.data,
-        });
+        const response = await api<{ replaced: boolean }>(
+          `/events/${eventId}/assignments/${assignmentId}/recuse`,
+          { method: 'POST', body: parsed.data },
+        );
+        if (response.ok) replaced.current = response.data.replaced;
+        return response;
       }}
       onDone={() => {
-        router.push(`/panel/${eventId}/secim/puanlama`);
+        router.push(`/panel/${eventId}/secim/puanlama${replaced.current === false ? '?yerine=yok' : ''}`);
         router.refresh();
       }}
     >
       <p>
         Adayı tanıyorsan ya da tarafsız değerlendiremeyeceksen atamadan çekil. Puanların ve notun silinir; bu
-        başvuruyu bir daha sana atamayız. Yerine başka bir organizatör atanır.
+        başvuruyu bir daha sana atamayız. Yerine uygun başka bir organizatör varsa ona atanır; yoksa yer boş
+        kalır ve bunu sana söyleriz.
       </p>
       <TextArea
         name="reason"

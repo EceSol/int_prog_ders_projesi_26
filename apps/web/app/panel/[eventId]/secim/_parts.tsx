@@ -51,3 +51,12 @@ export function Stat({ label, value }: { label: string; value: number }) {
     </div>
   );
 }
+
+/** Arşivdeki etkinlikte değiştiren düğmelerin yerine geçen kısa not. */
+export function ArchivedNote({ children }: { children?: ReactNode }) {
+  return (
+    <p className="max-w-prose rounded-control bg-surface px-4 py-3 text-ink-soft">
+      {children ?? 'Etkinlik arşivde: kayıtlar yalnızca okunur, değişiklik yapılamaz.'}
+    </p>
+  );
+}

@@ -2,7 +2,7 @@
 
 import { NOTE_MAX } from '@gamejam/shared';
 import { useRouter } from 'next/navigation';
-import { useMemo, useRef, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Button, Field, Notice, TextArea } from '@/components/ui';
@@ -58,6 +58,24 @@ function toBody(criteria: readonly Criterion[], values: Record<string, unknown>)
   return { scores, privateNote: String(values.privateNote ?? '') };
 }
 
+const BAD_NUMBER = 'Geçerli bir sayı gir';
+
+/**
+ * Tarayıcı, yarım yazılmış sayıyı ("-" ya da "e" gibi) kutunun değeri olarak boş verir ama kutuyu `badInput`
+ * işaretler. Bunu "bilerek boş bıraktı" saymak, kayıtlı puanı sessizce silerdi; bu yüzden alan hatası verilir.
+ */
+function findBadInputs(form: HTMLFormElement) {
+  const found: Record<string, string> = {};
+  for (const element of form.elements) {
+    if (element instanceof HTMLInputElement && element.validity.badInput) found[element.name] = BAD_NUMBER;
+  }
+  return found;
+}
+
+/** Formdaki bütün değerlerin yazı hali: kaydedilen değerlerle ekrandakinin aynı olup olmadığını anlamak için. */
+const valuesOf = (form: HTMLFormElement | null) =>
+  form ? JSON.stringify([...new FormData(form)].map(([name, value]) => [name, String(value)])) : '';
+
 export function ScoreForm({
   eventId,
   assignmentId,
@@ -74,22 +92,57 @@ export function ScoreForm({
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [saved, setSaved] = useState(false);
+  const [badFields, setBadFields] = useState<Record<string, string>>({});
+  const sentValues = useRef('');
   const draftSchema = useMemo(() => buildSchema(criteria, false), [criteria]);
   const submitSchema = useMemo(() => buildSchema(criteria, true), [criteria]);
   const path = `/events/${eventId}/assignments/${assignmentId}`;
 
   const draft = useApiForm({
     schema: draftSchema,
-    send: (input) => api(`${path}/scores`, { method: 'PUT', body: toBody(criteria, input) }),
-    onSuccess: () => setSaved(true),
+    send: (input) => {
+      // Kayıt sürerken kutular değişebilir; hangi değerlerin gittiği burada tutulur.
+      sentValues.current = valuesOf(form.current);
+      return api(`${path}/scores`, { method: 'PUT', body: toBody(criteria, input) });
+    },
+    // "Kaydedildi" yalnızca gönderilen değerler hâlâ ekrandaysa söylenir; araya yazılan değişiklik kaydedilmedi.
+    onSuccess: () => setSaved(valuesOf(form.current) === sentValues.current),
   });
 
   /** Sunucu hatası ölçütün kutusunun altında görünür (anahtar: scores.<ölçüt kimliği>). */
   const errorOf = (criterion: Criterion) =>
-    draft.fields[fieldName(criterion)] ?? draft.fields[`scores.${criterion.id}`];
+    badFields[fieldName(criterion)] ??
+    draft.fields[fieldName(criterion)] ??
+    draft.fields[`scores.${criterion.id}`];
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    const formElement = event.currentTarget;
+    const bad = findBadInputs(formElement);
+    setBadFields(bad);
+    setSaved(false);
+    const first = Object.keys(bad)[0];
+    if (first) {
+      event.preventDefault();
+      const target = formElement.elements.namedItem(first);
+      if (target instanceof HTMLElement) target.focus();
+      return;
+    }
+    void draft.onSubmit(event);
+  }
 
   async function submit() {
     const formElement = form.current;
+    const bad = formElement ? findBadInputs(formElement) : {};
+    if (Object.keys(bad).length > 0) {
+      setBadFields(bad);
+      const problems = criteria
+        .filter((criterion) => bad[fieldName(criterion)])
+        .map((criterion) => `${criterion.name}: ${BAD_NUMBER}`);
+      return {
+        ok: false,
+        error: { code: 'VALIDATION_FAILED', message: problems.join(' · '), fields: {} },
+      } as const;
+    }
     const parsed = submitSchema.safeParse(Object.fromEntries(formElement ? new FormData(formElement) : []));
     if (!parsed.success) {
       const problems = parsed.error.issues.map((issue) => {
@@ -107,8 +160,11 @@ export function ScoreForm({
   return (
     <form
       ref={form}
-      onSubmit={draft.onSubmit}
-      onChange={() => setSaved(false)}
+      onSubmit={onSubmit}
+      onChange={() => {
+        setSaved(false);
+        setBadFields({});
+      }}
       noValidate
       className="grid gap-6"
     >
