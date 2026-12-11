@@ -9,10 +9,14 @@ export function SignOutButton() {
   async function signOut() {
     setState('pending');
     const result = await api('/auth/sign-out', { method: 'POST', body: {} });
-    // Süre dolduysa çıkış sunucuda yapılmış olabilir: sayfa yenilenir, oturum hâlâ açıksa panel yeniden görünür.
-    if (result.ok) window.location.assign('/giris');
-    else if (result.error.code === 'TIMEOUT') window.location.reload();
-    else setState('failed');
+    if (result.ok) return window.location.assign('/giris');
+    // Süre dolduysa çıkış sunucuda yapılmış olabilir: oturuma bakılır. Kapanmışsa giriş sayfasına gidilir,
+    // açıksa (ya da öğrenilemiyorsa) kişi çıkışın tamamlanmadığını görür.
+    if (result.error.code === 'TIMEOUT') {
+      const session = await api('/me');
+      if (!session.ok && session.error.code === 'UNAUTHENTICATED') return window.location.assign('/giris');
+    }
+    setState('failed');
   }
 
   return (
