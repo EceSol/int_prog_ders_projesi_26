@@ -271,7 +271,10 @@ export class AdmissionService implements OnModuleInit {
     const quota = await this.lockQuota(tx, eventId, category);
     // Kilit beklerken yedek süresi kapanmış olabilir: saat yeniden okunur. Kapandıysa yer bırakma (ret, süre
     // dolması, katılım iptali) yine işlenir, yalnızca yerine yeni davet çıkmaz.
-    if (!waitlistOpen(await loadLimits(tx, eventId))) return [];
+    if (!waitlistOpen(await loadLimits(tx, eventId))) {
+      if (options.force) throw new AppError('DEADLINE_PASSED', WAITLIST_CLOSED);
+      return [];
+    }
     const invited: Invitation[] = [];
     let free = quota.capacity - quota.occupied;
     while (free > 0 && (options.limit === undefined || invited.length < options.limit)) {
