@@ -213,10 +213,10 @@ function sectionBody(key: SectionKey, site: SiteData): ReactNode {
       // Arşivdeki etkinlik artık işlemiyor: yaklaşan bir aşama yoktur, geri sayım gösterilmez.
       if (site.status === 'archived') return null;
       const milestone = nextMilestone(site.stages, site.now);
-      // key: sayfa yenilenip yeni "şimdi" gelince sayaç sıfırdan, yeni değerle başlar.
+      // key hedeftir: yenileme aynı hedefi yeni "şimdi" ile getirirse sayaç kurulu kalır, deneme sınırları sıfırlanmaz.
       return (
         milestone && (
-          <Countdown key={site.now} label={milestone.label} target={milestone.at} serverNow={site.now} />
+          <Countdown key={milestone.at} label={milestone.label} target={milestone.at} serverNow={site.now} />
         )
       );
     }

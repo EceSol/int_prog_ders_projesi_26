@@ -24,7 +24,7 @@ const MAX_REFRESHES = 3;
  * Geri sayım. Süre dolunca sayfa yenilenir (`router.refresh()`): hedef geçilmiştir, sunucu yeni "şimdi" ile
  * sıradaki aşamayı ve aşama durumlarını yeniden hesaplar. Yoksa yalnızca saniye göstergesi güncellenir, hedef ve
  * takvimdeki "şu an" işareti sayfa elle yenilenene kadar eski kalırdı.
- * Sayaç yeni "şimdi" ile yeniden başlasın diye çağıran taraf bileşeni `key={serverNow}` ile verir.
+ * Çağıran taraf bileşeni `key={target}` ile verir: hedef aynı kaldıkça yenileme sınırları (sayı, aralık) korunur.
  */
 export function Countdown({
   label,
@@ -37,18 +37,22 @@ export function Countdown({
   /** Sayfa üretilirken veritabanının saati (ISO). */
   serverNow: string;
 }) {
-  // Sunucudan gelen anla başlanır: ilk çizim sunucuyla aynıdır (hydration uyumsuzluğu olmaz).
-  const [elapsed, setElapsed] = useState(0);
+  // Sunucudan gelen anla başlanır: ilk çizim sunucuyla aynıdır (hydration uyumsuzluğu olmaz). Sayfa yenilenip
+  // yeni "şimdi" gelince geçen süre sıfırdan sayılır; bileşen yeniden kurulmaz, yenileme sayacı korunur.
+  const [tick, setTick] = useState({ base: serverNow, elapsed: 0 });
 
   useEffect(() => {
     const start = performance.now();
-    const timer = setInterval(() => setElapsed(performance.now() - start), 1000);
+    const timer = setInterval(() => setTick({ base: serverNow, elapsed: performance.now() - start }), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [serverNow]);
 
-  const initial = split(new Date(target).getTime() - new Date(serverNow).getTime());
-  const left = split(new Date(target).getTime() - new Date(serverNow).getTime() - elapsed);
-  const done = left.days + left.hours + left.minutes + left.seconds === 0;
+  const elapsed = tick.base === serverNow ? tick.elapsed : 0;
+  const remaining = new Date(target).getTime() - new Date(serverNow).getTime();
+  const initial = split(remaining);
+  const left = split(remaining - elapsed);
+  // Yuvarlanmamış kalan süreye bakılır: ekranda 00:00:00 görünürken hedefe hâlâ bir saniyeden az kalmış olabilir.
+  const done = remaining - elapsed <= 0;
 
   const router = useRouter();
   const refreshes = useRef({ target, count: 0, lastAt: Number.NEGATIVE_INFINITY });

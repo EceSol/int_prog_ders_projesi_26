@@ -206,6 +206,13 @@ export const getPublicSite = cache(async (slug: string): Promise<SiteData | null
   return read<SiteData>(response);
 });
 
+/** Yalnızca tema: etkinlik sayfasının stil dosyası için. */
+export async function getPublicTheme(slug: string): Promise<ThemeTokens | null> {
+  const response = await get(`/public/events/${encodeURIComponent(slug)}/theme`);
+  if (response.status === 404) return null;
+  return read<ThemeTokens>(response);
+}
+
 export async function getPreview(eventId: string): Promise<SiteData | null> {
   const response = await get(`/events/${encodeURIComponent(eventId)}/preview`);
   if (MISSING.includes(response.status)) return null;
