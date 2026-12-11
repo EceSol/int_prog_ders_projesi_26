@@ -9,6 +9,7 @@ import {
   idSchema,
   pageQuerySchema,
   reasonSchema,
+  sameTextKey,
   wholeNumber,
 } from './common.js';
 
@@ -60,26 +61,35 @@ export const phoneSchema = z
   .transform(normalizePhone)
   .pipe(z.string().regex(/^\+?[0-9]{10,15}$/, 'Telefonunu alan koduyla yaz (örn. 0555 123 45 67)'));
 
-/** Not ortalaması 4'lük sistemde, en fazla iki ondalıkla. Formda virgül de kabul edilir (2,85). */
+/**
+ * Not ortalaması 4'lük sistemde, en fazla iki ondalıkla. Formda virgül de kabul edilir (2,85).
+ * Metin sayıya çevrilmeden ÖNCE denetlenir: Number() "0x3" ya da "3.150" gibi yazılışları sessizce kabul ederdi.
+ */
 export const gpaSchema = z.preprocess(
-  (value) => (typeof value === 'string' ? Number(value.trim().replace(',', '.')) : value),
+  (value) => {
+    if (typeof value !== 'string') return value;
+    const text = value.trim();
+    return /^[0-9]+(?:[.,][0-9]{1,2})?$/.test(text) ? Number(text.replace(',', '.')) : Number.NaN;
+  },
   z
-    .number({ error: 'Not ortalamasını sayı olarak yaz (örn. 2,85)' })
+    .number({ error: 'Not ortalamasını sayı olarak yaz, en fazla iki ondalıkla (örn. 2,85)' })
     .min(0, '4’lük sistemde 0 ile 4 arasında olmalı')
     .max(4, '4’lük sistemde 0 ile 4 arasında olmalı')
     .refine((gpa) => Math.abs(gpa * 100 - Math.round(gpa * 100)) < 1e-9, 'En fazla iki ondalık yaz'),
 );
 
-/** Kullanıcı adı yerine "@ad" ya da profil bağlantısı yazılırsa ad ayıklanır. */
+/**
+ * Kullanıcı adı yerine "@ad" ya da profil bağlantısı yazılırsa ad ayıklanır. Bağlantıdaki sorgu ve parça
+ * ("?tab=repositories", "#readme") atılır; geriye tek bir yol parçası, yani kullanıcı adı kalmalıdır.
+ */
 export const githubUsernameSchema = z
   .string()
   .trim()
-  .transform((value) =>
-    value
-      .replace(/^https?:\/\/(?:www\.)?github\.com\//i, '')
-      .replace(/^@/, '')
-      .replace(/\/+$/, ''),
-  )
+  .transform((value) => {
+    const link = /^https?:\/\/(?:www\.)?github\.com\/(.*)$/i.exec(value);
+    const path = link ? (link[1] ?? '').replace(/[?#].*$/, '') : value;
+    return path.replace(/^@/, '').replace(/\/+$/, '');
+  })
   .pipe(
     z
       .string()
@@ -99,21 +109,25 @@ const splitList = (value: unknown) =>
           .filter(Boolean)
       : value;
 
-/** Teknoloji listesi: formda virgülle ayrılmış metin, API'de dizi. Aynı teknoloji iki kez yazılırsa tek sayılır. */
+/**
+ * Teknoloji listesi: formda virgülle ayrılmış metin, API'de dizi. Aynı teknoloji iki kez yazılırsa tek sayılır
+ * ("Git" ile "GIT" de aynıdır, görünen yazım ilkinki kalır). En fazla 20 sınırı tekrarlar atıldıktan SONRA uygulanır.
+ */
 export const technologiesSchema = z.preprocess(
   splitList,
   z
     .array(z.string().trim().min(1).max(40, 'Her teknoloji en fazla 40 karakter olabilir'))
-    .max(20, 'En fazla 20 teknoloji yaz')
+    .max(60, 'Çok fazla teknoloji yazdın')
     .transform((items) => {
       const seen = new Set<string>();
       return items.filter((item) => {
-        const key = item.toLocaleLowerCase('tr');
+        const key = sameTextKey(item);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       });
-    }),
+    })
+    .pipe(z.array(z.string()).max(20, 'En fazla 20 teknoloji yaz')),
 );
 
 export const CLASS_YEAR_LABELS = [
@@ -151,6 +165,11 @@ export const applicationDraftSchema = z.object({
     .optional(),
   /** Adayın onayladığı aydınlatma metninin sürümü (CONSENT.version). Boş: onay yok. */
   consentVersion: draftField(z.string().max(40)),
+  /**
+   * Adayın ekranında görünen form sürümü (etkin sürüm yoksa null). Verilirse ve etkin sürümden farklıysa kayıt
+   * reddedilir: aday yeni soruları görmeden eski sürümün yanıtlarını kaydedemez. Gönderilmiş başvuruda bağlı olduğu sürümdür.
+   */
+  formVersionId: idSchema.nullable().optional(),
 });
 export type ApplicationDraftInput = z.infer<typeof applicationDraftSchema>;
 
@@ -180,6 +199,10 @@ export const APPLICATION_FIELD_LABELS: Record<(typeof REQUIRED_APPLICATION_FIELD
 export const signInLinkSchema = z.object({ eventId: idSchema, email: emailSchema });
 export type SignInLinkInput = z.infer<typeof signInLinkSchema>;
 
+/** Gönderme isteği ekranda görülen form sürümünü taşır (etkin sürüm yoksa null); sürüm değişmişse gönderilmez. */
+export const submitApplicationSchema = z.object({ formVersionId: idSchema.nullable() });
+export type SubmitApplicationInput = z.infer<typeof submitApplicationSchema>;
+
 export const withdrawApplicationSchema = z.object({ reason: z.string().trim().max(500).default('') });
 export type WithdrawApplicationInput = z.infer<typeof withdrawApplicationSchema>;
 
@@ -194,11 +217,20 @@ export const applicationsQuerySchema = pageQuerySchema.extend({
 });
 export type ApplicationsQuery = z.infer<typeof applicationsQuerySchema>;
 
-/** Doğrulama, organizatörün incelediği dosyaya bağlıdır: aday bu arada dosyayı değiştirdiyse doğrulama reddedilir. */
-export const verifyApplicationSchema = z.object({ fileId: idSchema.optional() });
+/**
+ * Organizatörün kararı (doğrula, uygun değil) incelediği sürüme bağlıdır: detay cevabındaki `revision` ile
+ * transkriptin `fileId`'si karar isteğiyle geri gelir. Aday bu arada dosyayı ya da bilgilerini değiştirdiyse
+ * karar reddedilir ve organizatör yeni halini yeniden inceler.
+ */
+const reviewedVersion = {
+  fileId: idSchema,
+  revision: z.string().min(1, 'Başvurunun incelenen sürümü eksik').max(64),
+};
+
+export const verifyApplicationSchema = z.object(reviewedVersion);
 export type VerifyApplicationInput = z.infer<typeof verifyApplicationSchema>;
 
-export const markIneligibleSchema = z.object({ reason: reasonSchema });
+export const markIneligibleSchema = z.object({ ...reviewedVersion, reason: reasonSchema });
 export type MarkIneligibleInput = z.infer<typeof markIneligibleSchema>;
 
 export const documentRequestSchema = z.object({
@@ -249,9 +281,7 @@ export const formFieldSchema = z
     if (!isChoice && field.options.length > 0) {
       ctx.addIssue({ code: 'custom', path: ['options'], message: 'Bu türde seçenek olmaz' });
     }
-    if (
-      new Set(field.options.map((option) => option.toLocaleLowerCase('tr'))).size !== field.options.length
-    ) {
+    if (new Set(field.options.map((option) => sameTextKey(option))).size !== field.options.length) {
       ctx.addIssue({ code: 'custom', path: ['options'], message: 'Aynı seçenek iki kez yazılmış' });
     }
   });

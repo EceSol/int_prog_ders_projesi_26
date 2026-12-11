@@ -33,6 +33,13 @@ export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Renk #RRGGB
 /** Gerekçe isteyen işlemler (elle seçim, iptal, düzeltme) için ortak alan. */
 export const reasonSchema = z.string().trim().min(5, 'Gerekçe en az 5 karakter olmalı').max(500);
 
+/**
+ * İki metnin "aynı" sayılıp sayılmadığını karşılaştırmak için anahtar. ASCII büyük harfler önce ayrıca küçültülür:
+ * Türkçe küçültme "I" harfini "ı" yapar, bu yüzden "GIT" ile "Git" ayrı sayılırdı. Görünen metin değişmez.
+ */
+export const sameTextKey = (value: string) =>
+  value.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).toLocaleLowerCase('tr');
+
 /** Formdan gelen boş metin "değer yok" demektir: isteğe bağlı alanlarda null'a çevrilir. */
 export const blankToNull = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? null : value;
