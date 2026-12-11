@@ -27,13 +27,21 @@ export default async function PanelPage() {
   if (me?.scope !== 'full') redirect('/giris');
   const events = groupByEvent(me.roles);
   // Davet onaylanana kadar kişinin etkinlikte rolü yoktur; davete giden yol burada görünür.
-  const waiting = (await listMyInvitations()).filter((invitation) => invitation.status === 'pending');
+  const invitations = await listMyInvitations();
+  const waiting = (invitations ?? []).filter(
+    (invitation) => invitation.status === 'pending' && invitation.eventStatus === 'published',
+  );
 
   return (
     <>
       <h1 className="text-3xl font-bold tracking-tight">Etkinliklerim</h1>
       {me.isAdmin && (
         <p className="mt-2 text-ink-soft">Sistem yöneticisisin; bütün etkinliklere erişebilirsin.</p>
+      )}
+      {invitations === null && (
+        <p role="status" className="mt-6 text-ink-soft">
+          Davetlerin şu an yüklenemedi. Bir davet e-postası aldıysan e-postadaki bağlantıyı kullanabilirsin.
+        </p>
       )}
       {waiting.length > 0 && (
         <section aria-labelledby="davetler" className="mt-6 rounded-control border border-action px-5 py-4">

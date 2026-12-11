@@ -86,6 +86,7 @@ export interface InvitationDetail {
   respondedAt: string | null;
   needsActivation: boolean;
   signedInFully: boolean;
+  participantStatus: 'active' | 'left' | 'cancelled' | null;
   attendanceThreshold: number;
   now: string;
 }
@@ -104,9 +105,16 @@ export interface MyInvitation {
   id: string;
   eventId: string;
   eventName: string;
+  eventStatus: EventStatus;
   status: InvitationStatus;
   expiresAt: string | null;
 }
 
-/** Kişinin davetleri; panelde "yanıt bekleyen davetin var" satırı için. */
-export const listMyInvitations = async () => read<MyInvitation[]>(await get('/invitations'));
+/** Kişinin davetleri; panelde "yanıt bekleyen davetin var" satırı için. Yüklenemezse null (panel yine açılır). */
+export async function listMyInvitations(): Promise<MyInvitation[] | null> {
+  try {
+    return await read<MyInvitation[]>(await get('/invitations'));
+  } catch {
+    return null;
+  }
+}

@@ -1,9 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { z } from 'zod';
 import { ConfirmButton } from '@/components/confirm-button';
-import { Button, Checkbox, Notice } from '@/components/ui';
+import { Button, Checkbox, Notice, textLink } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useApiForm } from '@/lib/use-api-form';
 
@@ -16,10 +17,12 @@ const acceptFormSchema = z.object({
 
 export function InvitationActions({
   invitationId,
+  rulesHref,
   canAccept,
   attendanceThreshold,
 }: {
   invitationId: string;
+  rulesHref: string;
   canAccept: boolean;
   attendanceThreshold: number;
 }) {
@@ -43,7 +46,7 @@ export function InvitationActions({
       onConfirm={() => api(`/invitations/${invitationId}/decline`, { method: 'POST', body: {} })}
       onDone={() => router.refresh()}
     >
-      Yerin hemen yedek listedeki sıradaki kişiye geçer. Bu işlem geri alınamaz.
+      Bu etkinlikteki yerin hemen bırakılır ve başkasına verilebilir. Bu işlem geri alınamaz.
     </ConfirmButton>
   );
 
@@ -53,6 +56,13 @@ export function InvitationActions({
   return (
     <>
       <form onSubmit={onSubmit} method="post" noValidate className="grid gap-5">
+        <p>
+          Onaylamadan önce{' '}
+          <Link href={rulesHref} target="_blank" className={textLink}>
+            etkinlik kurallarını oku
+          </Link>{' '}
+          (yeni sekmede açılır).
+        </p>
         {error && <Notice tone="danger">{error.message}</Notice>}
         <Checkbox
           name="acceptRules"

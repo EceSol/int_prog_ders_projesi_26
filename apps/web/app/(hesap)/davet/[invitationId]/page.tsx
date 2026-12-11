@@ -86,6 +86,18 @@ function StatusBody({ invitation, signInHref }: { invitation: InvitationDetail; 
   );
   switch (invitation.status) {
     case 'accepted':
+      if (invitation.participantStatus && invitation.participantStatus !== 'active') {
+        return (
+          <>
+            <Notice tone="danger">
+              {invitation.participantStatus === 'left'
+                ? 'Daveti kabul etmiştin, sonra etkinlikten ayrıldın.'
+                : 'Daveti kabul etmiştin, sonra katılımın organizatör tarafından sonlandırıldı.'}
+            </Notice>
+            {panel}
+          </>
+        );
+      }
       return (
         <>
           <Notice tone="success">Katılımın onaylandı. Eğitim programı ve duyurular panelinde.</Notice>
@@ -102,7 +114,7 @@ function StatusBody({ invitation, signInHref }: { invitation: InvitationDetail; 
     case 'declined':
       return (
         <>
-          <Notice tone="success">Daveti reddettin. Yerin yedek listedeki sıradaki kişiye geçti.</Notice>
+          <Notice tone="success">Daveti reddettin; bu etkinlikteki yerin bırakıldı.</Notice>
           {panel}
         </>
       );
@@ -110,8 +122,8 @@ function StatusBody({ invitation, signInHref }: { invitation: InvitationDetail; 
       return (
         <>
           <Notice tone="danger">
-            Davetin yanıt süresi doldu; yerin yedek listedeki sıradaki kişiye geçti. Bir yanlışlık olduğunu
-            düşünüyorsan etkinliğin organizatörüne yaz.
+            Davetin yanıt süresi doldu; bu etkinlikteki yerin bırakıldı. Bir yanlışlık olduğunu düşünüyorsan
+            etkinliğin organizatörüne yaz.
           </Notice>
           {panel}
         </>
@@ -152,6 +164,7 @@ function StatusBody({ invitation, signInHref }: { invitation: InvitationDetail; 
       )}
       <InvitationActions
         invitationId={invitation.id}
+        rulesHref={`/etkinlik/${encodeURIComponent(invitation.eventSlug)}`}
         canAccept={invitation.signedInFully && !invitation.needsActivation}
         attendanceThreshold={invitation.attendanceThreshold}
       />
