@@ -13,7 +13,7 @@ import { AuditService } from '../../common/audit/audit.service.js';
 import { AppError, conflict, invalidState, notFound } from '../../common/errors/app-error.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { ENV, type Env } from '../../config/env.js';
-import { DB, type Db, type Tx } from '../../db/client.js';
+import { DB, type Db, type DbOrTx, type Tx } from '../../db/client.js';
 import {
   applications,
   applicationStatusHistory,
@@ -38,6 +38,7 @@ import {
   loadLimits,
   REMINDER_BEFORE_MS,
   responseDeadline,
+  unsentDue,
   waitlistOpen,
 } from './limits.js';
 
@@ -63,6 +64,9 @@ const dateText = new Intl.DateTimeFormat('tr-TR', {
  *   ilk yedek seçilir. SKIP LOCKED kullanılmaz; aynı anda açılan iki yer iki farklı yedeğe gider.
  * - Kilit sırası hep aynı: davet/başvuru → kontenjan → yedeğin başvurusu. Yedek tarafı yalnızca 'waitlisted' ve
  *   'selected' başvurulara dokunduğu için iki transaction birbirini karşılıklı beklemez.
+ * - Davet yalnızca yayındaki etkinlikte açılır; taslak ya da arşivdeki etkinlikte yer ayrılmaz, e-posta gitmez.
+ * - Davet e-postası gönderilmeden hemen önce davetin hâlâ geçerli olduğuna bakılır. SMTP kabul ettikten sonra
+ *   süreyi başlatan iş ayrı bir transaction'dadır; yarıda kalırsa zamanlı iş tamamlar (recoverResponseWindows).
  */
 @Injectable()
 export class AdmissionService implements OnModuleInit {
@@ -81,6 +85,9 @@ export class AdmissionService implements OnModuleInit {
     this.hooks.onAccepted([...INVITATION_TEMPLATES], (tx, delivery) =>
       this.startResponseWindow(tx, delivery),
     );
+    this.hooks.onBeforeSend([...INVITATION_TEMPLATES], (db, delivery) =>
+      this.invitationSendBlock(db, delivery.data),
+    );
   }
 
   // ---------------------------------------------------------------- sonuç açıklama
@@ -98,6 +105,9 @@ export class AdmissionService implements OnModuleInit {
         .where(and(eq(selectionLists.eventId, eventId), eq(selectionLists.status, 'final')))
         .for('update');
       if (!list) throw invalidState('Kesinleşmiş bir seçim listesi yok. Önce listeyi kesinleştir.');
+      if (!(await this.isPublished(tx, eventId))) {
+        throw invalidState('Etkinlik yayında değil; sonuçlar açıklanamaz.');
+      }
       if (immediately) {
         await tx
           .update(eventSettings)
@@ -147,7 +157,7 @@ export class AdmissionService implements OnModuleInit {
           }
         }
         invited += (await this.fillSeats(tx, who, eventId, category, l)).length;
-        await this.sendResultMails(tx, list.id, category, inCategory, l);
+        await this.sendResultMails(tx, list.id, category, l);
       }
       if (firstTime) {
         await this.audit.record(tx, who, {
@@ -162,17 +172,12 @@ export class AdmissionService implements OnModuleInit {
     });
   }
 
-  /** Yedeklere sıra numarası (panelden açıksa), reddedilenlere nazik ret. E-postalar tekilleştirilir. */
-  private async sendResultMails(
-    tx: Tx,
-    listId: string,
-    category: Category,
-    inCategory: { entry: typeof selectionEntries.$inferSelect; application: Application }[],
-    l: AdmissionLimits,
-  ) {
-    const waitlistOrder = inCategory
-      .filter(({ entry }) => entry.outcome === 'waitlisted')
-      .map(({ application }) => application.id);
+  /**
+   * Yedeklere sıra numarası (panelden açıksa), reddedilenlere nazik ret. E-postalar tekilleştirilir.
+   * Sıra, boş yerler doldurulduktan SONRA hâlâ yedekte bekleyenler arasından hesaplanır: listenin ilk yedeği
+   * davet edildiyse ikinci yedek "sıran: 1" okur.
+   */
+  private async sendResultMails(tx: Tx, listId: string, category: Category, l: AdmissionLimits) {
     const current = await tx
       .select({ id: applications.id, status: applications.status })
       .from(selectionEntries)
@@ -183,10 +188,12 @@ export class AdmissionService implements OnModuleInit {
           eq(selectionEntries.category, category),
           inArray(applications.status, ['waitlisted', 'rejected']),
         ),
-      );
+      )
+      .orderBy(asc(selectionEntries.rank));
+    let rank = 0;
     for (const application of current) {
-      const rank = waitlistOrder.indexOf(application.id) + 1;
       const waitlisted = application.status === 'waitlisted';
+      if (waitlisted) rank++;
       await this.mailApplicant(tx, application.id, {
         dedupeKey: `result:${application.id}:${application.status}`,
         template: waitlisted ? 'result_waitlisted' : 'result_rejected',
@@ -210,7 +217,6 @@ export class AdmissionService implements OnModuleInit {
         .where(and(eq(applications.id, applicationId), eq(applications.eventId, eventId)));
       if (!peek?.category) throw notFound('Başvuru');
       await this.assertPublished(tx, eventId);
-      const l = await loadLimits(tx, eventId);
       await this.lockQuota(tx, eventId, peek.category); // Kilit sırası: önce kontenjan, sonra başvuru.
       const application = await this.lockApplication(tx, applicationId, [
         'selected',
@@ -218,6 +224,7 @@ export class AdmissionService implements OnModuleInit {
         'expired',
       ]);
       if (!application) throw invalidState('Bu başvuru davet edilebilecek durumda değil.');
+      const l = await loadLimits(tx, eventId); // Saat, kilitler alındıktan sonra okunur.
       if (application.status !== 'selected' && !waitlistOpen(l)) {
         throw new AppError('DEADLINE_PASSED', WAITLIST_CLOSED);
       }
@@ -229,7 +236,8 @@ export class AdmissionService implements OnModuleInit {
   async inviteNext(actor: Actor, eventId: string, category: Category) {
     return this.db.transaction(async (tx) => {
       await this.assertPublished(tx, eventId);
-      const l = await loadLimits(tx, eventId);
+      await this.lockQuota(tx, eventId, category);
+      const l = await loadLimits(tx, eventId); // Saat, kilit alındıktan sonra okunur.
       if (!waitlistOpen(l)) throw new AppError('DEADLINE_PASSED', WAITLIST_CLOSED);
       const [invitation] = await this.fillSeats(tx, actor, eventId, category, l, { force: true, limit: 1 });
       if (invitation) return invitation;
@@ -256,6 +264,8 @@ export class AdmissionService implements OnModuleInit {
   ): Promise<Invitation[]> {
     if (!options.force && !l.autoInviteWaitlist) return [];
     if (!waitlistOpen(l)) return [];
+    // Arşivlenmiş (ya da taslağa dönmüş) etkinlikte yer açılsa da yeni davet çıkmaz.
+    if (!(await this.isPublished(tx, eventId))) return [];
     const quota = await this.lockQuota(tx, eventId, category);
     const invited: Invitation[] = [];
     let free = quota.capacity - quota.occupied;
@@ -295,6 +305,9 @@ export class AdmissionService implements OnModuleInit {
   private async invite(tx: Tx, who: Who, application: Application, l: AdmissionLimits, reason?: string) {
     const category = application.category;
     if (!category) throw invalidState('Başvurunun kategorisi yok.');
+    if (!(await this.isPublished(tx, application.eventId))) {
+      throw invalidState('Etkinlik yayında değil; davet açılamaz.');
+    }
     const [seat] = await tx
       .update(categoryQuotas)
       .set({ occupied: sql`${categoryQuotas.occupied} + 1` })
@@ -322,7 +335,7 @@ export class AdmissionService implements OnModuleInit {
       })
       .returning();
     if (!invitation) throw new Error('Davet kaydı dönmedi');
-    await this.sendInvitationMail(tx, invitation, application, l, 1);
+    await this.sendInvitationMail(tx, invitation, application, 1);
     await this.audit.record(tx, who, {
       action: 'invitation.created',
       entityType: 'invitation',
@@ -336,13 +349,13 @@ export class AdmissionService implements OnModuleInit {
 
   /**
    * Parolası olmayan kişiye aktivasyon bağlantılı davet gider (önce parolasını belirler); önceki yıllardan
-   * hesabı olana yeni hesap açılmaz, giriş bağlantısı gider.
+   * hesabı olana yeni hesap açılmaz, giriş bağlantısı gider. E-postada süre "X saat" diye yazılmaz: süre
+   * gönderim anında başlar ve son yanıt tarihine göre kısalabilir; kesin son an davet sayfasında görünür.
    */
   private async sendInvitationMail(
     tx: Tx,
     invitation: Invitation,
     application: Application,
-    l: AdmissionLimits,
     sequence: number,
   ) {
     const [user] = await tx
@@ -355,14 +368,17 @@ export class AdmissionService implements OnModuleInit {
       data: {
         invitationId: invitation.id,
         category: CATEGORY_LABELS[application.category!],
-        hours: l.invitationHours,
         url: this.url(`/davet/${invitation.id}`),
       },
     });
   }
 
-  /** Davet e-postası SMTP'ye kabul ettirildi: onay süresi şimdi başlar, hatırlatma zamanlanır. */
-  private async startResponseWindow(tx: Tx, delivery: AcceptedDelivery) {
+  /**
+   * Davet e-postası SMTP'ye kabul ettirildi: onay süresi kabul anında başlar, hatırlatma zamanlanır.
+   * E-posta son yanıt anından sonra kabul edildiyse süre başlamaz; davet zamanlı işte kapanır. Böylece kuyrukta
+   * gecikmiş bir e-posta, süresi dolmuş daveti yeniden yanıtlanabilir yapamaz.
+   */
+  private async startResponseWindow(tx: Tx, delivery: Pick<AcceptedDelivery, 'data' | 'acceptedAt'>) {
     const invitationId = delivery.data.invitationId;
     if (typeof invitationId !== 'string') return;
     const [invitation] = await tx
@@ -374,9 +390,54 @@ export class AdmissionService implements OnModuleInit {
       .for('update');
     if (!invitation) return; // Süre zaten başlamış (yeniden gönderim) ya da davet kapanmış.
     const l = await loadLimits(tx, invitation.eventId);
-    const expiresAt = responseDeadline(l);
-    await tx.update(invitations).set({ sentAt: l.now, expiresAt }).where(eq(invitations.id, invitation.id));
+    const sentAt = delivery.acceptedAt;
+    if (unsentDue(l, sentAt)) return;
+    const expiresAt = responseDeadline(l, sentAt);
+    await tx.update(invitations).set({ sentAt, expiresAt }).where(eq(invitations.id, invitation.id));
     await this.scheduleReminder(tx, { ...invitation, expiresAt }, l.now);
+  }
+
+  /** Gönderimden hemen önce: davet hâlâ açık mı? Değilse nedenini döner, e-posta gitmez. */
+  private async invitationSendBlock(db: DbOrTx, data: Record<string, unknown>): Promise<string | null> {
+    const invitationId = data.invitationId;
+    if (typeof invitationId !== 'string') return null;
+    const [row] = await db
+      .select({ invitation: invitations, eventStatus: events.status })
+      .from(invitations)
+      .innerJoin(events, eq(events.id, invitations.eventId))
+      .where(eq(invitations.id, invitationId));
+    if (!row || row.invitation.status !== 'pending') return 'Davet artık açık değil; e-posta gönderilmedi.';
+    if (row.eventStatus !== 'published') return 'Etkinlik yanıt kabul etmiyor; e-posta gönderilmedi.';
+    if (invitationDue(row.invitation, await loadLimits(db, row.invitation.eventId))) {
+      return 'Davetin yanıt süresi doldu; e-posta gönderilmedi.';
+    }
+    return null;
+  }
+
+  /**
+   * E-postası kabul edildiği hâlde süresi başlamamış davetler (e-posta sonrası iş yarıda kaldıysa). Süre,
+   * e-postanın gerçekten kabul edildiği andan başlatılır.
+   */
+  async recoverResponseWindows() {
+    const stuck = await this.db
+      .select({ data: emailDeliveries.data, acceptedAt: emailDeliveries.acceptedAt })
+      .from(invitations)
+      .innerJoin(
+        emailDeliveries,
+        and(
+          inArray(emailDeliveries.templateKey, [...INVITATION_TEMPLATES]),
+          eq(emailDeliveries.status, 'accepted'),
+          sql`${emailDeliveries.data} ->> 'invitationId' = ${invitations.id}::text`,
+        ),
+      )
+      .where(and(eq(invitations.status, 'pending'), isNull(invitations.sentAt)))
+      .orderBy(asc(emailDeliveries.acceptedAt));
+    for (const { data, acceptedAt } of stuck) {
+      if (!acceptedAt) continue;
+      await this.safely('Davet süresi başlatılamadı', () =>
+        this.db.transaction((tx) => this.startResponseWindow(tx, { data, acceptedAt })),
+      );
+    }
   }
 
   private async scheduleReminder(tx: Tx, invitation: Invitation, now: Date) {
@@ -436,7 +497,7 @@ export class AdmissionService implements OnModuleInit {
       if (last === 'queued' || last === 'sending') {
         throw invalidState('Davet e-postası zaten gönderilmeyi bekliyor.');
       }
-      await this.sendInvitationMail(tx, invitation, application, l, deliveries.length + 1);
+      await this.sendInvitationMail(tx, invitation, application, deliveries.length + 1);
       await this.audit.record(tx, actor, {
         action: 'invitation.resent',
         entityType: 'invitation',
@@ -598,14 +659,14 @@ export class AdmissionService implements OnModuleInit {
   /** Yedek kesim tarihi geçti: kalan yedekler "kontenjan doldu" olur ve bilgilendirilir. */
   async closeWaitlist(eventId: string) {
     await this.db.transaction(async (tx) => {
-      const l = await loadLimits(tx, eventId);
-      if (!l.waitlistCutoff || l.now < l.waitlistCutoff) return;
       const waiting = await tx
         .select()
         .from(applications)
         .where(and(eq(applications.eventId, eventId), eq(applications.status, 'waitlisted')))
         .for('update');
       if (waiting.length === 0) return;
+      const l = await loadLimits(tx, eventId); // Saat, kilitten sonra okunur.
+      if (!l.waitlistCutoff || l.now < l.waitlistCutoff) return;
       for (const application of waiting) {
         await this.transition(
           tx,
@@ -648,6 +709,8 @@ export class AdmissionService implements OnModuleInit {
     for (const { eventId } of due) {
       await this.safely('Sonuç açıklanamadı', () => this.publish(null, eventId, false));
     }
+
+    await this.recoverResponseWindows(); // Önce: e-postası gitmiş davet "hiç gönderilmedi" diye kapanmasın.
 
     const expiring = await this.db
       .select({ id: invitations.id })
@@ -842,6 +905,17 @@ export class AdmissionService implements OnModuleInit {
     if (!row || row.application.applicantId !== actor.userId) throw notFound('Davet');
     if (row.eventStatus !== 'published') throw invalidState('Bu etkinlik artık yanıt kabul etmiyor.');
     return row;
+  }
+
+  /**
+   * Etkinlik yayında mı? Satır bilerek kilitlenmez: etkinlik modülü önce etkinliği sonra kontenjanı kilitler,
+   * burada ise kontenjan çoktan kilitli olabilir; ters sıra kilitlenmeye yol açar. Arşivleme ile aynı anda
+   * açılan nadir bir davet zararsızdır: yanıt kabul edilmez (lockOwnInvitation), e-postası gitmez
+   * (invitationSendBlock), süresi dolunca yeri bırakılır ve arşivdeki etkinlikte yerine kimse çağrılmaz.
+   */
+  private async isPublished(tx: Tx, eventId: string) {
+    const [event] = await tx.select({ status: events.status }).from(events).where(eq(events.id, eventId));
+    return event?.status === 'published';
   }
 
   private async assertPublished(tx: Tx, eventId: string) {

@@ -54,13 +54,17 @@ Bağlantı 30 dakika geçerli ve yalnızca bir kez kullanılabilir.`,
 
 {{ eventName }} için {{ category }} kategorisinde seçildin. Tebrikler!
 
-Daveti yanıtlamak için önce hesabını etkinleştir: parolanı belirle, sonra katılıp katılmayacağını bildir.
+Daveti yanıtlamak için önce hesabını etkinleştir, yani parolanı belirle:
 
 {{ link }}
 
-Yanıt süren {{ hours }} saat ve bu e-postanın gönderildiği anda başladı. Süre içinde yanıt vermezsen yerin
-yedek listedeki sıradaki kişiye geçer. Bağlantı yalnızca bir kez kullanılabilir; süresi geçerse giriş sayfasındaki
-"Parolamı unuttum" bağlantısıyla yenisini isteyebilirsin.`,
+Sonra giriş yapıp katılıp katılmayacağını davet sayfanda bildir:
+
+{{ url }}
+
+Yanıt süren bu e-postanın gönderildiği anda başladı; son yanıt zamanı davet sayfanda yazar. Süre içinde yanıt
+vermezsen yerin yedek listedeki sıradaki kişiye geçer. Etkinleştirme bağlantısı yalnızca bir kez kullanılabilir;
+süresi geçerse etkinliğin organizatöründen davet e-postasını yeniden göndermesini iste.`,
     link: { purpose: 'account_activation', path: '/hesap/etkinlestir' },
   },
   invitation: {
@@ -70,12 +74,12 @@ yedek listedeki sıradaki kişiye geçer. Bağlantı yalnızca bir kez kullanıl
 
 {{ eventName }} için {{ category }} kategorisinde seçildin. Tebrikler!
 
-Hesabınla giriş yapıp katılıp katılmayacağını bildir:
+Hesabınla giriş yapıp katılıp katılmayacağını davet sayfanda bildir:
 
 {{ url }}
 
-Yanıt süren {{ hours }} saat ve bu e-postanın gönderildiği anda başladı. Süre içinde yanıt vermezsen yerin
-yedek listedeki sıradaki kişiye geçer.`,
+Yanıt süren bu e-postanın gönderildiği anda başladı; son yanıt zamanı davet sayfanda yazar. Süre içinde yanıt
+vermezsen yerin yedek listedeki sıradaki kişiye geçer.`,
   },
   invitation_reminder: {
     label: 'Davet hatırlatması',

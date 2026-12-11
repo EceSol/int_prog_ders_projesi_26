@@ -5,7 +5,11 @@ import { eventSettings, eventStages } from '../../db/schema/index.js';
 
 const HOUR = 3_600_000;
 
-/** Davet kurallarını belirleyen ayarlar ve veritabanı saati. Bütün süre karşılaştırmaları bu saatle yapılır. */
+/**
+ * Davet kurallarını belirleyen ayarlar ve veritabanı saati. Bütün süre karşılaştırmaları bu saatle yapılır.
+ * Saat clock_timestamp(): now() transaction başındaki saattir; kilit beklerken geçen süreyi görmez. Bu yüzden
+ * süreye bağlı karar veren yer bu fonksiyonu gereken kilitleri aldıktan SONRA çağırır.
+ */
 export interface AdmissionLimits {
   now: Date;
   invitationHours: number;
@@ -25,7 +29,7 @@ export async function loadLimits(db: DbOrTx, eventId: string): Promise<Admission
     .select({
       settings: eventSettings,
       trainingStartsAt: eventStages.startsAt,
-      now: sql<string>`now()`.mapWith((value: string | Date) => new Date(value)),
+      now: sql<string>`clock_timestamp()`.mapWith((value: string | Date) => new Date(value)),
     })
     .from(eventSettings)
     .leftJoin(
@@ -65,17 +69,27 @@ export function invitationDue(
 ): boolean {
   if (invitation.status !== 'pending') return false;
   if (invitation.expiresAt) return invitation.expiresAt <= l.now;
-  return invitation.sentAt === null && l.lastResponse !== null && l.lastResponse <= l.now;
+  return invitation.sentAt === null && unsentDue(l);
 }
 
+/** Gönderilemeyen davetin üst sınırı: son yanıt anı geçtiyse e-posta artık gitmez, gitse de süre başlamaz. */
+export function unsentDue(l: AdmissionLimits, at: Date = l.now): boolean {
+  return l.lastResponse !== null && l.lastResponse <= at;
+}
+
+/** Davet süresi en az yanıt süresi kadardır; ayarda daha kısa yazılmışsa en az süre geçerli olur. */
+export const invitationHoursOf = (l: AdmissionLimits) => Math.max(l.invitationHours, l.minResponseHours);
+
 /**
- * Yanıt süresinin bittiği an. Süre e-postanın kabul edildiği an başlar; son yanıt tarihini aşmaz ama
- * gecikmeli giden e-postada kişiye en az yanıt süresi kadar zaman tanınır (e-posta yüzünden hak kaybı olmaz).
+ * Yanıt süresinin bittiği an. Süre e-postanın kabul edildiği an (`from`) başlar; son yanıt tarihini aşmaz ama
+ * son yanıt tarihinden önce gecikmeli giden e-postada kişiye en az yanıt süresi kadar zaman tanınır
+ * (e-posta yüzünden hak kaybı olmaz). Son yanıt tarihinden sonra kabul edilen e-postada süre hiç başlamaz
+ * (bkz. unsentDue); bu fonksiyon o durumda çağrılmaz.
  */
-export function responseDeadline(l: AdmissionLimits): Date {
-  const full = l.now.getTime() + l.invitationHours * HOUR;
+export function responseDeadline(l: AdmissionLimits, from: Date = l.now): Date {
+  const full = from.getTime() + invitationHoursOf(l) * HOUR;
   if (!l.lastResponse) return new Date(full);
-  const floor = l.now.getTime() + l.minResponseHours * HOUR;
+  const floor = from.getTime() + l.minResponseHours * HOUR;
   return new Date(Math.min(full, Math.max(l.lastResponse.getTime(), floor)));
 }
 

@@ -36,15 +36,34 @@ export class MailProcessor {
   async process({ deliveryId }: { deliveryId: string }, attempt: JobAttempt): Promise<void> {
     const delivery = await this.claim(deliveryId);
     if (!delivery) return;
+    // Kuyrukta beklerken geçerliliğini yitiren e-posta gitmez (ör. davet bu arada reddedildi ya da süresi doldu).
+    const skip = await this.hooks.skipReason(this.db, delivery);
+    if (skip) {
+      await this.finish(this.db, delivery.id, { status: 'failed', lastError: skip });
+      return;
+    }
     const { tokenId, failure } = await this.deliver(delivery);
 
     if (!failure) {
       // Bu yazma başarısız olursa kayıt 'sending' kalır ve "belirsiz"e düşer; giden e-posta yeniden gönderilmez.
-      await this.db.transaction(async (tx) => {
+      const acceptedAt = await this.db.transaction(async (tx) => {
         if (tokenId) await this.tokens.supersedeOlder(tx, tokenId);
-        await this.finish(tx, delivery.id, { status: 'accepted', acceptedAt: new Date(), lastError: null });
-        await this.hooks.runAccepted(tx, delivery.templateKey, delivery);
+        const [row] = await tx
+          .update(emailDeliveries)
+          .set({ status: 'accepted', acceptedAt: sql`clock_timestamp()`, lastError: null })
+          .where(eq(emailDeliveries.id, delivery.id))
+          .returning({ acceptedAt: emailDeliveries.acceptedAt });
+        return row?.acceptedAt ?? new Date();
       });
+      // Ayrı transaction: kanca hata verirse "kabul edildi" kaydı geri alınmaz, e-posta yeniden gönderilmez.
+      // Eksik kalan iş (ör. davet süresinin başlaması) ilgili modülün zamanlı işinde tamamlanır.
+      try {
+        await this.db.transaction((tx) =>
+          this.hooks.runAccepted(tx, delivery.templateKey, { ...delivery, acceptedAt }),
+        );
+      } catch (error) {
+        this.logger.error({ err: error, deliveryId: delivery.id }, 'E-posta sonrası iş yapılamadı');
+      }
       return;
     }
 
@@ -157,11 +176,7 @@ export class MailProcessor {
     return `<${delivery.id}@${new URL(this.env.APP_URL).hostname}>`;
   }
 
-  private async finish(
-    db: DbOrTx,
-    id: string,
-    values: Partial<Pick<Delivery, 'status' | 'acceptedAt' | 'lastError'>>,
-  ) {
+  private async finish(db: DbOrTx, id: string, values: Partial<Pick<Delivery, 'status' | 'lastError'>>) {
     await db.update(emailDeliveries).set(values).where(eq(emailDeliveries.id, id));
   }
 }
