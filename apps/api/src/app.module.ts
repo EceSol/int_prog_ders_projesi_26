@@ -13,6 +13,7 @@ import { ErrorFilter } from './common/errors/error.filter.js';
 import { ENV, type Env } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
+import { AdmissionModule } from './modules/admission/admission.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { EventsModule } from './modules/events/events.module.js';
 import { FilesModule } from './modules/files/files.module.js';
@@ -57,6 +58,7 @@ const core = (env: Env) => [
   AuthModule,
   MailModule,
   FilesModule,
+  AdmissionModule,
 ];
 
 @Module({})
