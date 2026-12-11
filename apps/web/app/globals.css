@@ -78,6 +78,10 @@
   button:not(:disabled) {
     cursor: pointer;
   }
+  /* Tema renkli sayfalarda odak çizgisi, o bölgenin yazı rengini alır: her zeminde görünür kalır. */
+  [data-site] :focus-visible {
+    outline-color: currentColor;
+  }
 }
 
 /* Dokunmamış kısımda çözgü ipleri görünür. */

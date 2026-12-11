@@ -26,6 +26,14 @@ export default async function PanelLayout({ children }: { children: ReactNode })
           >
             {SITE_NAME}
           </Link>
+          {me.isAdmin && (
+            <Link
+              href="/panel/yonetim"
+              className="font-semibold outline-offset-4 focus-visible:outline-knot-yellow"
+            >
+              Yönetim
+            </Link>
+          )}
           <span className="max-w-56 truncate text-knot-mist">{me.name}</span>
           <SignOutButton />
         </div>

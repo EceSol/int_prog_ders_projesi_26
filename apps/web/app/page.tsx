@@ -25,7 +25,11 @@ export default async function HomePage() {
               {items.map((event) => (
                 <li key={event.slug} className="py-5">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-                    <h3 className="text-xl font-semibold">{event.name}</h3>
+                    <h3 className="text-xl font-semibold">
+                      <Link href={`/etkinlik/${event.slug}`} className={textLink}>
+                        {event.name}
+                      </Link>
+                    </h3>
                     <span className="text-ink-soft">
                       {event.year}
                       {event.status === 'archived' && ' · Arşiv'}
