@@ -220,6 +220,12 @@ function sectionBody(key: SectionKey, site: SiteData): ReactNode {
  */
 export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'public' | 'preview' }) {
   const layout = LAYOUT[site.theme.layout];
+  // Başvuru bağlantısı yalnızca başvuru sürerken ve etkinlik yayındayken görünür (saat sunucununkidir).
+  const applying =
+    site.status === 'published' &&
+    describeStages(site.stages, site.now).some(
+      (row) => row.stage === 'application' && row.progress === 'current',
+    );
   return (
     <div
       id="site-theme"
@@ -237,6 +243,16 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
           </p>
           <h1 className={`mt-1 wrap-anywhere ${layout.title}`}>{site.name}</h1>
           {site.location && <p className="mt-2 text-lg wrap-anywhere">{site.location}</p>}
+          {applying && (
+            <p className="mt-6">
+              <Link
+                href={`/basvuru?etkinlik=${encodeURIComponent(site.slug)}`}
+                className="inline-flex min-h-12 items-center rounded-control bg-(--t-accent) px-6 text-lg font-bold text-(--t-on-accent) underline-offset-4 hover:underline"
+              >
+                Başvur
+              </Link>
+            </p>
+          )}
           <div aria-hidden="true" className="mt-6 h-1.5 w-20 bg-(--t-accent)" />
         </div>
       </header>
