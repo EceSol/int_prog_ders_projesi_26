@@ -20,6 +20,12 @@ const envSchema = z
     SMTP_PASSWORD: z.string().optional(),
     MAIL_FROM: z.string().default('Game Jam <no-reply@localhost>'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    /** Yüklenen dosyaların klasörü. Web sunucusunun sunduğu klasörlerin dışında olmalı. */
+    STORAGE_DIR: z.string().default('./storage'),
+    CLAMAV_HOST: z.string().default('localhost'),
+    CLAMAV_PORT: z.coerce.number().int().default(3310),
+    /** Virüs imzaları bundan eskiyse tarama yapılmaz, dosya karantinada bekler. */
+    CLAMAV_MAX_SIGNATURE_AGE_HOURS: z.coerce.number().int().min(1).default(48),
   })
   .refine((env) => env.NODE_ENV !== 'production' || env.APP_URL.startsWith('https://'), {
     path: ['APP_URL'],

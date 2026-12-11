@@ -15,6 +15,7 @@ import { DatabaseModule } from './db/database.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { EventsModule } from './modules/events/events.module.js';
+import { FilesModule } from './modules/files/files.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { MailModule } from './modules/mail/mail.module.js';
 
@@ -55,6 +56,7 @@ const core = (env: Env) => [
   CommonModule,
   AuthModule,
   MailModule,
+  FilesModule,
 ];
 
 @Module({})

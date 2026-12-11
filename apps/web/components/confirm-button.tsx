@@ -42,19 +42,19 @@ export function ConfirmButton({
   async function confirm() {
     setPending(true);
     setError(undefined);
+    let succeeded = false;
     try {
-      const result = await onConfirm();
-      if (!result.ok) {
-        setError(result.error.message);
-        return;
-      }
-      dialog.current?.close();
-      onDone?.();
+      const result = await onConfirm(); // api() en geç 30 sn'de döner: pencere takılı kalmaz.
+      if (result.ok) succeeded = true;
+      else setError(result.error.message);
     } catch {
       setError('Bir şeyler ters gitti. Biraz sonra yeniden dene.');
     } finally {
       setPending(false);
     }
+    if (!succeeded) return;
+    dialog.current?.close();
+    onDone?.(); // Buradaki bir hata istek hatası gibi gösterilmez, olduğu gibi yukarı çıkar.
   }
 
   return (

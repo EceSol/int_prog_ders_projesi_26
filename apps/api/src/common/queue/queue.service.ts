@@ -8,12 +8,17 @@ import type { Tx } from '../../db/client.js';
 export interface Jobs {
   'email.send': { deliveryId: string };
   'email.close-abandoned': Record<string, never>;
+  'file.scan': { fileId: string };
+  'file.retry-failed': Record<string, never>;
 }
 export type JobName = keyof Jobs;
 
 const QUEUES: Record<JobName, { retryLimit: number; retryDelay: number; retryBackoff: boolean }> = {
   'email.send': { retryLimit: 6, retryDelay: 30, retryBackoff: true },
   'email.close-abandoned': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
+  // Tarayıcı geçici olarak kapalıysa (imza güncellemesi, yeniden başlatma) dosya karantinada bekler, iş yeniden denenir.
+  'file.scan': { retryLimit: 8, retryDelay: 60, retryBackoff: true },
+  'file.retry-failed': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
 };
 
 /** Koşul: bu kayıt için kuyrukta bekleyen, süren ya da yeniden denenecek bir iş var. */
