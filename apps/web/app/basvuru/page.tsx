@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { EmptyState, buttonClass, textLink } from '@/components/ui';
 import { APPLICANT_STATUS_TEXT } from '@/lib/labels';
-import { getApplicantOverview, getMe, listApplicantEvents } from '@/lib/server-api';
+import { type ApplicantEvent, getApplicantOverview, getMe, listApplicantEvents } from '@/lib/server-api';
 import { formatDateTime } from '@/lib/time';
 import { RequestLinkForm } from './request-link-form';
 
 export const metadata: Metadata = { title: 'Başvuru' };
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function ApplyPage({
   searchParams,
@@ -22,6 +23,23 @@ export default async function ApplyPage({
   if (!me || !overview) {
     // Adres hem etkinliğin kimliğiyle hem kısa adıyla gelebilir (etkinlik sayfasındaki "Başvur" bağlantısı kısa adı taşır).
     const initial = events.find((event) => event.id === wanted || event.slug === wanted);
+    // Arşivlenen etkinlikler açık etkinlik listesinde yoktur; başvurusu olan biri oturumu bitince buraya
+    // başvuru adresiyle (etkinlik kimliği) döner. API, mevcut başvuru sahibine arşivde de bağlantı gönderir.
+    const archived: ApplicantEvent[] =
+      !initial && wanted && UUID.test(wanted)
+        ? [
+            {
+              id: wanted.toLowerCase(),
+              slug: wanted,
+              name: 'Daha önce başvurduğun etkinlik',
+              year: 0,
+              state: 'closed',
+              endsAt: '',
+              emailDomains: [],
+            },
+          ]
+        : [];
+    const choices = [...archived, ...events];
     return (
       <>
         <h1 className="text-3xl font-bold tracking-tight">Başvuru</h1>
@@ -29,7 +47,7 @@ export default async function ApplyPage({
           Başvurmak ya da başvurunun durumunu görmek için parola gerekmez. Okul e-postanı yaz, sana tek
           kullanımlık bir giriş bağlantısı gönderelim.
         </p>
-        {events.length === 0 ? (
+        {choices.length === 0 ? (
           <div className="mt-8">
             <EmptyState title="Şu an başvuruya açık bir etkinlik yok">
               Başvurular açıldığında burada görünür. Etkinlikleri{' '}
@@ -40,7 +58,7 @@ export default async function ApplyPage({
             </EmptyState>
           </div>
         ) : (
-          <RequestLinkForm events={events} initialEventId={initial?.id} />
+          <RequestLinkForm events={choices} initialEventId={initial?.id ?? archived[0]?.id} />
         )}
       </>
     );

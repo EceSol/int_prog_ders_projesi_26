@@ -151,116 +151,123 @@ export function FormBuilder({ eventId, initial }: { eventId: string; initial: Fo
 
   return (
     <div className="grid gap-6">
-      {rows.length === 0 ? (
-        <EmptyState title="Henüz soru yok">Aşağıdaki düğmeyle ilk soruyu ekle.</EmptyState>
-      ) : (
-        <ol className="grid gap-6">
-          {rows.map((row, index) => {
-            const err = (name: string) => errors[`fields.${index}.${name}`];
-            const choice = CHOICE_FIELD_TYPES.includes(row.type);
-            return (
-              <li key={row.uid} className="grid gap-4 rounded-control border border-line p-4 sm:p-5">
-                <p className="font-bold">Soru {index + 1}</p>
-                <Field
-                  name={`label-${row.uid}`}
-                  label="Soru"
-                  value={row.label}
-                  onChange={(event) => update(row.uid, { label: event.target.value })}
-                  onBlur={() => {
-                    if (!row.key) update(row.uid, { key: keyFrom(row.label) });
-                  }}
-                  error={err('label')}
-                />
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Select
-                    name={`type-${row.uid}`}
-                    label="Yanıt türü"
-                    options={TYPE_OPTIONS}
-                    value={row.type}
-                    onChange={(event) => update(row.uid, { type: event.target.value as FormFieldType })}
-                    error={err('type')}
-                  />
+      {/* Kayıt sürerken sorular değiştirilemez: gönderilen taslakla ekrandaki bir daha ayrışmasın. */}
+      <fieldset
+        disabled={busy !== undefined}
+        aria-busy={busy !== undefined}
+        className="m-0 grid min-w-0 gap-6 border-0 p-0"
+      >
+        {rows.length === 0 ? (
+          <EmptyState title="Henüz soru yok">Aşağıdaki düğmeyle ilk soruyu ekle.</EmptyState>
+        ) : (
+          <ol className="grid gap-6">
+            {rows.map((row, index) => {
+              const err = (name: string) => errors[`fields.${index}.${name}`];
+              const choice = CHOICE_FIELD_TYPES.includes(row.type);
+              return (
+                <li key={row.uid} className="grid gap-4 rounded-control border border-line p-4 sm:p-5">
+                  <p className="font-bold">Soru {index + 1}</p>
                   <Field
-                    name={`key-${row.uid}`}
-                    label="Anahtar"
-                    value={row.key}
-                    onChange={(event) => update(row.uid, { key: event.target.value })}
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    hint="Yanıtın saklandığı ad: küçük harf, rakam ve alt çizgi."
-                    error={err('key')}
+                    name={`label-${row.uid}`}
+                    label="Soru"
+                    value={row.label}
+                    onChange={(event) => update(row.uid, { label: event.target.value })}
+                    onBlur={() => {
+                      if (!row.key) update(row.uid, { key: keyFrom(row.label) });
+                    }}
+                    error={err('label')}
                   />
-                </div>
-                {choice && (
-                  <TextArea
-                    name={`options-${row.uid}`}
-                    label="Seçenekler"
-                    rows={4}
-                    value={row.options}
-                    onChange={(event) => update(row.uid, { options: event.target.value })}
-                    hint="Her satıra bir seçenek yaz (en az iki)."
-                    error={err('options')}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Select
+                      name={`type-${row.uid}`}
+                      label="Yanıt türü"
+                      options={TYPE_OPTIONS}
+                      value={row.type}
+                      onChange={(event) => update(row.uid, { type: event.target.value as FormFieldType })}
+                      error={err('type')}
+                    />
+                    <Field
+                      name={`key-${row.uid}`}
+                      label="Anahtar"
+                      value={row.key}
+                      onChange={(event) => update(row.uid, { key: event.target.value })}
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      hint="Yanıtın saklandığı ad: küçük harf, rakam ve alt çizgi."
+                      error={err('key')}
+                    />
+                  </div>
+                  {choice && (
+                    <TextArea
+                      name={`options-${row.uid}`}
+                      label="Seçenekler"
+                      rows={4}
+                      value={row.options}
+                      onChange={(event) => update(row.uid, { options: event.target.value })}
+                      hint="Her satıra bir seçenek yaz (en az iki)."
+                      error={err('options')}
+                    />
+                  )}
+                  <Field
+                    name={`help-${row.uid}`}
+                    label="Açıklama (isteğe bağlı)"
+                    value={row.helpText}
+                    onChange={(event) => update(row.uid, { helpText: event.target.value })}
+                    error={err('helpText')}
                   />
-                )}
-                <Field
-                  name={`help-${row.uid}`}
-                  label="Açıklama (isteğe bağlı)"
-                  value={row.helpText}
-                  onChange={(event) => update(row.uid, { helpText: event.target.value })}
-                  error={err('helpText')}
-                />
-                <Checkbox
-                  name={`required-${row.uid}`}
-                  label="Yanıtlamak zorunlu"
-                  checked={row.required}
-                  onChange={(event) => update(row.uid, { required: event.target.checked })}
-                />
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    className="px-3"
-                    disabled={index === 0}
-                    aria-label={`Soru ${index + 1}: yukarı taşı`}
-                    onClick={() => move(index, -1)}
-                  >
-                    Yukarı
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    className="px-3"
-                    disabled={index === rows.length - 1}
-                    aria-label={`Soru ${index + 1}: aşağı taşı`}
-                    onClick={() => move(index, 1)}
-                  >
-                    Aşağı
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    className="px-3"
-                    aria-label={`Soru ${index + 1}: kaldır`}
-                    onClick={() => setRows((current) => current.filter((item) => item.uid !== row.uid))}
-                  >
-                    Kaldır
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {errors.fields && rows.length > MAX_FORM_FIELDS && <Notice tone="danger">{errors.fields}</Notice>}
-
-      <div>
-        <Button type="button" variant="quiet" onClick={add} disabled={rows.length >= MAX_FORM_FIELDS}>
-          Soru ekle
-        </Button>
-        {rows.length >= MAX_FORM_FIELDS && (
-          <p className="mt-2 text-ink-soft">En fazla {MAX_FORM_FIELDS} soru eklenebilir.</p>
+                  <Checkbox
+                    name={`required-${row.uid}`}
+                    label="Yanıtlamak zorunlu"
+                    checked={row.required}
+                    onChange={(event) => update(row.uid, { required: event.target.checked })}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="quiet"
+                      className="px-3"
+                      disabled={index === 0}
+                      aria-label={`Soru ${index + 1}: yukarı taşı`}
+                      onClick={() => move(index, -1)}
+                    >
+                      Yukarı
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="quiet"
+                      className="px-3"
+                      disabled={index === rows.length - 1}
+                      aria-label={`Soru ${index + 1}: aşağı taşı`}
+                      onClick={() => move(index, 1)}
+                    >
+                      Aşağı
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="quiet"
+                      className="px-3"
+                      aria-label={`Soru ${index + 1}: kaldır`}
+                      onClick={() => setRows((current) => current.filter((item) => item.uid !== row.uid))}
+                    >
+                      Kaldır
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
         )}
-      </div>
+        {errors.fields && rows.length > MAX_FORM_FIELDS && <Notice tone="danger">{errors.fields}</Notice>}
+
+        <div>
+          <Button type="button" variant="quiet" onClick={add} disabled={rows.length >= MAX_FORM_FIELDS}>
+            Soru ekle
+          </Button>
+          {rows.length >= MAX_FORM_FIELDS && (
+            <p className="mt-2 text-ink-soft">En fazla {MAX_FORM_FIELDS} soru eklenebilir.</p>
+          )}
+        </div>
+      </fieldset>
 
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       <div className="flex flex-wrap gap-3">

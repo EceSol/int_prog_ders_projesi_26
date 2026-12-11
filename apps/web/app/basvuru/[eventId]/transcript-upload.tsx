@@ -1,19 +1,24 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Notice, textLink } from '@/components/ui';
 import { FILE_SCAN_LABELS, formatBytes } from '@/lib/labels';
 import type { ApplicationView } from '@/lib/server-api';
 import { uploadFile } from '@/lib/upload';
 
 const MAX_BYTES = 10 * 1024 * 1024;
+/** Tarama sürerken durum bu aralıkla yenilenir; en fazla MAX_CHECKS kez (≈ 3 dakika), sonra elle yenilenir. */
+const CHECK_EVERY_MS = 4000;
+const MAX_CHECKS = 45;
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg';
 
 /**
  * Transkript yükleme: dosya seçilir, "Yükle" ile ilerleme çubuğuyla gönderilir. Yüklenen dosya güvenlik
  * taramasından geçene kadar "taranıyor" görünür; başvuru taranmadan da gönderilebilir, organizatör taramadan
  * sonra inceler. Form alanlarından bağımsızdır: yazdıkların yüklemeyle kaybolmaz.
+ * Tarama sürerken durum birkaç saniyede bir yenilenir (router.refresh yalnızca sunucu verisini tazeler, formdaki
+ * yazılanlara dokunmaz): reddedilen dosya, değiştirme süresi işlerken fark edilmeden kalmaz.
  */
 export function TranscriptUpload({
   eventId,
@@ -33,6 +38,26 @@ export function TranscriptUpload({
   const [percent, setPercent] = useState<number>();
   const [message, setMessage] = useState<{ tone: 'danger' | 'success'; text: string }>();
   const pending = percent !== undefined;
+  const scanning = transcript?.status === 'quarantined';
+  // Vazgeçilen dosyanın kimliği: yeni dosya yüklenince (kimlik değişince) yoklama yeniden başlar.
+  const [gaveUpOn, setGaveUpOn] = useState<string>();
+  const transcriptId = transcript?.id;
+  const gaveUp = scanning && gaveUpOn === transcriptId;
+
+  useEffect(() => {
+    if (!scanning || !transcriptId) return;
+    let checks = 0;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return; // arka plandaki sekme boşuna istek atmaz
+      if (++checks > MAX_CHECKS) {
+        clearInterval(timer);
+        setGaveUpOn(transcriptId);
+        return;
+      }
+      router.refresh();
+    }, CHECK_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [scanning, transcriptId, router]);
 
   async function upload() {
     const file = input.current?.files?.[0];
@@ -68,6 +93,16 @@ export function TranscriptUpload({
           <p className="text-ink-soft">
             {formatBytes(transcript.sizeBytes)} · {FILE_SCAN_LABELS[transcript.status] ?? transcript.status}
           </p>
+          {scanning && (
+            <p className="text-[0.9375rem] text-ink-soft" aria-live="polite">
+              {gaveUp
+                ? 'Tarama uzun sürüyor. Birazdan durumu yenileyerek kontrol edebilirsin.'
+                : 'Durum kendiliğinden güncellenir.'}{' '}
+              <button type="button" className={textLink} onClick={() => router.refresh()}>
+                Durumu yenile
+              </button>
+            </p>
+          )}
           {transcript.status === 'clean' && (
             <p>
               <a href={`/api/files/${transcript.id}`} className={textLink}>

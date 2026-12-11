@@ -70,6 +70,7 @@ export default async function ApplicationDetailPage({
             eventId={eventId}
             applicationId={app.id}
             fileId={transcript?.id ?? null}
+            revision={detail.revision}
             can={detail.can}
           />
         </section>

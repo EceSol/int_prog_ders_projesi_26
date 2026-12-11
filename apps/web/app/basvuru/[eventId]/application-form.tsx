@@ -17,8 +17,13 @@ const CATEGORY_OPTIONS = CATEGORIES.map((value) => ({ value, label: CATEGORY_LAB
 /**
  * Formdaki kutuları API'nin beklediği biçime çevirir. Aynı adlı kutular (çoklu seçim) ve işaretsiz onay kutuları
  * düz FormData ile doğru okunamaz; ek soruların tamamı burada, formdaki sorulara bakılarak okunur.
+ * İstek, ekranda görünen form sürümünü taşır: sürüm bu arada değiştiyse API kaydetmez ve ekran yeni soruları gösterir.
  */
-function readDraft(form: HTMLFormElement, questions: readonly FormFieldView[]): Record<string, unknown> {
+function readDraft(
+  form: HTMLFormElement,
+  questions: readonly FormFieldView[],
+  formVersionId: string | null,
+): Record<string, unknown> {
   const data = new FormData(form);
   const text = (name: string) => {
     const value = data.get(name);
@@ -46,6 +51,7 @@ function readDraft(form: HTMLFormElement, questions: readonly FormFieldView[]): 
     experience: text('experience'),
     motivation: text('motivation'),
     extraAnswers: answers,
+    formVersionId,
     // Onay kutusunun önündeki gizli kutu boş değer taşır: işaretli değilse onay geri alınır.
     consentVersion: String(data.getAll('consentVersion').at(-1) ?? ''),
   };
@@ -165,6 +171,20 @@ function Question({ question, value, error }: { question: FormFieldView; value: 
   }
 }
 
+/** Sunucunun "ekrandaki form sürümü eski" cevabı: API hatayı "formVersionId" alanına yazar (409). */
+const isStaleForm = (result: ApiResult<unknown>) =>
+  !result.ok && result.error.fields.formVersionId !== undefined;
+
+const STALE_FORM_MESSAGE =
+  'Başvuru formundaki sorular güncellendi. Pencereyi kapatıp yeni soruları gözden geçir; diğer yazdıkların kaybolmadı.';
+
+/**
+ * Sorunun "kimliği": anahtar, tür, metin ve seçenekler. Sürüm değişince aynı kalan sorunun kutusu yerinde durur
+ * (yazdığın kaybolmaz); değişen ya da yeni sorunun kutusu sıfırdan kurulur, eski yanıt yeni soruya yazılmış görünmez.
+ */
+const questionIdentity = (question: FormFieldView) =>
+  [question.key, question.type, question.label, ...question.options].join('\u0001');
+
 /**
  * Başvuru formu. "Taslağı kaydet" yazılanları kaydeder (eksik olsa da); "Başvuruyu gönder" önce kaydeder, sonra
  * onay penceresinden geçip gönderir. Gönderilmiş başvuruda düğme "Değişiklikleri kaydet" olur.
@@ -185,21 +205,34 @@ export function ApplicationForm({ view }: { view: ApplicationView }) {
 
   const { onSubmit, pending, error, fields } = useApiForm({
     schema: applicationDraftSchema,
-    read: (form) => readDraft(form, questions),
-    send: (body) => api(path, { method: 'PATCH', body }),
+    read: (form) => readDraft(form, questions, view.form.versionId),
+    send: async (body) => {
+      const result = await api(path, { method: 'PATCH', body });
+      // Sürüm eskimişse sayfa yenilenir: yeni sorular gelir, formdaki diğer kutular olduğu yerde kalır.
+      if (isStaleForm(result)) router.refresh();
+      return result;
+    },
     onSuccess: () => {
       setSaved(true);
       router.refresh();
     },
   });
   const errors = { ...submitErrors, ...fields };
+  const formChanged = view.form.reviewNeeded || Boolean(error?.fields.formVersionId);
 
   /** Önce formu kaydeder, sonra gönderir. Hata dönerse onay penceresi açık kalır ve nedenini söyler. */
   async function saveAndSubmit(): Promise<ApiResult<unknown>> {
     const form = formRef.current;
     if (!form) return { ok: false, error: { code: 'INTERNAL', message: 'Form bulunamadı.', fields: {} } };
+    // Önceki taslak kaydı sürerken gönderilmez: gecikmiş kayıt, gönderilmiş başvurudaki yeni değerin üzerine yazılırdı.
+    if (pending) {
+      return {
+        ok: false,
+        error: { code: 'CONFLICT', message: 'Taslak kaydediliyor. Bitince yeniden dene.', fields: {} },
+      };
+    }
     setSubmitErrors({});
-    const parsed = applicationDraftSchema.safeParse(readDraft(form, questions));
+    const parsed = applicationDraftSchema.safeParse(readDraft(form, questions, view.form.versionId));
     const problem = (fieldErrors: Record<string, string>): ApiResult<unknown> => {
       setSubmitErrors(fieldErrors);
       return {
@@ -216,9 +249,18 @@ export function ApplicationForm({ view }: { view: ApplicationView }) {
       for (const issue of parsed.error.issues) fieldErrors[issue.path.join('.')] ??= issue.message;
       return problem(fieldErrors);
     }
+    const staleResult = (): ApiResult<unknown> => {
+      router.refresh();
+      return { ok: false, error: { code: 'CONFLICT', message: STALE_FORM_MESSAGE, fields: {} } };
+    };
     const draft = await api(path, { method: 'PATCH', body: parsed.data });
+    if (isStaleForm(draft)) return staleResult();
     if (!draft.ok) return Object.keys(draft.error.fields).length > 0 ? problem(draft.error.fields) : draft;
-    const sent = await api(`${path}/submit`, { method: 'POST' });
+    const sent = await api(`${path}/submit`, {
+      method: 'POST',
+      body: { formVersionId: view.form.versionId },
+    });
+    if (isStaleForm(sent)) return staleResult();
     if (!sent.ok && Object.keys(sent.error.fields).length > 0) return problem(sent.error.fields);
     return sent;
   }
@@ -238,6 +280,12 @@ export function ApplicationForm({ view }: { view: ApplicationView }) {
         noValidate
         className="grid gap-10"
       >
+        {formChanged && (
+          <Notice tone="danger">
+            Etkinliğe özel sorular güncellendi. Soruları gözden geçirip yeniden kaydet; diğer yazdıkların
+            kaybolmadı.
+          </Notice>
+        )}
         <Section id="kisisel" title="Kişisel bilgiler">
           <div className="grid gap-5 sm:grid-cols-2">
             <Field
@@ -380,7 +428,7 @@ export function ApplicationForm({ view }: { view: ApplicationView }) {
           <Section id="ek-sorular" title="Etkinliğe özel sorular">
             {questions.map((question) => (
               <Question
-                key={question.key}
+                key={questionIdentity(question)}
                 question={question}
                 value={app?.extraAnswers[question.key]}
                 error={errors[`extraAnswers.${question.key}`]}
@@ -418,7 +466,7 @@ export function ApplicationForm({ view }: { view: ApplicationView }) {
           </div>
         </Section>
 
-        {error && <Notice tone="danger">{error.message}</Notice>}
+        {error && !error.fields.formVersionId && <Notice tone="danger">{error.message}</Notice>}
         {saved && <Notice tone="success">Kaydedildi.</Notice>}
 
         <div className="flex flex-wrap items-center gap-4">
@@ -438,7 +486,8 @@ export function ApplicationForm({ view }: { view: ApplicationView }) {
               pendingLabel="Gönderiliyor"
               onConfirm={saveAndSubmit}
               onDone={() => router.refresh()}
-              disabled={!view.emailVerified}
+              // Taslak kaydı sürerken gönderilmez (gecikmiş kayıt gönderilmiş başvurunun üzerine yazılırdı).
+              disabled={!view.emailVerified || pending}
             >
               <p>
                 Başvurunu son tarihe kadar güncelleyebilirsin, ama gönderdikten sonra taslağa geri dönemezsin.

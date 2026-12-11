@@ -74,7 +74,12 @@ export default async function ApplicationPage({ params }: { params: Promise<{ ev
       )}
 
       <div className="mt-10 max-w-3xl">
-        {editing ? (
+        {view.eligibility.blocked ? (
+          <EmptyState title="Bu e-posta adresiyle başvuramazsın">
+            Bu etkinlik yalnızca {view.eligibility.domains.map((domain) => `@${domain}`).join(', ')} uzantılı
+            e-posta adresleriyle başvuru alıyor. Bu adreslerden biriyle yeniden giriş yapabilirsin.
+          </EmptyState>
+        ) : editing ? (
           <ApplicationForm view={view} />
         ) : view.application ? (
           <div className="grid gap-10">

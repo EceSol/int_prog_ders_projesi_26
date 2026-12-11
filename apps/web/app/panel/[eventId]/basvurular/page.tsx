@@ -1,7 +1,7 @@
 import { APPLICATION_STATUSES, applicationsQuerySchema, CATEGORIES, CATEGORY_LABELS } from '@gamejam/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Button, EmptyState, Field, Notice, Select, textLink } from '@/components/ui';
 import { APPLICATION_STATUS_LABELS } from '@/lib/labels';
 import { listApplications } from '@/lib/server-api';
@@ -62,6 +62,8 @@ export default async function ApplicationsPage({
     const text = next.toString();
     return text ? `${base}?${text}` : base;
   };
+  // Süzgeçle ya da silinmeyle sayfa sayısı azaldıysa eski bir adres boş sayfa göstermesin: son sayfaya gider.
+  if (list.items.length === 0 && list.total > 0 && query.page > pages) redirect(link(pages));
 
   return (
     <>

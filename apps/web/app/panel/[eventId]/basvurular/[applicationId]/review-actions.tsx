@@ -21,18 +21,27 @@ export function ReviewActions({
   eventId,
   applicationId,
   fileId,
+  revision,
   can,
 }: {
   eventId: string;
   applicationId: string;
-  /** İncelenen transkript: doğrulama bu dosyaya bağlanır, aday bu arada değiştirdiyse reddedilir. */
+  /** İncelenen transkript: karar bu dosyaya bağlanır, aday bu arada değiştirdiyse reddedilir. */
   fileId: string | null;
+  /** İncelenen başvuru sürümü: aday bilgilerini bu arada güncellediyse karar reddedilir ("yenile" denir). */
+  revision: string;
   can: { verify: boolean; ineligible: boolean; requestDocument: boolean };
 }) {
   const router = useRouter();
   const base = `/events/${eventId}/applications/${applicationId}`;
-  const [reason, setReason] = useState('');
+  // Her işlemin gerekçesi ayrı tutulur: "belgeyi yeniden iste" için yazılan metin "uygun değil" gerekçesi olmasın.
+  const [documentReason, setDocumentReason] = useState('');
+  const [ineligibleReason, setIneligibleReason] = useState('');
   const [hours, setHours] = useState('48');
+  // Transkript yoksa karar verilemez; dosya kimliği olmadan istek göndermek yerine ekran söyler.
+  const reviewed = fileId ? { fileId, revision } : null;
+  const noTranscript = (): ApiResult<never> =>
+    invalid('Bu başvuruda incelenecek bir transkript yok. Önce adayın transkript yüklemesini bekle.');
 
   if (!can.verify && !can.ineligible && !can.requestDocument) {
     return <p className="text-ink-soft">Bu başvuru için yapılabilecek bir işlem yok.</p>;
@@ -46,7 +55,11 @@ export function ReviewActions({
           title="Öğrenci durumu doğrulansın mı?"
           confirmLabel="Doğrula"
           pendingLabel="Doğrulanıyor"
-          onConfirm={() => api(`${base}/verify`, { method: 'POST', body: fileId ? { fileId } : {} })}
+          onConfirm={() =>
+            reviewed
+              ? api(`${base}/verify`, { method: 'POST', body: reviewed })
+              : Promise.resolve(noTranscript())
+          }
           onDone={() => router.refresh()}
         >
           <p>
@@ -63,10 +76,10 @@ export function ReviewActions({
           confirmLabel="İste"
           pendingLabel="Gönderiliyor"
           onConfirm={async () => {
-            const parsed = documentRequestSchema.safeParse({ reason, hours });
+            const parsed = documentRequestSchema.safeParse({ reason: documentReason, hours });
             if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'Alanları kontrol et.');
             const result = await api(`${base}/document-request`, { method: 'POST', body: parsed.data });
-            if (result.ok) setReason('');
+            if (result.ok) setDocumentReason('');
             return result;
           }}
           onDone={() => router.refresh()}
@@ -81,8 +94,8 @@ export function ReviewActions({
             rows={3}
             maxLength={500}
             hint="Örn. Transkriptin okunmuyor, daha net bir tarama yükle."
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
+            value={documentReason}
+            onChange={(event) => setDocumentReason(event.target.value)}
           />
           <Field
             name="hours"
@@ -104,10 +117,11 @@ export function ReviewActions({
           confirmLabel="Uygun değil"
           pendingLabel="Kaydediliyor"
           onConfirm={async () => {
-            const parsed = markIneligibleSchema.safeParse({ reason });
+            if (!reviewed) return noTranscript();
+            const parsed = markIneligibleSchema.safeParse({ ...reviewed, reason: ineligibleReason });
             if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? 'Gerekçe yaz.');
             const result = await api(`${base}/ineligible`, { method: 'POST', body: parsed.data });
-            if (result.ok) setReason('');
+            if (result.ok) setIneligibleReason('');
             return result;
           }}
           onDone={() => router.refresh()}
@@ -119,8 +133,8 @@ export function ReviewActions({
             rows={3}
             maxLength={500}
             hint="En az 5 karakter"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
+            value={ineligibleReason}
+            onChange={(event) => setIneligibleReason(event.target.value)}
           />
         </ConfirmButton>
       )}

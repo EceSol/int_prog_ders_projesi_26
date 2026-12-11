@@ -40,9 +40,9 @@ export function RequestLinkForm({
       {error && <Notice tone="danger">{error.message}</Notice>}
       {sentTo && (
         <Notice tone="success">
-          <strong className="wrap-anywhere">{sentTo}</strong> adresi bu etkinlikte başvuru yapabilen bir
-          adresse giriş bağlantısı yola çıktı. Bağlantı 30 dakika geçerli ve bir kez kullanılabilir.
-          Gelmediyse istenmeyen klasörüne bak.
+          <strong className="wrap-anywhere">{sentTo}</strong> adresi bu etkinlikte başvuru yapabilen ya da
+          daha önce başvurmuş bir adresse giriş bağlantısı yola çıktı. Bağlantı 30 dakika geçerli ve bir kez
+          kullanılabilir. Gelmediyse istenmeyen klasörüne bak.
         </Notice>
       )}
       <Select
@@ -50,23 +50,27 @@ export function RequestLinkForm({
         label="Etkinlik"
         value={eventId}
         onChange={(event) => setEventId(event.target.value)}
-        options={events.map((event) => ({ value: event.id, label: `${event.name} (${event.year})` }))}
+        options={events.map((event) => ({
+          value: event.id,
+          label: event.year > 0 ? `${event.name} (${event.year})` : event.name,
+        }))}
         error={fields.eventId}
         hint={
           selected?.state === 'closed'
-            ? 'Bu etkinliğin başvuru süresi bitti. Daha önce başvurduysan durumunu görmek için bağlantı isteyebilirsin.'
+            ? 'Bu etkinliğin başvuru süresi bitti ya da etkinlik arşivlendi. Daha önce başvurduysan durumunu görmek için bağlantı isteyebilirsin.'
             : undefined
         }
       />
       <Field
         name="email"
-        label="Okul e-posta adresin"
+        label={selected && selected.emailDomains.length === 0 ? 'E-posta adresin' : 'Okul e-posta adresin'}
         type="email"
         autoComplete="email"
         inputMode="email"
         error={fields.email}
         hint={
-          selected
+          // Boş liste "kısıtlama yok" demektir: hiçbir alan adı dayatılmaz.
+          selected && selected.emailDomains.length > 0
             ? `Yalnızca ${selected.emailDomains.map((domain) => `@${domain}`).join(', ')} adresleriyle başvurulabilir.`
             : undefined
         }

@@ -221,6 +221,7 @@ function sectionBody(key: SectionKey, site: SiteData): ReactNode {
 export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'public' | 'preview' }) {
   const layout = LAYOUT[site.theme.layout];
   // Başvuru bağlantısı yalnızca başvuru sürerken ve etkinlik yayındayken görünür (saat sunucununkidir).
+  // Bu ölçüt API'nin giriş listesiyle (/applicant/open-events) aynıdır; boş e-posta alan adı listesi kısıtlama yok demektir.
   const applying =
     site.status === 'published' &&
     describeStages(site.stages, site.now).some(

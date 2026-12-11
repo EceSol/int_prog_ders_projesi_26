@@ -298,7 +298,14 @@ export interface ApplicationView {
     submittedAt: string | null;
     updatedAt: string;
   } | null;
-  form: { versionId: string | null; fields: FormFieldView[] };
+  /** Başvurma hakkı: yeni ve taslak başvuru için e-posta alan adı kuralı (boş liste kısıtsızdır). */
+  eligibility: { blocked: boolean; domains: string[] };
+  form: {
+    versionId: string | null;
+    /** Taslak başka bir form sürümünde kaydedilmiş: sorular güncellenmiş, aday gözden geçirmeli. */
+    reviewNeeded: boolean;
+    fields: FormFieldView[];
+  };
   faculties: FacultyOption[];
   consent: { version: string; text: string };
   transcript: {
@@ -349,6 +356,8 @@ export async function listApplications(
 
 export interface ApplicationDetail {
   now: string;
+  /** Başvurunun incelenen sürümü: karar isteği (doğrula, uygun değil) bunu ve transkriptin kimliğini geri gönderir. */
+  revision: string;
   application: {
     id: string;
     number: number;
