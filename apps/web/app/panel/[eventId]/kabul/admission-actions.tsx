@@ -15,36 +15,50 @@ const invalid = (message: string): ApiResult<never> => ({
   error: { code: 'VALIDATION_ERROR', message, fields: {} },
 });
 
-export function PublishResults({ eventId, scheduledAt }: { eventId: string; scheduledAt: string | null }) {
+export function PublishResults({
+  eventId,
+  published,
+  scheduledAt,
+}: {
+  eventId: string;
+  /** Açıklandıysa düğme gizlenir; az önce buradan açıklandıysa sonuç özeti yenilemeden sonra da görünür kalır. */
+  published: boolean;
+  scheduledAt: string | null;
+}) {
   const router = useRouter();
   const [result, setResult] = useState<{ invited: number; unplaced: number }>();
+  if (published && !result) return null;
   return (
     <div className="grid justify-items-start gap-3">
-      <ConfirmButton
-        label="Sonuçları şimdi açıkla"
-        title="Seçim sonuçları açıklansın mı?"
-        confirmLabel="Açıkla"
-        pendingLabel="Açıklanıyor"
-        onConfirm={async () => {
-          const response = await api<{ invited: number; unplaced: number }>(`${base(eventId)}/publish`, {
-            method: 'POST',
-            body: {},
-          });
-          if (response.ok) setResult(response.data);
-          return response;
-        }}
-        onDone={() => router.refresh()}
-      >
-        <p>
-          Asil listedekilere davet, yedeklere sıra bilgisi, seçilmeyenlere sonuç e-postası gider. Açıklanan
-          sonuç geri alınamaz.
-        </p>
-        {scheduledAt && (
-          <p className="text-ink-soft">Beklersen sonuçlar {scheduledAt} tarihinde kendiliğinden açıklanır.</p>
-        )}
-      </ConfirmButton>
+      {!published && (
+        <ConfirmButton
+          label="Sonuçları şimdi açıkla"
+          title="Seçim sonuçları açıklansın mı?"
+          confirmLabel="Açıkla"
+          pendingLabel="Açıklanıyor"
+          onConfirm={async () => {
+            const response = await api<{ invited: number; unplaced: number }>(`${base(eventId)}/publish`, {
+              method: 'POST',
+              body: {},
+            });
+            if (response.ok) setResult(response.data);
+            return response;
+          }}
+          onDone={() => router.refresh()}
+        >
+          <p>
+            Asil listedekilere davet, yedeklere sıra bilgisi, seçilmeyenlere sonuç e-postası gider. Açıklanan
+            sonuç geri alınamaz.
+          </p>
+          {scheduledAt && (
+            <p className="text-ink-soft">
+              Beklersen sonuçlar {scheduledAt} tarihinde kendiliğinden açıklanır.
+            </p>
+          )}
+        </ConfirmButton>
+      )}
       {result && (
-        <Notice tone="success">
+        <Notice tone={result.unplaced > 0 ? 'danger' : 'success'}>
           {result.invited} kişiye davet açıldı.
           {result.unplaced > 0 &&
             ` ${result.unplaced} asil kişiye yer kalmadığı ya da son yanıt tarihi geçtiği için davet açılamadı.`}

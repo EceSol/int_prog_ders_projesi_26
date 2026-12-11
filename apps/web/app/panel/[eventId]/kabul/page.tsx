@@ -1,8 +1,7 @@
 import { CATEGORY_LABELS, type EmailStatus } from '@gamejam/shared';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { EmptyState, Notice, textLink } from '@/components/ui';
+import { EmptyState, Notice } from '@/components/ui';
 import {
   type AdmissionOverview,
   getAdmissionOverview,
@@ -67,6 +66,11 @@ export default async function AdmissionPage({ params }: { params: Promise<{ even
   const canAct = event.status === 'published';
   const published = overview.publishedAt !== null;
   const { settings } = overview;
+  // Son yanıt anı geçtiyse API yeni davet açmaz: düğmeler de gösterilmez.
+  const invitingOpen =
+    canAct &&
+    published &&
+    (settings.lastResponse === null || new Date(settings.lastResponse) > new Date(overview.now));
   const free = (category: string) => {
     const quota = overview.quotas.find((item) => item.category === category);
     return quota ? quota.capacity - quota.occupied : 0;
@@ -87,30 +91,32 @@ export default async function AdmissionPage({ params }: { params: Promise<{ even
         </h2>
         {!overview.finalList && !published ? (
           <EmptyState title="Kesinleşmiş seçim listesi yok">
-            Sonuçlar açıklanmadan önce{' '}
-            <Link href={`/panel/${eventId}/secim`} className={textLink}>
-              Seçim
-            </Link>{' '}
-            bölümünde asil ve yedek listesini kesinleştir.
+            Sonuçlar açıklanmadan önce Seçim bölümünde asil ve yedek listesini kesinleştir.
           </EmptyState>
         ) : published ? (
           <p className="max-w-prose">Sonuçlar {date(overview.publishedAt)} tarihinde açıklandı.</p>
         ) : (
-          <>
-            <p className="max-w-prose">
-              Liste kesinleşti (sürüm {overview.finalList?.version}).{' '}
-              {settings.selectionResultsAt
-                ? `Sonuçlar ${date(settings.selectionResultsAt)} tarihinde kendiliğinden açıklanacak.`
-                : 'Takvimde açıklanma zamanı yok; sonuçları buradan açıkla.'}
-            </p>
-            {canAct && <PublishResults eventId={eventId} scheduledAt={date(settings.selectionResultsAt)} />}
-          </>
+          <p className="max-w-prose">
+            Liste kesinleşti (sürüm {overview.finalList?.version}).{' '}
+            {settings.selectionResultsAt
+              ? `Sonuçlar ${date(settings.selectionResultsAt)} tarihinde kendiliğinden açıklanacak.`
+              : 'Takvimde açıklanma zamanı yok; sonuçları buradan açıkla.'}
+          </p>
+        )}
+        {/* Hep aynı yerde durur: açıklamadan sonra sayfa yenilenince sonuç özeti kaybolmaz, yalnızca düğme gider. */}
+        {canAct && overview.finalList && (
+          <PublishResults
+            eventId={eventId}
+            published={published}
+            scheduledAt={date(settings.selectionResultsAt)}
+          />
         )}
         <dl className="grid max-w-3xl gap-x-6 gap-y-3 text-[0.9375rem] sm:grid-cols-[14rem_1fr] sm:gap-y-2">
           <div className="grid gap-0.5 sm:contents">
             <dt className="text-ink-soft">Yanıt süresi</dt>
             <dd>
-              Davet e-postası gidince {Math.max(settings.invitationHours, settings.minResponseHours)} saat
+              Davet e-postası gidince {Math.max(settings.invitationHours, settings.minResponseHours)} saat.
+              Son yanıt anı yaklaştıysa daha kısa olur; her davetin kendi süresi aşağıdaki listede.
             </dd>
           </div>
           <div className="grid gap-0.5 sm:contents">
@@ -174,7 +180,7 @@ export default async function AdmissionPage({ params }: { params: Promise<{ even
                   <td className={td}>{Math.max(0, open)}</td>
                   <td className={td}>{quota.waitlisted}</td>
                   <td className={td}>
-                    {canAct && published && settings.waitlistOpen && open > 0 && quota.waitlisted > 0 && (
+                    {invitingOpen && settings.waitlistOpen && open > 0 && quota.waitlisted > 0 && (
                       <InviteNext eventId={eventId} category={quota.category} />
                     )}
                   </td>
@@ -300,8 +306,7 @@ export default async function AdmissionPage({ params }: { params: Promise<{ even
               <tbody>
                 {overview.waitlist.map((entry) => {
                   const invitable =
-                    canAct &&
-                    published &&
+                    invitingOpen &&
                     free(entry.category) > 0 &&
                     (entry.status === 'selected' || settings.waitlistOpen);
                   return (
