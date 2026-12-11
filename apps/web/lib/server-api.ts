@@ -1,5 +1,5 @@
 import 'server-only';
-import type { EventRole, EventStatus, Page } from '@gamejam/shared';
+import type { Category, EmailStatus, EventRole, EventStatus, Page } from '@gamejam/shared';
 import { headers } from 'next/headers';
 import { cache } from 'react';
 import { API_URL } from './config';
@@ -117,4 +117,65 @@ export async function listMyInvitations(): Promise<MyInvitation[] | null> {
   } catch {
     return null;
   }
+}
+
+export type ParticipantStatus = 'active' | 'left' | 'cancelled';
+
+/** Organizatörün kabul ekranı: kontenjan, davetler, yedek listesi ve katılımcılar. */
+export interface AdmissionOverview {
+  now: string;
+  settings: {
+    selectionResultsAt: string | null;
+    invitationHours: number;
+    minResponseHours: number;
+    autoInviteWaitlist: boolean;
+    waitlistCutoff: string | null;
+    lastResponse: string | null;
+    waitlistOpen: boolean;
+  };
+  finalList: { id: string; version: number; finalizedAt: string | null; publishedAt: string | null } | null;
+  publishedAt: string | null;
+  quotas: {
+    category: Category;
+    capacity: number;
+    occupied: number;
+    confirmed: number;
+    pending: number;
+    waitlisted: number;
+  }[];
+  invitations: {
+    id: string;
+    applicationId: string;
+    fullName: string;
+    category: Category | null;
+    status: InvitationStatus;
+    attempt: number;
+    sentAt: string | null;
+    expiresAt: string | null;
+    respondedAt: string | null;
+    createdAt: string;
+    mail: { status: EmailStatus; lastError: string | null } | null;
+  }[];
+  waitlist: {
+    applicationId: string;
+    fullName: string;
+    category: Category;
+    rank: number;
+    status: 'waitlisted' | 'expired' | 'selected';
+  }[];
+  participants: {
+    id: string;
+    applicationId: string;
+    fullName: string;
+    category: Category;
+    status: ParticipantStatus;
+    confirmedAt: string;
+    endedAt: string | null;
+  }[];
+}
+
+export async function getAdmissionOverview(eventId: string): Promise<AdmissionOverview | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/admission`);
+  if ([400, 401, 403, 404].includes(response.status)) return null;
+  return read<AdmissionOverview>(response);
 }
