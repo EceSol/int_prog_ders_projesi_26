@@ -95,12 +95,16 @@ export class FilesProcessor {
             noJob,
           ),
         );
-      // Silme zararsızdır (dosya yoksa bir şey yapmaz); bir hafta denenir, sonrası log'dan izlenir.
+      // Reddedilen dosyanın içeriği hâlâ diskteyse silme yeniden denenir; silinmişse iş açılmaz (her saat boşuna
+      // iş birikmesin). Bir hafta denenir, sonrası log'dan izlenir.
       const rejected = await tx
-        .select({ id: files.id })
+        .select({ id: files.id, storageKey: files.storageKey })
         .from(files)
         .where(and(eq(files.status, 'rejected'), sql`${files.deletedAt} > now() - interval '7 days'`, noJob));
-      for (const { id } of [...orphaned, ...rejected]) await this.queue.send(tx, 'file.scan', { fileId: id });
+      const leftovers = [];
+      for (const file of rejected) if (await this.storage.exists(file.storageKey)) leftovers.push(file);
+      for (const { id } of [...orphaned, ...leftovers])
+        await this.queue.send(tx, 'file.scan', { fileId: id });
       const failed = await tx
         .update(files)
         .set({ status: 'quarantined', scanDetail: null })

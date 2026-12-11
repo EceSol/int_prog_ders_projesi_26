@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -199,6 +199,28 @@ describe('dosya yükleme ve tarama', () => {
     expect(await readdir(t.env.STORAGE_DIR)).toContain(row.storageKey);
     await scan(row.id);
     expect(await readdir(t.env.STORAGE_DIR)).not.toContain(row.storageKey);
+  });
+
+  it('saatlik süpürme yalnızca içeriği hâlâ diskte duran reddedilmiş dosyaya silme işi açar', async () => {
+    const event = await t.createEvent();
+    const { client } = await organizerOf(event.id);
+    const kept = (await client.upload(themeUpload(event.id), { name: 'a.png', content: PNG })).body.id;
+    const gone = (await client.upload(themeUpload(event.id), { name: 'b.png', content: PNG })).body.id;
+    await t.db
+      .update(files)
+      .set({ status: 'rejected', deletedAt: new Date() })
+      .where(eq(files.eventId, event.id));
+    const { rm } = await import('node:fs/promises');
+    await rm(path.join(t.env.STORAGE_DIR, (await fileRow(gone)).storageKey));
+    // Yüklemenin açtığı tarama işleri bitmiş sayılır; süpürme ancak canlı işi olmayan dosyaya bakar.
+    await t.db.execute(sql`update pgboss.job set state = 'completed' where name = 'file.scan'
+      and data ->> 'fileId' in (${kept}, ${gone})`);
+    await t.app.get(FilesProcessor).retryFailed();
+    const queued = await t.db.execute<{
+      fileId: string;
+    }>(sql`select data ->> 'fileId' as "fileId" from pgboss.job
+      where name = 'file.scan' and state = 'created' and data ->> 'fileId' in (${kept}, ${gone})`);
+    expect(queued.rows.map((row) => row.fileId)).toEqual([kept]);
   });
 
   it('tema görseli herkese ancak etkinlik yayındayken açılır', async () => {

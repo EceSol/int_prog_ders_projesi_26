@@ -4,17 +4,18 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 
 export function SignOutButton() {
-  const [state, setState] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const [state, setState] = useState<'idle' | 'pending' | 'failed' | 'unknown'>('idle');
 
   async function signOut() {
     setState('pending');
     const result = await api('/auth/sign-out', { method: 'POST', body: {} });
     if (result.ok) return window.location.assign('/giris');
-    // Süre dolduysa çıkış sunucuda yapılmış olabilir: oturuma bakılır. Kapanmışsa giriş sayfasına gidilir,
-    // açıksa (ya da öğrenilemiyorsa) kişi çıkışın tamamlanmadığını görür.
+    // Süre dolduysa çıkış sunucuda yapılmış olabilir: oturuma bakılır. Kapanmışsa giriş sayfasına gidilir.
+    // Oturum açık görünüyorsa bu söylenir; bakılamadıysa (ağ hatası) durum bilinmiyor diye söylenir.
     if (result.error.code === 'TIMEOUT') {
       const session = await api('/me');
       if (!session.ok && session.error.code === 'UNAUTHENTICATED') return window.location.assign('/giris');
+      if (!session.ok) return setState('unknown');
     }
     setState('failed');
   }
@@ -32,6 +33,11 @@ export function SignOutButton() {
       {state === 'failed' && (
         <span role="alert" className="basis-full text-knot-yellow">
           Çıkış yapılamadı, oturumun hâlâ açık. Yeniden dene.
+        </span>
+      )}
+      {state === 'unknown' && (
+        <span role="alert" className="basis-full text-knot-yellow">
+          Çıkışın tamamlanıp tamamlanmadığı anlaşılamadı. Bağlantını kontrol edip yeniden dene.
         </span>
       )}
     </>

@@ -2,7 +2,7 @@
 
 import { PASSWORD_MIN, setPasswordWithTokenSchema } from '@gamejam/shared';
 import Link from 'next/link';
-import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PasswordField } from '@/components/password-field';
 import { Button, Notice, textLink } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -46,6 +46,13 @@ function TokenForm({
   const [done, setDone] = useState(false);
   // Süre dolduğunda gösterilen uyarıdan forma geri dönüldü mü?
   const [retrying, setRetrying] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Uyarıdan forma dönülünce odak parola kutusuna gelir; klavyeyle kullanan yerini kaybetmez.
+  useEffect(() => {
+    if (!retrying) return;
+    const field = formRef.current?.elements.namedItem('password');
+    if (field instanceof HTMLInputElement) field.focus();
+  }, [retrying]);
   const { onSubmit, pending, error, fields } = useApiForm({
     schema: setPasswordWithTokenSchema,
     extra: { token },
@@ -104,6 +111,7 @@ function TokenForm({
 
   return (
     <form
+      ref={formRef}
       onSubmit={(event) => {
         setRetrying(false); // Yeni deneme de zaman aşımına uğrarsa uyarı yeniden gösterilir.
         void onSubmit(event);
