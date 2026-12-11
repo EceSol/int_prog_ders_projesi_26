@@ -149,7 +149,7 @@ export class AdmissionService implements OnModuleInit {
           const locked = await this.lockApplication(tx, application.id, ['selected']);
           if (!locked) continue;
           try {
-            await this.invite(tx, who, locked, l);
+            await this.invite(tx, who, locked);
             invited++;
           } catch (error) {
             const expected =
@@ -230,7 +230,7 @@ export class AdmissionService implements OnModuleInit {
       if (application.status !== 'selected' && !waitlistOpen(l)) {
         throw new AppError('DEADLINE_PASSED', WAITLIST_CLOSED);
       }
-      return this.invite(tx, actor, application, l, 'Organizatör davet etti');
+      return this.invite(tx, actor, application, 'Organizatör davet etti');
     });
   }
 
@@ -295,23 +295,24 @@ export class AdmissionService implements OnModuleInit {
         .limit(1)
         .for('update', { of: applications });
       if (!next) break;
-      invited.push(
-        await this.invite(tx, who, next.application, l, 'Yer açıldı, yedek listeden sıradaki kişi'),
-      );
+      invited.push(await this.invite(tx, who, next.application, 'Yer açıldı, yedek listeden sıradaki kişi'));
       free--;
     }
     return invited;
   }
 
   /** Yeri ayırır, başvuruyu "davet edildi" yapar, daveti açar ve e-postayı sıraya koyar. */
-  private async invite(tx: Tx, who: Who, application: Application, l: AdmissionLimits, reason?: string) {
+  private async invite(tx: Tx, who: Who, application: Application, reason?: string) {
     const category = application.category;
     if (!category) throw invalidState('Başvurunun kategorisi yok.');
     if (!(await this.isPublished(tx, application.eventId))) {
       throw invalidState('Etkinlik yayında değil; davet açılamaz.');
     }
-    // Son yanıt anı geçtiyse davetin e-postası zaten gitmez; boşuna yer ayrılmaz.
-    if (unsentDue(l)) throw new AppError('DEADLINE_PASSED', 'Son yanıt tarihi geçti; yeni davet açılamaz.');
+    // Son yanıt anı geçtiyse davetin e-postası zaten gitmez; boşuna yer ayrılmaz. Saat burada, kontenjan ve
+    // başvuru kilitleri alındıktan sonra yeniden okunur: kilit beklerken kesim geçmiş olabilir.
+    if (unsentDue(await loadLimits(tx, application.eventId))) {
+      throw new AppError('DEADLINE_PASSED', 'Son yanıt tarihi geçti; yeni davet açılamaz.');
+    }
     const [seat] = await tx
       .update(categoryQuotas)
       .set({ occupied: sql`${categoryQuotas.occupied} + 1` })
@@ -401,6 +402,21 @@ export class AdmissionService implements OnModuleInit {
     const expiresAt = responseDeadline(l, sentAt);
     await tx.update(invitations).set({ sentAt, expiresAt }).where(eq(invitations.id, invitation.id));
     await this.scheduleReminder(tx, { ...invitation, expiresAt }, l.now);
+  }
+
+  private async isSending(tx: Tx, invitationId: string) {
+    const [row] = await tx
+      .select({ id: emailDeliveries.id })
+      .from(emailDeliveries)
+      .where(
+        and(
+          inArray(emailDeliveries.templateKey, [...INVITATION_TEMPLATES]),
+          eq(emailDeliveries.status, 'sending'),
+          sql`${emailDeliveries.data} ->> 'invitationId' = ${invitationId}::text`,
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
   }
 
   /** Davet e-postalarından SMTP'nin ilk kabul ettiği an; hiç kabul edilmediyse null. */
@@ -661,6 +677,9 @@ export class AdmissionService implements OnModuleInit {
       if (!invitationDue(invitation, l)) return;
       const neverSent = invitation.sentAt === null;
       if (neverSent) {
+        // E-postası şu an gönderiliyorsa beklenir: SMTP zamanında kabul etmiş olabilir. Gönderim yarıda
+        // kaldıysa kayıt yarım saat içinde "belirsiz" olur ve davet ondan sonraki taramada kapanır.
+        if (await this.isSending(tx, invitation.id)) return;
         // E-posta son yanıt anından önce kabul edilmiş ama süreyi başlatan iş henüz yapılmamış olabilir
         // (kurtarma taramasından sonra kabul edildi). O zaman davet kapanmaz, süresi kabul anından başlar.
         const accepted = await this.firstAcceptance(tx, invitation.id);

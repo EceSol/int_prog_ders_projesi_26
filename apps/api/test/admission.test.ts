@@ -452,6 +452,9 @@ describe('süre dolumu, yedek kesimi ve ayrılma', () => {
       .from(eventRoles)
       .where(and(eq(eventRoles.eventId, s.eventId), eq(eventRoles.userId, person!.userId)));
     expect(roles).toHaveLength(0);
+    // Davet "kabul edildi" kalır; sayfa güncel katılım durumunu gösterebilsin diye o da döner.
+    const detail = await client.get(`/api/invitations/${invitation.id}`);
+    expect(detail.body).toMatchObject({ status: 'accepted', participantStatus: 'left' });
   });
 
   it('organizatör katılımı ancak gerekçeyle iptal eder', async () => {
@@ -666,5 +669,29 @@ describe('davet e-postası ve yanıt süresinin sınırları', () => {
     expect(result).toEqual({ invited: 0, unplaced: 1 });
     expect(await statusOf(s.people[0]!.applicationId)).toBe('selected');
     expect((await quotaOf(s.eventId)).occupied).toBe(0);
+  });
+
+  it('e-postası o an gönderilmekte olan davet, son yanıt anı geçse de kapatılmaz', async () => {
+    const s = await seed({ selected: 1, userStatus: 'active' });
+    await admission().publish(null, s.eventId, false);
+    const person = s.people[0]!;
+    const invitation = (await invitationOf(person.applicationId))!;
+    const delivery = await invitationMail(s.eventId);
+    await t.db.update(emailDeliveries).set({ status: 'sending' }).where(eq(emailDeliveries.id, delivery.id));
+    await t.db
+      .update(eventSettings)
+      .set({ lastResponseAt: sql`now() - interval '1 minute'` })
+      .where(eq(eventSettings.eventId, s.eventId));
+
+    await admission().expire(invitation.id);
+    expect((await invitationOf(person.applicationId))!.status).toBe('pending');
+
+    // Gönderim yarıda kaldı ve "belirsiz" oldu: artık beklenmez, davet kapanır.
+    await t.db
+      .update(emailDeliveries)
+      .set({ status: 'uncertain' })
+      .where(eq(emailDeliveries.id, delivery.id));
+    await admission().expire(invitation.id);
+    expect(await statusOf(person.applicationId)).toBe('expired');
   });
 });

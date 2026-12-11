@@ -111,12 +111,24 @@ export class MailProcessor {
       const skipped = await this.skipReason(delivery);
       if (skipped) return { tokenId, skipped };
       await this.transport.send({ ...message, to: delivery.toEmail, messageId: this.messageId(delivery) });
-      // Kabul anı SMTP cevabı gelir gelmez alınır: sonraki kilit beklemeleri davetin süresini kaydırmaz.
-      return { tokenId, acceptedAt: new Date() };
+      // Kabul anı SMTP cevabı gelir gelmez, süre kararlarının kullandığı veritabanı saatinden alınır: sonraki
+      // kilit beklemeleri davetin süresini kaydırmaz, worker'ın saati ileri/geri olsa da sonuç değişmez.
+      return { tokenId, acceptedAt: await this.databaseNow() };
     } catch (error) {
       if (error instanceof MailError) return { tokenId, failure: error };
       this.logger.error({ err: error, deliveryId: delivery.id }, 'E-posta hazırlanamadı');
       return { tokenId, failure: new MailError('permanent', 'Şablon işlenemedi') };
+    }
+  }
+
+  private async databaseNow(): Promise<Date> {
+    try {
+      const result = await this.db.execute<{ ms: number | string }>(
+        sql`select extract(epoch from clock_timestamp()) * 1000 as ms`,
+      );
+      return new Date(Number(result.rows[0]!.ms));
+    } catch {
+      return new Date(); // E-posta gitti; saat okunamadı diye kayıt "belirsiz"e düşmesin.
     }
   }
 
