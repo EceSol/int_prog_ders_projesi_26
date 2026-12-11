@@ -71,6 +71,7 @@ export default async function AdmissionPage({ params }: { params: Promise<{ even
     canAct &&
     published &&
     (settings.lastResponse === null || new Date(settings.lastResponse) > new Date(overview.now));
+  const unplaced = overview.waitlist.filter((entry) => entry.status === 'selected').length;
   const free = (category: string) => {
     const quota = overview.quotas.find((item) => item.category === category);
     return quota ? quota.capacity - quota.occupied : 0;
@@ -94,7 +95,16 @@ export default async function AdmissionPage({ params }: { params: Promise<{ even
             Sonuçlar açıklanmadan önce Seçim bölümünde asil ve yedek listesini kesinleştir.
           </EmptyState>
         ) : published ? (
-          <p className="max-w-prose">Sonuçlar {date(overview.publishedAt)} tarihinde açıklandı.</p>
+          <>
+            <p className="max-w-prose">Sonuçlar {date(overview.publishedAt)} tarihinde açıklandı.</p>
+            {/* Sayfa yeniden yüklense de görünür: veriden hesaplanır, açıklama anındaki sonuca bağlı değildir. */}
+            {unplaced > 0 && (
+              <Notice tone="danger">
+                {unplaced} asil kişiye yer kalmadığı ya da son yanıt anı geçtiği için davet açılamadı. Yedek
+                listesinde “Asil, davet açılamadı” olarak görünürler.
+              </Notice>
+            )}
+          </>
         ) : (
           <p className="max-w-prose">
             Liste kesinleşti (sürüm {overview.finalList?.version}).{' '}
@@ -116,7 +126,8 @@ export default async function AdmissionPage({ params }: { params: Promise<{ even
             <dt className="text-ink-soft">Yanıt süresi</dt>
             <dd>
               Davet e-postası gidince {Math.max(settings.invitationHours, settings.minResponseHours)} saat.
-              Son yanıt anı yaklaştıysa daha kısa olur; her davetin kendi süresi aşağıdaki listede.
+              Son yanıt anı yaklaştıysa kısalır ama {settings.minResponseHours} saatten az olmaz; her davetin
+              kendi süresi aşağıdaki listede.
             </dd>
           </div>
           <div className="grid gap-0.5 sm:contents">
