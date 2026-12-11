@@ -69,3 +69,44 @@ export const getPanelEvent = cache(async (eventId: string): Promise<PanelEvent |
   if ([400, 401, 403, 404].includes(response.status)) return null;
   return read<PanelEvent>(response);
 });
+
+export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'expired' | 'revoked';
+
+export interface InvitationDetail {
+  id: string;
+  eventId: string;
+  eventName: string;
+  eventSlug: string;
+  eventStatus: EventStatus;
+  fullName: string | null;
+  category: 'programmer' | 'designer' | null;
+  status: InvitationStatus;
+  sentAt: string | null;
+  expiresAt: string | null;
+  respondedAt: string | null;
+  needsActivation: boolean;
+  signedInFully: boolean;
+  attendanceThreshold: number;
+  now: string;
+}
+
+/** Davet sayfası: oturum yoksa 'signin', başkasının ya da olmayan davet 'missing' (ikisi ayırt edilmez). */
+export async function getInvitation(
+  id: string,
+): Promise<{ kind: 'ok'; invitation: InvitationDetail } | { kind: 'signin' } | { kind: 'missing' }> {
+  const response = await get(`/invitations/${encodeURIComponent(id)}`);
+  if (response.status === 401) return { kind: 'signin' };
+  if ([400, 403, 404].includes(response.status)) return { kind: 'missing' };
+  return { kind: 'ok', invitation: await read<InvitationDetail>(response) };
+}
+
+export interface MyInvitation {
+  id: string;
+  eventId: string;
+  eventName: string;
+  status: InvitationStatus;
+  expiresAt: string | null;
+}
+
+/** Kişinin davetleri; panelde "yanıt bekleyen davetin var" satırı için. */
+export const listMyInvitations = async () => read<MyInvitation[]>(await get('/invitations'));
