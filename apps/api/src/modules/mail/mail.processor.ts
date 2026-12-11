@@ -36,24 +36,23 @@ export class MailProcessor {
   async process({ deliveryId }: { deliveryId: string }, attempt: JobAttempt): Promise<void> {
     const delivery = await this.claim(deliveryId);
     if (!delivery) return;
-    // Kuyrukta beklerken geçerliliğini yitiren e-posta gitmez (ör. davet bu arada reddedildi ya da süresi doldu).
-    const skip = await this.hooks.skipReason(this.db, delivery);
-    if (skip) {
-      await this.finish(this.db, delivery.id, { status: 'failed', lastError: skip });
+    const { tokenId, failure, skipped, acceptedAt } = await this.deliver(delivery);
+
+    if (skipped) {
+      // Kuyrukta beklerken geçerliliğini yitirdi (ör. davet reddedildi): gitmedi, hazırlanan bağlantı da geçersiz.
+      if (tokenId) await this.tokens.revoke(this.db, tokenId);
+      await this.finish(this.db, delivery.id, { status: 'failed', lastError: skipped });
       return;
     }
-    const { tokenId, failure } = await this.deliver(delivery);
 
-    if (!failure) {
+    if (!failure && acceptedAt) {
       // Bu yazma başarısız olursa kayıt 'sending' kalır ve "belirsiz"e düşer; giden e-posta yeniden gönderilmez.
-      const acceptedAt = await this.db.transaction(async (tx) => {
+      await this.db.transaction(async (tx) => {
         if (tokenId) await this.tokens.supersedeOlder(tx, tokenId);
-        const [row] = await tx
+        await tx
           .update(emailDeliveries)
-          .set({ status: 'accepted', acceptedAt: sql`clock_timestamp()`, lastError: null })
-          .where(eq(emailDeliveries.id, delivery.id))
-          .returning({ acceptedAt: emailDeliveries.acceptedAt });
-        return row?.acceptedAt ?? new Date();
+          .set({ status: 'accepted', acceptedAt, lastError: null })
+          .where(eq(emailDeliveries.id, delivery.id));
       });
       // Ayrı transaction: kanca hata verirse "kabul edildi" kaydı geri alınmaz, e-posta yeniden gönderilmez.
       // Eksik kalan iş (ör. davet süresinin başlaması) ilgili modülün zamanlı işinde tamamlanır.
@@ -67,6 +66,7 @@ export class MailProcessor {
       return;
     }
 
+    if (!failure) return;
     const isUncertain = failure.kind === 'uncertain';
     const willRetry = failure.kind === 'temporary' && !attempt.isLast;
     if (tokenId && !isUncertain) await this.tokens.revoke(this.db, tokenId);
@@ -99,18 +99,34 @@ export class MailProcessor {
   }
 
   /** Hazırlar ve gönderir. Hata fırlatmaz: sonucun kaydı gönderimden ayrı ele alınır. */
-  private async deliver(delivery: Delivery): Promise<{ tokenId?: string; failure?: MailError }> {
+  private async deliver(
+    delivery: Delivery,
+  ): Promise<{ tokenId?: string; failure?: MailError; skipped?: string; acceptedAt?: Date }> {
     let tokenId: string | undefined;
     try {
       const link = await this.createLink(delivery);
       tokenId = link?.tokenId;
       const message = await this.render(delivery, link?.url);
+      // Son denetim SMTP'den hemen önce: hazırlık sırasında davet reddedilmiş ya da süresi dolmuş olabilir.
+      const skipped = await this.skipReason(delivery);
+      if (skipped) return { tokenId, skipped };
       await this.transport.send({ ...message, to: delivery.toEmail, messageId: this.messageId(delivery) });
-      return { tokenId };
+      // Kabul anı SMTP cevabı gelir gelmez alınır: sonraki kilit beklemeleri davetin süresini kaydırmaz.
+      return { tokenId, acceptedAt: new Date() };
     } catch (error) {
       if (error instanceof MailError) return { tokenId, failure: error };
       this.logger.error({ err: error, deliveryId: delivery.id }, 'E-posta hazırlanamadı');
       return { tokenId, failure: new MailError('permanent', 'Şablon işlenemedi') };
+    }
+  }
+
+  /** Denetim geçici bir hatayla yapılamazsa e-posta kaybolmaz: geçici hata sayılır, iş yeniden denenir. */
+  private async skipReason(delivery: Delivery): Promise<string | null> {
+    try {
+      return await this.hooks.skipReason(this.db, delivery);
+    } catch (error) {
+      this.logger.warn({ err: error, deliveryId: delivery.id }, 'Gönderim öncesi denetim yapılamadı');
+      throw new MailError('temporary', 'Gönderim öncesi denetim yapılamadı');
     }
   }
 

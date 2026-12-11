@@ -152,8 +152,10 @@ export class AdmissionService implements OnModuleInit {
             await this.invite(tx, who, locked, l);
             invited++;
           } catch (error) {
-            if (!(error instanceof AppError && error.code === 'QUOTA_FULL')) throw error;
-            unplaced++; // Kontenjan sonradan küçültülmüş olabilir; organizatör panelde görür.
+            const expected =
+              error instanceof AppError && ['QUOTA_FULL', 'DEADLINE_PASSED'].includes(error.code);
+            if (!expected) throw error;
+            unplaced++; // Kontenjan küçültülmüş ya da son yanıt tarihi geçmiş olabilir; organizatör panelde görür.
           }
         }
         invited += (await this.fillSeats(tx, who, eventId, category, l)).length;
@@ -308,6 +310,8 @@ export class AdmissionService implements OnModuleInit {
     if (!(await this.isPublished(tx, application.eventId))) {
       throw invalidState('Etkinlik yayında değil; davet açılamaz.');
     }
+    // Son yanıt anı geçtiyse davetin e-postası zaten gitmez; boşuna yer ayrılmaz.
+    if (unsentDue(l)) throw new AppError('DEADLINE_PASSED', 'Son yanıt tarihi geçti; yeni davet açılamaz.');
     const [seat] = await tx
       .update(categoryQuotas)
       .set({ occupied: sql`${categoryQuotas.occupied} + 1` })
@@ -390,11 +394,31 @@ export class AdmissionService implements OnModuleInit {
       .for('update');
     if (!invitation) return; // Süre zaten başlamış (yeniden gönderim) ya da davet kapanmış.
     const l = await loadLimits(tx, invitation.eventId);
-    const sentAt = delivery.acceptedAt;
+    // Yeniden gönderim olduysa süre İLK kabul edilen e-postadan başlar (ilkinin kancası yarıda kalmış olabilir).
+    const first = await this.firstAcceptance(tx, invitation.id);
+    const sentAt = first && first < delivery.acceptedAt ? first : delivery.acceptedAt;
     if (unsentDue(l, sentAt)) return;
     const expiresAt = responseDeadline(l, sentAt);
     await tx.update(invitations).set({ sentAt, expiresAt }).where(eq(invitations.id, invitation.id));
     await this.scheduleReminder(tx, { ...invitation, expiresAt }, l.now);
+  }
+
+  /** Davet e-postalarından SMTP'nin ilk kabul ettiği an; hiç kabul edilmediyse null. */
+  private async firstAcceptance(tx: Tx, invitationId: string): Promise<Date | null> {
+    const [first] = await tx
+      .select({ acceptedAt: emailDeliveries.acceptedAt })
+      .from(emailDeliveries)
+      .where(
+        and(
+          inArray(emailDeliveries.templateKey, [...INVITATION_TEMPLATES]),
+          eq(emailDeliveries.status, 'accepted'),
+          isNotNull(emailDeliveries.acceptedAt),
+          sql`${emailDeliveries.data} ->> 'invitationId' = ${invitationId}::text`,
+        ),
+      )
+      .orderBy(asc(emailDeliveries.acceptedAt))
+      .limit(1);
+    return first?.acceptedAt ?? null;
   }
 
   /** Gönderimden hemen önce: davet hâlâ açık mı? Değilse nedenini döner, e-posta gitmez. */
@@ -636,6 +660,15 @@ export class AdmissionService implements OnModuleInit {
       const l = await loadLimits(tx, invitation.eventId);
       if (!invitationDue(invitation, l)) return;
       const neverSent = invitation.sentAt === null;
+      if (neverSent) {
+        // E-posta son yanıt anından önce kabul edilmiş ama süreyi başlatan iş henüz yapılmamış olabilir
+        // (kurtarma taramasından sonra kabul edildi). O zaman davet kapanmaz, süresi kabul anından başlar.
+        const accepted = await this.firstAcceptance(tx, invitation.id);
+        if (accepted && !unsentDue(l, accepted)) {
+          await this.startResponseWindow(tx, { data: { invitationId: invitation.id }, acceptedAt: accepted });
+          return;
+        }
+      }
       await tx.update(invitations).set({ status: 'expired' }).where(eq(invitations.id, invitation.id));
       await this.transition(
         tx,

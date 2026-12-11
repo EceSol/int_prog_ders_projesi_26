@@ -629,4 +629,42 @@ describe('davet e-postası ve yanıt süresinin sınırları', () => {
     expect(text).not.toMatch(/\d+ saat/);
     expect(text).toContain(`/davet/${started.id}`);
   });
+
+  it('zamanında kabul edilmiş ama süresi başlatılmamış davet, son yanıt anı geçse de kapanmaz', async () => {
+    const s = await seed({ selected: 1, userStatus: 'active' });
+    await admission().publish(null, s.eventId, false);
+    const service = admission() as unknown as { startResponseWindow: () => Promise<void> };
+    const spy = vi.spyOn(service, 'startResponseWindow').mockRejectedValueOnce(new Error('kanca düştü'));
+    try {
+      await deliverMail();
+    } finally {
+      spy.mockRestore();
+    }
+    const person = s.people[0]!;
+    const invitation = (await invitationOf(person.applicationId))!;
+    const delivery = await invitationMail(s.eventId);
+    await t.db
+      .update(emailDeliveries)
+      .set({ acceptedAt: sql`now() - interval '1 hour'` })
+      .where(eq(emailDeliveries.id, delivery.id));
+    await t.db
+      .update(eventSettings)
+      .set({ lastResponseAt: sql`now() - interval '1 minute'` })
+      .where(eq(eventSettings.eventId, s.eventId));
+
+    await admission().expire(invitation.id); // Kurtarma taramasından önce süre dolumu çalışsa bile.
+    const started = (await invitationOf(person.applicationId))!;
+    expect(started.status).toBe('pending');
+    expect(started.sentAt).not.toBeNull();
+    expect(started.expiresAt!.getTime() - started.sentAt!.getTime()).toBe(24 * HOUR); // En az yanıt süresi.
+    expect(await statusOf(person.applicationId)).toBe('invited');
+  });
+
+  it('son yanıt tarihi geçtikten sonra asile yer ayrılmaz; açıklamada "yerleşemedi" sayılır', async () => {
+    const s = await seed({ selected: 1, settings: { lastResponseAt: new Date(Date.now() - HOUR) } });
+    const result = await admission().publish(null, s.eventId, false);
+    expect(result).toEqual({ invited: 0, unplaced: 1 });
+    expect(await statusOf(s.people[0]!.applicationId)).toBe('selected');
+    expect((await quotaOf(s.eventId)).occupied).toBe(0);
+  });
 });
