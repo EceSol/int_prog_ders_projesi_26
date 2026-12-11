@@ -4,6 +4,7 @@ import { Logger } from 'nestjs-pino';
 import { WorkerModule } from './app.module.js';
 import { QueueService } from './common/queue/queue.service.js';
 import { loadEnv } from './config/env.js';
+import { AdmissionService } from './modules/admission/admission.service.js';
 import { FilesProcessor } from './modules/files/files.processor.js';
 import { MailProcessor } from './modules/mail/mail.processor.js';
 
@@ -20,4 +21,7 @@ await queue.schedule('email.close-abandoned', '*/10 * * * *', () => mail.closeAb
 const scanner = app.get(FilesProcessor);
 await queue.work('file.scan', (data, attempt) => scanner.process(data, attempt));
 await queue.schedule('file.retry-failed', '17 * * * *', () => scanner.retryFailed());
+const admission = app.get(AdmissionService);
+await queue.schedule('admission.tick', '* * * * *', () => admission.tick());
+await queue.work('invitation.remind', (data) => admission.remind(data));
 logger.log('Worker hazır', 'Worker');

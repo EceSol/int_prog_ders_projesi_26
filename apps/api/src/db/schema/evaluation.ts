@@ -136,6 +136,8 @@ export const selectionLists = pgTable(
       .references(() => users.id),
     finalizedBy: uuid().references(() => users.id),
     finalizedAt: ts(),
+    /** Sonuçların adaylara açıklandığı an. Açıklanmadan hiçbir aday yüzeyinde seçim sonucu görünmez. */
+    publishedAt: ts(),
     createdAt: createdAt(),
   },
   (t) => [

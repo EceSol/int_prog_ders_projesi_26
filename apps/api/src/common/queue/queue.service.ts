@@ -10,6 +10,8 @@ export interface Jobs {
   'email.close-abandoned': Record<string, never>;
   'file.scan': { fileId: string };
   'file.retry-failed': Record<string, never>;
+  'admission.tick': Record<string, never>;
+  'invitation.remind': { invitationId: string; deadlineVersion: number };
 }
 export type JobName = keyof Jobs;
 
@@ -19,6 +21,8 @@ const QUEUES: Record<JobName, { retryLimit: number; retryDelay: number; retryBac
   // Tarayıcı geçici olarak kapalıysa (imza güncellemesi, yeniden başlatma) dosya karantinada bekler, iş yeniden denenir.
   'file.scan': { retryLimit: 8, retryDelay: 60, retryBackoff: true },
   'file.retry-failed': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
+  'admission.tick': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
+  'invitation.remind': { retryLimit: 3, retryDelay: 60, retryBackoff: true },
 };
 
 /** Koşul: bu kayıt için kuyrukta bekleyen, süren ya da yeniden denenecek bir iş var. */
