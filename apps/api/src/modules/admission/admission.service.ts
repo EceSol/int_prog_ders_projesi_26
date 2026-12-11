@@ -269,6 +269,9 @@ export class AdmissionService implements OnModuleInit {
     // Arşivlenmiş (ya da taslağa dönmüş) etkinlikte yer açılsa da yeni davet çıkmaz.
     if (!(await this.isPublished(tx, eventId))) return [];
     const quota = await this.lockQuota(tx, eventId, category);
+    // Kilit beklerken yedek süresi kapanmış olabilir: saat yeniden okunur. Kapandıysa yer bırakma (ret, süre
+    // dolması, katılım iptali) yine işlenir, yalnızca yerine yeni davet çıkmaz.
+    if (!waitlistOpen(await loadLimits(tx, eventId))) return [];
     const invited: Invitation[] = [];
     let free = quota.capacity - quota.occupied;
     while (free > 0 && (options.limit === undefined || invited.length < options.limit)) {
@@ -295,7 +298,15 @@ export class AdmissionService implements OnModuleInit {
         .limit(1)
         .for('update', { of: applications });
       if (!next) break;
-      invited.push(await this.invite(tx, who, next.application, 'Yer açıldı, yedek listeden sıradaki kişi'));
+      try {
+        invited.push(
+          await this.invite(tx, who, next.application, 'Yer açıldı, yedek listeden sıradaki kişi'),
+        );
+      } catch (error) {
+        // Otomatik doldurma, kendisini çağıran işi (ret, süre dolması, iptal) geri aldırmaz.
+        if (options.force || !(error instanceof AppError && error.code === 'DEADLINE_PASSED')) throw error;
+        break;
+      }
       free--;
     }
     return invited;
