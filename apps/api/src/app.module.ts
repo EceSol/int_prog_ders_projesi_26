@@ -14,6 +14,7 @@ import { ENV, type Env } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { AdmissionModule } from './modules/admission/admission.module.js';
+import { ApplicationsModule } from './modules/applications/applications.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { EventsModule } from './modules/events/events.module.js';
 import { FilesModule } from './modules/files/files.module.js';
@@ -70,6 +71,7 @@ export class AppModule {
         ...core(env),
         ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
         AccountsModule,
+        ApplicationsModule,
         EventsModule,
       ],
       controllers: [HealthController],
