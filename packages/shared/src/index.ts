@@ -7,3 +7,4 @@ export * from './schemas/event.js';
 export * from './schemas/event-time.js';
 export * from './schemas/event-settings.js';
 export * from './schemas/admission.js';
+export * from './schemas/application.js';
