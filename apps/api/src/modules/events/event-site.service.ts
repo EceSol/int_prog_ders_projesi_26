@@ -1,6 +1,6 @@
 import { DEFAULT_THEME_TOKENS, EVENT_STAGES, type EventRole, type ThemeTokens } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { notFound } from '../../common/errors/app-error.js';
 import { databaseNow } from '../../common/time.js';
 import { DB, type Db, type DbOrTx } from '../../db/client.js';
@@ -59,8 +59,17 @@ export class EventSiteService {
     return this.db.transaction(
       async (tx) => {
         const event = await this.findPublic(tx, slug);
-        const archived = event.status === 'archived' ? await this.archiveSnapshot(tx, event.id) : undefined;
-        return archived?.theme ?? (await this.loadTheme(tx, event.id));
+        if (event.status === 'archived') {
+          // Görüntünün yalnızca tema alanı okunur; uzun SSS ve kurallar taşınmaz.
+          const [archive] = await tx
+            .select({ theme: sql<ThemeTokens | null>`${eventArchives.snapshot} -> 'theme'` })
+            .from(eventArchives)
+            .where(eq(eventArchives.eventId, event.id))
+            .orderBy(desc(eventArchives.version))
+            .limit(1);
+          if (archive?.theme) return archive.theme;
+        }
+        return this.loadTheme(tx, event.id);
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );

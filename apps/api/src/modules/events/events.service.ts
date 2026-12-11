@@ -121,7 +121,7 @@ export class EventsService {
         // Kopya da ekleme ile aynı sınırda: fazlası sıralanamaz (sıralama isteği en çok MAX_ORDERED_ITEMS kimlik alır).
         if (source && Math.max(source.faqs.length, source.sponsors.length) > MAX_ORDERED_ITEMS) {
           throw invalidState(
-            `Kopyalanan etkinlikte ${MAX_ORDERED_ITEMS}'den fazla SSS ya da sponsor var. Önce kaynak etkinlikte fazlasını sil.`,
+            `Kopyalanan etkinlikte ${MAX_ORDERED_ITEMS}'den fazla SSS ya da sponsor var. Başka bir etkinlikten kopyala ya da kopyalamadan oluştur; kaynak arşivde değilse fazlasını orada silebilirsin.`,
           );
         }
 
