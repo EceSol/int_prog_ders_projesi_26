@@ -17,6 +17,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { EventsModule } from './modules/events/events.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { MailModule } from './modules/mail/mail.module.js';
+import { SelectionModule } from './modules/selection/selection.module.js';
 
 @Global()
 @Module({})
@@ -67,6 +68,7 @@ export class AppModule {
         ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
         AccountsModule,
         EventsModule,
+        SelectionModule,
       ],
       controllers: [HealthController],
       providers: [

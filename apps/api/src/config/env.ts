@@ -20,10 +20,21 @@ const envSchema = z
     SMTP_PASSWORD: z.string().optional(),
     MAIL_FROM: z.string().default('Game Jam <no-reply@localhost>'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    /** GitHub'a yalnızca bu sabit adresten gidilir; kullanıcıdan gelen hiçbir değer adrese karışmaz. */
+    GITHUB_API_URL: z
+      .url()
+      .default('https://api.github.com')
+      .transform((value) => value.replace(/\/+$/, '')),
+    /** İsteğe bağlı. Verilirse GitHub'ın istek sınırı yükselir; yalnızca GITHUB_API_URL adresine gönderilir. */
+    GITHUB_TOKEN: z.string().optional(),
   })
   .refine((env) => env.NODE_ENV !== 'production' || env.APP_URL.startsWith('https://'), {
     path: ['APP_URL'],
     message: 'Üretimde APP_URL https:// ile başlamalı',
+  })
+  .refine((env) => env.NODE_ENV !== 'production' || env.GITHUB_API_URL.startsWith('https://'), {
+    path: ['GITHUB_API_URL'],
+    message: 'Üretimde GITHUB_API_URL https:// ile başlamalı',
   });
 
 export type Env = z.infer<typeof envSchema>;
