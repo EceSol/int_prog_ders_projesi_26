@@ -3,9 +3,8 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ColorSwatch } from '@/components/color-swatch';
 import { EmptyState } from '@/components/ui';
-import { getNonce, isClientNavigation } from '@/lib/nonce';
 import { getSettingsOverview, getThemes } from '@/lib/server-api';
-import { safeTokens, themeCss } from '@/lib/theme';
+import { safeTokens } from '@/lib/theme';
 import { THEME_FONT_CLASSES } from '@/lib/theme-fonts';
 import { formatDateTime } from '@/lib/time';
 import { ActivateThemeButton } from './activate-theme-button';
@@ -21,26 +20,12 @@ export default async function ThemePage({ params }: { params: Promise<{ eventId:
   const readOnly = overview.event.status === 'archived';
   const active = themes.items.find((item) => item.active) ?? null;
   const initial = active ? safeTokens(active.tokens) : DEFAULT_THEME_TOKENS;
-  const nonce = await getNonce();
-  const clientNavigation = await isClientNavigation();
-
-  // Renkli kutuların ilk boyaması için sınıflar: üretimde satır içi style özniteliği CSP ile engellenir.
-  // İstemci geçişinde bu <style> konmaz (reddedilirdi); renk ColorSwatch'ta tarayıcıda CSSOM ile yazılır.
+  // Renkli kutular ve önizleme tarayıcıda CSSOM ile boyanır (ColorSwatch, ThemePreview): satır içi <style>,
+  // <Link> geçişinde CSP'ye takılırdı.
   const versions = themes.items.map((item) => ({ ...item, tokens: safeTokens(item.tokens) }));
-  const swatchCss = versions
-    .map(
-      ({ version, tokens }) =>
-        `.tv-${version}-p{background-color:${tokens.primary}}.tv-${version}-a{background-color:${tokens.accent}}.tv-${version}-b{background-color:${tokens.background}}`,
-    )
-    .join('');
 
   return (
     <div className={`${THEME_FONT_CLASSES} grid gap-10`}>
-      {!clientNavigation && (
-        <style nonce={nonce} suppressHydrationWarning>
-          {themeCss(initial, '#theme-preview') + swatchCss}
-        </style>
-      )}
       <div>
         <h2 className="text-2xl font-bold">Tema</h2>
         <p className="mt-1 max-w-prose text-ink-soft">

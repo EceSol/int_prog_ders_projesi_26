@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { createHash } from 'node:crypto';
 import { SiteView } from '@/components/site-view';
-import { getNonce, isClientNavigation } from '@/lib/nonce';
 import { getPublicSite } from '@/lib/server-api';
 import { safeTokens, themeCss } from '@/lib/theme';
 import { THEME_FONT_CLASSES } from '@/lib/theme-fonts';
@@ -22,18 +22,14 @@ export default async function PublicEventPage({ params }: { params: Promise<{ sl
 
   // Tema veritabanından gelir: bozuksa varsayılana düşülür, CSS'e ham değer girmez.
   const theme = safeTokens(site.theme);
-  const nonce = await getNonce();
-  const clientNavigation = await isClientNavigation();
+  // Tema, aynı siteden gelen bir stil dosyasıyla uygulanır (bkz. tema.css/route.ts): CSP buna nonce'suz izin
+  // verir, tam yüklemede de <Link> geçişinde de çalışır. React stil dosyası yüklenmeden sayfayı göstermez,
+  // renkler sıçramaz. Adresteki özet, tema değişince eski önbelleği devre dışı bırakır.
+  const version = createHash('sha256').update(themeCss(theme, '#site-theme')).digest('hex').slice(0, 12);
+  const href = `/etkinlik/${encodeURIComponent(site.slug)}/tema.css?s=${version}`;
   return (
     <div className={THEME_FONT_CLASSES}>
-      {/* İlk boyama için: üretimde satır içi style özniteliği CSP ile engellenir, nonce'lu <style> serbesttir.
-          <Link> ile istemci geçişinde bu <style> reddedilirdi (nonce eşleşmez): orada konmaz, tema SiteView'ın
-          kök öğesine tarayıcıda CSSOM ile yazılır (bkz. ThemeBox). */}
-      {!clientNavigation && (
-        <style nonce={nonce} suppressHydrationWarning>
-          {themeCss(theme, '#site-theme')}
-        </style>
-      )}
+      <link rel="stylesheet" href={href} precedence="theme" />
       <SiteView site={{ ...site, theme }} />
     </div>
   );
