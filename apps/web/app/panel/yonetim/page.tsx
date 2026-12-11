@@ -61,6 +61,10 @@ export default async function AdminPage({
     return text ? `/panel/yonetim?${text}` : '/panel/yonetim';
   };
 
+  // Eski bir adres son sayfanın ötesini gösterebilir (örn. ikinci sayfadaki son taslak yayınlanınca ya da silinince):
+  // sonuç var ama bu sayfa boş. Süzgeçler korunarak son sayfaya gidilir; "etkinlik yok" denmez.
+  if (list.items.length === 0 && list.total > 0 && query.page > pages) redirect(link(pages));
+
   return (
     <>
       <h1 className="text-3xl font-bold tracking-tight">Yönetim</h1>

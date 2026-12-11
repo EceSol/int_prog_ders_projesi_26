@@ -76,6 +76,8 @@ export function DateTimeField({
       label={label}
       type="datetime-local"
       defaultValue={toInputValue(value)}
+      // Kutu saniyeyi göstermez; kullanıcı dokunmazsa özgün değer gider (bkz. use-api-form: readValues).
+      data-original-iso={value ?? undefined}
       hint={hint ?? 'İstanbul saati'}
       error={error}
       readOnly={readOnly}

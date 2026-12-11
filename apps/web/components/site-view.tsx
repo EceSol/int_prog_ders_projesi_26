@@ -12,6 +12,7 @@ import { SITE_NAME } from '@/lib/site';
 import { describeStages, nextMilestone } from '@/lib/stages';
 import { formatRange } from '@/lib/time';
 import { Countdown } from './countdown';
+import { ThemeBox } from './theme-box';
 
 type SectionKey = (typeof HOME_SECTIONS)[number];
 
@@ -67,16 +68,18 @@ function Paragraphs({ text }: { text: string }) {
   );
 }
 
-function About({ site }: { site: SiteData }) {
-  const details = [
+function aboutDetails(site: SiteData) {
+  return [
     site.location && ['Konum', site.location],
     site.quotas.length > 0 && [
       'Kontenjan',
       site.quotas.map((quota) => `${CATEGORY_LABELS[quota.category]}: ${quota.capacity}`).join(' · '),
     ],
   ].filter(Boolean) as [string, string][];
-  if (!site.description && !site.rules && !site.contactEmail && details.length === 0) return null;
+}
 
+function About({ site }: { site: SiteData }) {
+  const details = aboutDetails(site);
   return (
     <div className="grid gap-5">
       {site.description && <Paragraphs text={site.description} />}
@@ -110,35 +113,42 @@ function About({ site }: { site: SiteData }) {
   );
 }
 
+/**
+ * Arşivdeki etkinlikte "şu an" ve "bitti" işaretleri gösterilmez: etkinlik artık işlemiyor, yalnızca tarihleri kalır.
+ * (Erken arşivlenmiş bir etkinlikte başvuru aşaması hiç "şu an" olmamış ya da bitmemiş olabilir.)
+ */
 function Schedule({ site }: { site: SiteData }) {
   const rows = describeStages(site.stages, site.now);
-  if (rows.length === 0) return null;
+  const live = site.status !== 'archived';
   return (
     <ol className="grid gap-3">
       {rows.map((row) => (
         <li
           key={row.stage}
-          aria-current={row.progress === 'current' ? 'step' : undefined}
+          aria-current={live && row.progress === 'current' ? 'step' : undefined}
           className={`grid gap-0.5 border-l-4 pl-4 sm:grid-cols-[8rem_1fr_auto] sm:items-baseline sm:gap-x-4 ${
-            row.progress === 'current' ? 'border-(--t-accent)' : 'border-current/25'
+            live && row.progress === 'current' ? 'border-(--t-accent)' : 'border-current/25'
           }`}
         >
           <span className="font-semibold">{row.label}</span>
           <span>{formatRange(row.startsAt, row.endsAt)}</span>
-          {row.progress === 'current' && <span className="font-semibold">Şu an</span>}
-          {row.progress === 'done' && <span>Bitti</span>}
+          {live && row.progress === 'current' && <span className="font-semibold">Şu an</span>}
+          {live && row.progress === 'done' && <span>Bitti</span>}
         </li>
       ))}
     </ol>
   );
 }
 
-function People({ site }: { site: SiteData }) {
-  const groups = ROLE_ORDER.map((role) => ({
+function peopleGroups(site: SiteData) {
+  return ROLE_ORDER.map((role) => ({
     role,
     names: site.people.filter((person) => person.role === role).map((person) => person.name),
   })).filter((group) => group.names.length > 0);
-  if (groups.length === 0) return null;
+}
+
+function People({ site }: { site: SiteData }) {
+  const groups = peopleGroups(site);
   return (
     <dl className="grid gap-4">
       {groups.map((group) => (
@@ -152,7 +162,6 @@ function People({ site }: { site: SiteData }) {
 }
 
 function Sponsors({ site }: { site: SiteData }) {
-  if (site.sponsors.length === 0) return null;
   return (
     <ul className="grid gap-2">
       {site.sponsors.map((sponsor, index) => (
@@ -172,7 +181,6 @@ function Sponsors({ site }: { site: SiteData }) {
 }
 
 function Faq({ site }: { site: SiteData }) {
-  if (site.faqs.length === 0) return null;
   return (
     <div className="grid divide-y divide-current/25 border-y border-current/25">
       {site.faqs.map((item, index) => (
@@ -195,22 +203,35 @@ function Faq({ site }: { site: SiteData }) {
   );
 }
 
+/**
+ * Bölümün gösterilecek içeriği; yoksa null. Boşluk, öğe oluşturulmadan ÖNCE denetlenir: bir bileşenin
+ * kendi içinde null döndürmesi yetmez, çünkü bileşen öğesi her zaman doludur ve başlık yine çizilirdi.
+ */
 function sectionBody(key: SectionKey, site: SiteData): ReactNode {
   switch (key) {
     case 'countdown': {
+      // Arşivdeki etkinlik artık işlemiyor: yaklaşan bir aşama yoktur, geri sayım gösterilmez.
+      if (site.status === 'archived') return null;
       const milestone = nextMilestone(site.stages, site.now);
-      return milestone && <Countdown label={milestone.label} target={milestone.at} serverNow={site.now} />;
+      // key: sayfa yenilenip yeni "şimdi" gelince sayaç sıfırdan, yeni değerle başlar.
+      return (
+        milestone && (
+          <Countdown key={site.now} label={milestone.label} target={milestone.at} serverNow={site.now} />
+        )
+      );
     }
-    case 'about':
-      return <About site={site} />;
+    case 'about': {
+      const empty = !site.description && !site.rules && !site.contactEmail && aboutDetails(site).length === 0;
+      return empty ? null : <About site={site} />;
+    }
     case 'schedule':
-      return <Schedule site={site} />;
+      return site.stages.length === 0 ? null : <Schedule site={site} />;
     case 'people':
-      return <People site={site} />;
+      return peopleGroups(site).length === 0 ? null : <People site={site} />;
     case 'sponsors':
-      return <Sponsors site={site} />;
+      return site.sponsors.length === 0 ? null : <Sponsors site={site} />;
     case 'faq':
-      return <Faq site={site} />;
+      return site.faqs.length === 0 ? null : <Faq site={site} />;
   }
 }
 
@@ -221,9 +242,9 @@ function sectionBody(key: SectionKey, site: SiteData): ReactNode {
 export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'public' | 'preview' }) {
   const layout = LAYOUT[site.theme.layout];
   return (
-    <div
+    <ThemeBox
       id="site-theme"
-      data-site=""
+      tokens={site.theme}
       className={`bg-(--t-bg) text-(--t-on-bg) [font-family:var(--t-font)] ${mode === 'public' ? 'min-h-dvh' : ''}`}
     >
       <header className="bg-(--t-primary) text-(--t-on-primary)">
@@ -263,6 +284,6 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
           );
         })}
       </main>
-    </div>
+    </ThemeBox>
   );
 }

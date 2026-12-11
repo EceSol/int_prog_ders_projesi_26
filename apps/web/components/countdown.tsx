@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -15,6 +16,16 @@ function split(remainingMs: number) {
   };
 }
 
+/** Süre dolunca sayfa yenilenir; sunucu henüz yeni aşamayı görmediyse bu kadar aralıkla ve en çok bu kadar kez yeniden denenir. */
+const RETRY_AFTER_MS = 5000;
+const MAX_REFRESHES = 3;
+
+/**
+ * Geri sayım. Süre dolunca sayfa yenilenir (`router.refresh()`): hedef geçilmiştir, sunucu yeni "şimdi" ile
+ * sıradaki aşamayı ve aşama durumlarını yeniden hesaplar. Yoksa yalnızca saniye göstergesi güncellenir, hedef ve
+ * takvimdeki "şu an" işareti sayfa elle yenilenene kadar eski kalırdı.
+ * Sayaç yeni "şimdi" ile yeniden başlasın diye çağıran taraf bileşeni `key={serverNow}` ile verir.
+ */
 export function Countdown({
   label,
   target,
@@ -38,6 +49,21 @@ export function Countdown({
   const initial = split(new Date(target).getTime() - new Date(serverNow).getTime());
   const left = split(new Date(target).getTime() - new Date(serverNow).getTime() - elapsed);
   const done = left.days + left.hours + left.minutes + left.seconds === 0;
+
+  const router = useRouter();
+  const refreshes = useRef({ target, count: 0, lastAt: Number.NEGATIVE_INFINITY });
+  useEffect(() => {
+    if (!done) return;
+    // Başka bir hedefe geçildiyse sayaç sıfırdan sayılır.
+    if (refreshes.current.target !== target)
+      refreshes.current = { target, count: 0, lastAt: Number.NEGATIVE_INFINITY };
+    const state = refreshes.current;
+    if (state.count >= MAX_REFRESHES || performance.now() - state.lastAt < RETRY_AFTER_MS) return;
+    state.count += 1;
+    state.lastAt = performance.now();
+    router.refresh();
+    // elapsed her saniye değişir: yenileme gelmediyse bu etki saniyede bir yeniden bakar, sınırlar yukarıda.
+  }, [done, elapsed, target, router]);
 
   return (
     <div>

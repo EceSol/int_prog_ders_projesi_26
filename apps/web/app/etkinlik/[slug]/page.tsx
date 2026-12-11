@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { SiteView } from '@/components/site-view';
-import { getNonce } from '@/lib/nonce';
+import { getNonce, isClientNavigation } from '@/lib/nonce';
 import { getPublicSite } from '@/lib/server-api';
 import { safeTokens, themeCss } from '@/lib/theme';
 import { THEME_FONT_CLASSES } from '@/lib/theme-fonts';
@@ -23,12 +23,17 @@ export default async function PublicEventPage({ params }: { params: Promise<{ sl
   // Tema veritabanından gelir: bozuksa varsayılana düşülür, CSS'e ham değer girmez.
   const theme = safeTokens(site.theme);
   const nonce = await getNonce();
+  const clientNavigation = await isClientNavigation();
   return (
     <div className={THEME_FONT_CLASSES}>
-      {/* Üretimde satır içi style özniteliği CSP ile engellenir; nonce'lu <style> serbesttir. */}
-      <style nonce={nonce} suppressHydrationWarning>
-        {themeCss(theme, '#site-theme')}
-      </style>
+      {/* İlk boyama için: üretimde satır içi style özniteliği CSP ile engellenir, nonce'lu <style> serbesttir.
+          <Link> ile istemci geçişinde bu <style> reddedilirdi (nonce eşleşmez): orada konmaz, tema SiteView'ın
+          kök öğesine tarayıcıda CSSOM ile yazılır (bkz. ThemeBox). */}
+      {!clientNavigation && (
+        <style nonce={nonce} suppressHydrationWarning>
+          {themeCss(theme, '#site-theme')}
+        </style>
+      )}
       <SiteView site={{ ...site, theme }} />
     </div>
   );

@@ -12,6 +12,46 @@ interface FormState {
   fields: Record<string, string>;
 }
 
+/** Formdaki adlı kutuların adları. */
+function fieldNames(form: HTMLFormElement) {
+  return new Set([...form.elements].flatMap((el) => ('name' in el && el.name ? [String(el.name)] : [])));
+}
+
+/**
+ * Hata yolunu formdaki bir kutunun adına çevirir. Önce yolun tamamı denenir ("application.startsAt");
+ * bulunamazsa sondan kısaltılır: "allowedEmailDomains.0" tek kutudaki (metin alanı) listenin bir öğesidir,
+ * hata o kutuya yazılır. Hiçbir kutuyla eşleşmezse undefined: hata formun üstünde gösterilir.
+ */
+export function nearestFieldName(path: string, names: ReadonlySet<string>) {
+  const parts = path.split('.');
+  for (let length = parts.length; length > 0; length--) {
+    const candidate = parts.slice(0, length).join('.');
+    if (names.has(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+/**
+ * Formun değerleri. Tarih kutusu (datetime-local) saniyeyi ve milisaniyeyi göstermez; kullanıcı kutuya
+ * dokunmadıysa kutudaki kısaltılmış değer yerine API'den gelen özgün zaman gönderilir. Yoksa bir aşamayı
+ * düzenlerken öteki zamanlar sessizce kırpılır ve kesinleşmiş başvuru tarihleri "değişti" sayılırdı.
+ */
+function readValues(form: HTMLFormElement) {
+  const values: Record<string, unknown> = Object.fromEntries(new FormData(form));
+  for (const element of form.elements) {
+    if (
+      element instanceof HTMLInputElement &&
+      element.type === 'datetime-local' &&
+      element.dataset.originalIso &&
+      element.name in values &&
+      element.value === element.defaultValue
+    ) {
+      values[element.name] = element.dataset.originalIso;
+    }
+  }
+  return values;
+}
+
 /**
  * Formu API'nin de kullandığı şemayla doğrular, gönderir ve hataları alanlara dağıtır.
  * Tarayıcıdaki kontrol yalnızca kolaylıktır; geçerli olan API'nin kontrolüdür.
@@ -38,15 +78,17 @@ export function useApiForm<Schema extends z.ZodType, Data>(options: {
       if (first instanceof HTMLElement) first.focus();
     };
 
-    const parsed = options.schema.safeParse({ ...Object.fromEntries(new FormData(form)), ...options.extra });
+    const parsed = options.schema.safeParse({ ...readValues(form), ...options.extra });
     if (!parsed.success) {
+      const names = fieldNames(form);
       const fields: Record<string, string> = {};
       let general: ApiFailure | undefined;
       for (const issue of parsed.error.issues) {
-        // İç içe alanların adı "aşama.alan" biçimindedir; yolun tamamı kutunun adıyla eşleşir.
-        const name = issue.path.join('.');
-        if (name === '') general ??= { code: 'VALIDATION_FAILED', message: issue.message, fields: {} };
-        else fields[name] ??= issue.message;
+        // İç içe alanların adı "aşama.alan" biçimindedir (tam yol kutuyla eşleşir); tek kutudaki listenin
+        // öğesi ("alanlar.0") en yakın adlı kutuya yazılır; kutusu olmayan hata formun üstünde görünür.
+        const name = nearestFieldName(issue.path.join('.'), names);
+        if (name) fields[name] ??= issue.message;
+        else general ??= { code: 'VALIDATION_FAILED', message: issue.message, fields: {} };
       }
       fail(fields, general);
       return;
@@ -55,13 +97,23 @@ export function useApiForm<Schema extends z.ZodType, Data>(options: {
     setState({ pending: true, fields: {} });
     const result = await options.send(parsed.data);
     if (!result.ok) {
-      const names = new Set([...form.elements].map((el) => ('name' in el ? String(el.name) : '')));
-      const [firstMessage] = Object.values(result.error.fields);
-      // Hata, formda bulunmayan bir alana aitse kutuya yazılamaz; formun üstünde gösterilir.
-      const visible = Object.keys(result.error.fields).some((name) => names.has(name));
+      const names = fieldNames(form);
+      const fields: Record<string, string> = {};
+      let unplaced: string | undefined;
+      for (const [path, message] of Object.entries(result.error.fields)) {
+        // API de listenin öğesi için "alanlar.0" diyebilir: aynı en yakın kutu kuralı.
+        const name = nearestFieldName(path, names);
+        if (name) fields[name] ??= message;
+        else unplaced ??= message;
+      }
+      // Hata formda bulunmayan bir alana aitse kutuya yazılamaz; formun üstünde gösterilir.
       fail(
-        result.error.fields,
-        visible ? undefined : firstMessage ? { ...result.error, message: firstMessage } : result.error,
+        fields,
+        unplaced
+          ? { ...result.error, message: unplaced }
+          : Object.keys(fields).length === 0
+            ? result.error
+            : undefined,
       );
       return;
     }
