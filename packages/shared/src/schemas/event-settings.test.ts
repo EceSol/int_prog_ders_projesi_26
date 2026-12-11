@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { wholeNumber } from './common.js';
+import { randomUUID } from 'node:crypto';
 import {
+  MAX_ORDERED_ITEMS,
   createThemeSchema,
+  reorderSchema,
   sponsorSchema,
   updateEventSchema,
   updateQuotaSchema,
@@ -37,6 +40,34 @@ describe('tarih ve saat', () => {
     }
   });
 
+  it('saniye 00–59 dışındaysa iki biçimde de reddeder; sonraki dakikaya kaymaz', () => {
+    for (const bad of [
+      '2027-03-01T10:59:60',
+      '2027-03-01T10:00:61',
+      '2027-03-01T10:59:60Z',
+      '2027-03-01T13:59:60+03:00',
+    ]) {
+      expect(dateTimeSchema.safeParse(bad).success, bad).toBe(false);
+    }
+    expect(dateTimeSchema.parse('2027-03-01T10:59:59').toISOString()).toBe('2027-03-01T07:59:59.000Z');
+  });
+
+  it('yıl sınırı (2020–2100) İstanbul saatine göre denetlenir; iki biçim aynı sonucu verir', () => {
+    // İstanbul saatiyle 2020 başı: UTC'de bir önceki yılın son saatleri olsa da kabul edilir.
+    expect(dateTimeSchema.parse('2020-01-01T00:00').toISOString()).toBe('2019-12-31T21:00:00.000Z');
+    expect(dateTimeSchema.safeParse('2019-12-31T21:00:00Z').success).toBe(true);
+    expect(dateTimeSchema.safeParse('2020-01-01T00:00:00+03:00').success).toBe(true);
+    expect(dateTimeSchema.safeParse('2019-12-31T23:59').success).toBe(false);
+    expect(dateTimeSchema.safeParse('2019-12-31T20:59:59Z').success).toBe(false);
+
+    // 2101 başı İstanbul'da 2101'dir: UTC'de hâlâ 2100 olsa da reddedilir.
+    expect(dateTimeSchema.safeParse('2101-01-01T00:00').success).toBe(false);
+    expect(dateTimeSchema.safeParse('2100-12-31T21:00:00Z').success).toBe(false);
+    expect(dateTimeSchema.safeParse('2101-01-01T00:00:00+03:00').success).toBe(false);
+    expect(dateTimeSchema.safeParse('2100-12-31T23:59').success).toBe(true);
+    expect(dateTimeSchema.safeParse('2100-12-31T20:59:59Z').success).toBe(true);
+  });
+
   it('boş bırakılan isteğe bağlı tarih null olur', () => {
     expect(optionalDateTimeSchema.parse('')).toBeNull();
     expect(optionalDateTimeSchema.parse(null)).toBeNull();
@@ -48,10 +79,28 @@ describe('form değerleri', () => {
   it('boş sayı kutusu sıfır sayılmaz, hata verir', () => {
     const schema = wholeNumber(0, 10);
     expect(schema.parse('7')).toBe(7);
+    expect(schema.parse(' 7 ')).toBe(7);
     expect(schema.parse(7)).toBe(7);
     for (const bad of ['', '  ', 'abc', '1.5', '11', '-1', null]) {
       expect(schema.safeParse(bad).success, String(bad)).toBe(false);
     }
+  });
+
+  it('binlik ayırıcılı ya da rakam dışı yazım sessizce başka sayıya dönmez, reddedilir', () => {
+    const quota = wholeNumber(0, 10_000);
+    expect(quota.parse('1000')).toBe(1000);
+    // "1.000" Number() ile 1 olurdu; "1,000" ve "1 000" da aynı biçimde yanlış okunabilir.
+    for (const bad of ['1.000', '1,000', '1 000', '1e3', '0x10', '+5', '5.0', '٣']) {
+      const result = quota.safeParse(bad);
+      expect(result.success, bad).toBe(false);
+      expect(result.error?.issues[0]?.message, bad).toContain('rakam');
+    }
+    // Boş alanın mesajı eskisi gibi kalır.
+    expect(quota.safeParse('').error?.issues[0]?.message).toBe('Bir sayı gir');
+    expect(
+      updateQuotaSchema.safeParse({ capacity: '1.000', waitlistCapacity: '8', reason: 'Salon büyüdü' })
+        .success,
+    ).toBe(false);
   });
 
   it('etkinlik oluşturmada boş e-posta null, boş kopya seçimi yok sayılır', () => {
@@ -223,6 +272,16 @@ describe('sponsor', () => {
     expect(parse(undefined)).toBeNull();
   });
 
+  it('baştaki ve sondaki boşluk atılır; araya girmiş boşluk başka tutara dönmez, hata verir', () => {
+    const parse = (amountKurus: unknown) => sponsorSchema.safeParse({ name: 'Örnek Firma', amountKurus });
+    expect(parse(' 1500 ').data?.amountKurus).toBe(150000);
+    expect(parse('  ').data?.amountKurus).toBeNull();
+    // "15 00" eskiden sessizce 1500 TL olarak kaydedilirdi.
+    for (const bad of ['15 00', '1 500', '15\t00', '1500 ,50']) {
+      expect(parse(bad).success, bad).toBe(false);
+    }
+  });
+
   it('bozuk tutar, eksi tutar, ondalık kuruş ve http bağlantı reddedilir', () => {
     for (const amountKurus of ['1.500,50', '-5', 'çok', '12,345', 10.5, -1]) {
       expect(sponsorSchema.safeParse({ name: 'Örnek Firma', amountKurus }).success, String(amountKurus)).toBe(
@@ -236,5 +295,16 @@ describe('sponsor', () => {
     expect(sponsorSchema.parse({ name: 'Örnek Firma', websiteUrl: 'https://ornek.test' }).websiteUrl).toBe(
       'https://ornek.test',
     );
+  });
+});
+
+describe('sıralama isteği', () => {
+  it('ekleme sınırı sıralama sınırıyla aynıdır; sınıra kadar kabul, üstü reddedilir', () => {
+    expect(MAX_ORDERED_ITEMS).toBe(200);
+    const ids = (count: number) => Array.from({ length: count }, () => randomUUID());
+    expect(reorderSchema.safeParse({ ids: ids(MAX_ORDERED_ITEMS) }).success).toBe(true);
+    expect(reorderSchema.safeParse({ ids: ids(MAX_ORDERED_ITEMS + 1) }).success).toBe(false);
+    const [first] = ids(1);
+    expect(reorderSchema.safeParse({ ids: [first, first] }).success).toBe(false);
   });
 });
