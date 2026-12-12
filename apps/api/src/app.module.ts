@@ -14,11 +14,14 @@ import { ENV, type Env } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { AdmissionModule } from './modules/admission/admission.module.js';
+import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { EarningsModule } from './modules/earnings/earnings.module.js';
 import { EventsModule } from './modules/events/events.module.js';
 import { FilesModule } from './modules/files/files.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { MailModule } from './modules/mail/mail.module.js';
+import { TrainingModule } from './modules/training/training.module.js';
 
 @Global()
 @Module({})
@@ -71,6 +74,9 @@ export class AppModule {
         ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
         AccountsModule,
         EventsModule,
+        TrainingModule,
+        AttendanceModule,
+        EarningsModule,
       ],
       controllers: [HealthController],
       providers: [
