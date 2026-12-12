@@ -47,6 +47,32 @@ Başvurunu doldurmak ya da durumunu görmek için bağlantıyı aç:
 Bağlantı 30 dakika geçerli ve yalnızca bir kez kullanılabilir.`,
     link: { purpose: 'applicant_sign_in', path: '/basvuru/giris' },
   },
+  application_received: {
+    label: 'Başvuru alındı',
+    subject: '{{ eventName }}: başvurun alındı',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} başvurunu aldık. Transkriptin organizatörler tarafından kontrol edilecek.
+
+Başvurunu {{ deadline }} tarihine kadar güncelleyebilir, durumunu istediğin zaman buradan görebilirsin:
+
+{{ url }}
+
+Sonuçlar açıklandığında sana e-posta göndereceğiz.`,
+  },
+  document_requested: {
+    label: 'Belge yeniden yükleme talebi',
+    subject: '{{ eventName }}: transkriptini yeniden yükle',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} başvurundaki transkriptle ilgili organizatörün bir isteği var:
+
+{{ reason }}
+
+Yeni dosyayı {{ expiresAt }} tarihine kadar yükleyebilirsin:
+
+{{ url }}`,
+  },
   invitation_activate: {
     label: 'Katılım daveti (yeni hesap)',
     subject: '{{ eventName }}: katılım davetin',
@@ -125,6 +151,23 @@ Bir yer açılırsa sana davet e-postası gelecek. Başvurunun durumunu her zama
     body: `Merhaba {{ name }},
 
 {{ eventName }} katılımın onaylandı. Eğitim programı ve duyurular panelinde:
+
+{{ url }}`,
+  },
+  training_changed: {
+    label: 'Eğitim programı değişti',
+    subject: '{{ eventName }}: "{{ title }}" eğitiminde değişiklik',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} etkinliğindeki "{{ title }}" eğitiminde değişiklik var:
+
+{{ change }}
+
+Güncel bilgiler
+Zaman: {{ when }}
+Yer: {{ location }}
+
+Eğitim sayfası:
 
 {{ url }}`,
   },

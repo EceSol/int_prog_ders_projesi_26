@@ -1,17 +1,29 @@
 import 'server-only';
 import type {
+  ApplicationStatus,
   Category,
   EmailStatus,
   EventRole,
   EventSettingsValues,
   EventStatus,
+  FormFieldType,
   Page,
   SPONSOR_SUPPORT_KINDS,
   ThemeTokens,
 } from '@gamejam/shared';
 import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { API_URL } from './config';
+import type {
+  ApplicationEvaluations,
+  AssignmentDetail,
+  CriteriaSetView,
+  ListDetail,
+  ListSummary,
+  MyAssignments,
+  SelectionOverview,
+} from './selection';
 import type { StageWindow } from './stages';
 
 export interface Me {
@@ -86,6 +98,54 @@ export const getPanelEvent = cache(async (eventId: string): Promise<PanelEvent |
   return read<PanelEvent>(response);
 });
 
+/** Arşivdeki etkinlikte seçim ekranları yalnızca okunur; API zaten her yazmayı reddeder, ekran da düğmeyi göstermez. */
+export async function isEventArchived(eventId: string): Promise<boolean> {
+  return (await getPanelEvent(eventId))?.status === 'archived';
+}
+
+/** Yetkisiz, olmayan ya da bozuk kimlikli kayıt "bulunamadı" sayfasına gider; diğer hatalar hata sayfasına düşer. */
+async function getOrNotFound<T>(path: string): Promise<T> {
+  const response = await get(path);
+  if ([400, 401, 403, 404].includes(response.status)) notFound();
+  return read<T>(response);
+}
+
+const selectionPath = (eventId: string, rest: string) => `/events/${encodeURIComponent(eventId)}${rest}`;
+
+export const getSelectionOverview = (eventId: string) =>
+  getOrNotFound<SelectionOverview>(selectionPath(eventId, '/selection/overview'));
+
+export const listCriteriaSets = (eventId: string) =>
+  getOrNotFound<CriteriaSetView[]>(selectionPath(eventId, '/criteria-sets'));
+
+export const listMyAssignments = (eventId: string) =>
+  getOrNotFound<MyAssignments>(selectionPath(eventId, '/assignments/mine'));
+
+export const getAssignment = (eventId: string, assignmentId: string) =>
+  getOrNotFound<AssignmentDetail>(selectionPath(eventId, `/assignments/${encodeURIComponent(assignmentId)}`));
+
+export const listSelectionLists = (eventId: string) =>
+  getOrNotFound<ListSummary[]>(selectionPath(eventId, '/selection-lists'));
+
+export const getSelectionList = (eventId: string, listId: string) =>
+  getOrNotFound<ListDetail>(selectionPath(eventId, `/selection-lists/${encodeURIComponent(listId)}`));
+
+/** Öteki değerlendirmeler yardımcı bilgidir: alınamazsa sayfa açılmaya devam eder, bu yüzden hata fırlatmaz. */
+export async function getApplicationEvaluations(
+  eventId: string,
+  applicationId: string,
+): Promise<ApplicationEvaluations | null> {
+  try {
+    const response = await get(
+      selectionPath(eventId, `/applications/${encodeURIComponent(applicationId)}/evaluations`),
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as ApplicationEvaluations;
+  } catch {
+    // Bağlantı kopması ya da okunamayan cevap da "alınamadı" sayılır; kişinin kendi puanları yine görünür.
+    return null;
+  }
+}
 export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'expired' | 'revoked';
 
 export interface InvitationDetail {
@@ -132,6 +192,20 @@ export async function listMyInvitations(): Promise<MyInvitation[] | null> {
     return await read<MyInvitation[]>(await get('/invitations'));
   } catch {
     return null;
+  }
+}
+
+/** Bir okuma sonucu: veri, "yok ya da yetkin yok" (ikisi ayırt edilmez) ya da beklenmeyen hata. */
+export type ApiRead<T> = { kind: 'ok'; data: T } | { kind: 'missing' } | { kind: 'error' };
+
+/** Sayfa verisi için GET. Hata fırlatmaz: sayfa her sonucu açıkça gösterir. */
+export async function getJson<T>(path: string): Promise<ApiRead<T>> {
+  try {
+    const response = await get(path);
+    if (response.ok) return { kind: 'ok', data: (await response.json()) as T };
+    return [400, 401, 403, 404].includes(response.status) ? { kind: 'missing' } : { kind: 'error' };
+  } catch {
+    return { kind: 'error' };
   }
 }
 
@@ -491,4 +565,229 @@ export async function getMyTeam(
   if (response.status === 404) return { kind: 'none' };
   if ([400, 401, 403].includes(response.status)) return { kind: 'denied' };
   return { kind: 'ok', team: await read<MyTeam>(response) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Başvuru
+// ---------------------------------------------------------------------------------------------
+
+export type WindowStateName = 'unset' | 'not_open' | 'open' | 'closed';
+
+/** Başvuru formundaki etkinlik seçimi: başvurusu açık ya da yeni kapanmış etkinlikler. */
+export interface ApplicantEvent {
+  id: string;
+  slug: string;
+  name: string;
+  year: number;
+  state: 'open' | 'closed';
+  endsAt: string;
+  emailDomains: string[];
+}
+
+export const listApplicantEvents = async () => read<ApplicantEvent[]>(await get('/applicant/open-events'));
+
+export interface ApplicantOverview {
+  email: string;
+  name: string;
+  applications: {
+    eventId: string;
+    eventName: string;
+    eventSlug: string;
+    year: number;
+    eventStatus: EventStatus;
+    status: ApplicationStatus;
+    submittedAt: string | null;
+    windowState: WindowStateName;
+    endsAt: string | null;
+  }[];
+}
+
+/** Oturum yoksa null. */
+export async function getApplicantOverview(): Promise<ApplicantOverview | null> {
+  const response = await get('/applicant/overview');
+  return response.status === 401 ? null : read<ApplicantOverview>(response);
+}
+
+export interface FormFieldView {
+  key: string;
+  label: string;
+  helpText: string;
+  type: FormFieldType;
+  required: boolean;
+  options: string[];
+}
+
+export interface FacultyOption {
+  id: string;
+  name: string;
+  departments: { id: string; name: string }[];
+}
+
+export interface ApplicationView {
+  event: { id: string; slug: string; name: string; year: number; status: EventStatus };
+  window: { state: WindowStateName; startsAt: string | null; endsAt: string | null; now: string };
+  email: string;
+  emailVerified: boolean;
+  /** Adaya gösterilen durum; başvurusu yoksa null. */
+  status: ApplicationStatus | null;
+  application: {
+    number: number;
+    category: Category | null;
+    fullName: string | null;
+    studentNo: string | null;
+    phone: string | null;
+    facultyId: string | null;
+    departmentId: string | null;
+    classYear: number | null;
+    gpa: number | null;
+    githubUsername: string | null;
+    portfolioUrl: string | null;
+    experience: string | null;
+    technologies: string[];
+    motivation: string | null;
+    extraAnswers: Record<string, unknown>;
+    consentVersion: string | null;
+    consentAt: string | null;
+    submittedAt: string | null;
+    updatedAt: string;
+  } | null;
+  /** Başvurma hakkı: yeni ve taslak başvuru için e-posta alan adı kuralı (boş liste kısıtsızdır). */
+  eligibility: { blocked: boolean; domains: string[] };
+  form: {
+    versionId: string | null;
+    /** Taslak başka bir form sürümünde kaydedilmiş: sorular güncellenmiş, aday gözden geçirmeli. */
+    reviewNeeded: boolean;
+    fields: FormFieldView[];
+  };
+  faculties: FacultyOption[];
+  consent: { version: string; text: string };
+  transcript: {
+    id: string;
+    name: string;
+    sizeBytes: number;
+    mimeType: string;
+    status: 'quarantined' | 'clean' | 'rejected' | 'scan_failed';
+    receivedAt: string;
+  } | null;
+  documentRequest: { reason: string; expiresAt: string } | null;
+  can: { edit: boolean; submit: boolean; uploadTranscript: boolean; withdraw: boolean };
+}
+
+/** Taslak etkinlik ve olmayan etkinlik için null. */
+export async function getApplicantApplication(eventId: string): Promise<ApplicationView | null> {
+  const response = await get(`/applicant/events/${encodeURIComponent(eventId)}/application`);
+  if (MISSING.includes(response.status)) return null;
+  return read<ApplicationView>(response);
+}
+
+export interface ApplicationRow {
+  id: string;
+  number: number;
+  status: ApplicationStatus;
+  category: Category | null;
+  fullName: string | null;
+  email: string;
+  studentNo: string | null;
+  classYear: number | null;
+  gpa: number | null;
+  submittedAt: string | null;
+  facultyName: string | null;
+  departmentName: string | null;
+  transcriptStatus: 'quarantined' | 'clean' | 'rejected' | 'scan_failed' | null;
+  verified: boolean;
+}
+
+/** Yalnızca organizatöre açık: başkası için null, sayfa "bulunamadı" der. */
+export async function listApplications(
+  eventId: string,
+  query: URLSearchParams,
+): Promise<Page<ApplicationRow> | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/applications?${query.toString()}`);
+  if (MISSING.includes(response.status)) return null;
+  return read<Page<ApplicationRow>>(response);
+}
+
+export interface ApplicationDetail {
+  now: string;
+  /** Başvurunun incelenen sürümü: karar isteği (doğrula, uygun değil) bunu ve transkriptin kimliğini geri gönderir. */
+  revision: string;
+  application: {
+    id: string;
+    number: number;
+    status: ApplicationStatus;
+    category: Category | null;
+    fullName: string | null;
+    studentNo: string | null;
+    phone: string | null;
+    email: string;
+    facultyName: string | null;
+    departmentName: string | null;
+    classYear: number | null;
+    gpa: number | null;
+    githubUsername: string | null;
+    portfolioUrl: string | null;
+    experience: string | null;
+    technologies: string[];
+    motivation: string | null;
+    consentVersion: string | null;
+    consentAt: string | null;
+    submittedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+    studentVerifiedAt: string | null;
+    studentVerifiedByName: string | null;
+    verifiedFileId: string | null;
+  };
+  transcript: {
+    id: string;
+    name: string;
+    sizeBytes: number;
+    mimeType: string;
+    status: 'quarantined' | 'clean' | 'rejected' | 'scan_failed';
+    scanDetail: string | null;
+    receivedAt: string;
+  } | null;
+  answers: { key: string; label: string; type: FormFieldType; value: unknown }[];
+  history: {
+    id: string;
+    fromStatus: ApplicationStatus | null;
+    toStatus: ApplicationStatus;
+    reason: string | null;
+    createdAt: string;
+    actorName: string | null;
+  }[];
+  documentRequests: {
+    id: string;
+    reason: string;
+    expiresAt: string;
+    fulfilledAt: string | null;
+    createdAt: string;
+  }[];
+  can: { verify: boolean; ineligible: boolean; requestDocument: boolean };
+}
+
+export async function getApplicationDetail(
+  eventId: string,
+  applicationId: string,
+): Promise<ApplicationDetail | null> {
+  const response = await get(
+    `/events/${encodeURIComponent(eventId)}/applications/${encodeURIComponent(applicationId)}`,
+  );
+  if (MISSING.includes(response.status)) return null;
+  return read<ApplicationDetail>(response);
+}
+
+export interface FormVersionItem {
+  id: string;
+  version: number;
+  isActive: boolean;
+  createdAt: string;
+  applicationCount: number;
+  fields: FormFieldView[];
+}
+
+export async function getApplicationForms(eventId: string): Promise<FormVersionItem[] | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/application-form`);
+  if (MISSING.includes(response.status)) return null;
+  return read<FormVersionItem[]>(response);
 }

@@ -47,6 +47,8 @@ export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 /**
  * Başvuru durum makinesi: hangi durumdan hangisine geçilebilir.
  * expired → invited: süresi dolan davet yeniden açılmaz, yer ve sıra uygunsa yeni davet çıkar.
+ * rejected → withdrawn: sonuçlar açıklanmadan ret adaya "değerlendiriliyor" görünür ve geri çekilebilir görünür;
+ * geri çekme asil, yedek ve ret için aynı çalışsın diye. Açıklanmış retten geri çekme API'de ayrıca reddedilir.
  */
 export const APPLICATION_TRANSITIONS: Record<ApplicationStatus, readonly ApplicationStatus[]> = {
   draft: ['submitted', 'withdrawn'],
@@ -56,7 +58,7 @@ export const APPLICATION_TRANSITIONS: Record<ApplicationStatus, readonly Applica
   in_review: ['selected', 'waitlisted', 'rejected', 'withdrawn'],
   selected: ['invited', 'waitlisted', 'withdrawn'],
   waitlisted: ['invited', 'selected', 'quota_filled', 'withdrawn'],
-  rejected: [],
+  rejected: ['withdrawn'],
   invited: ['confirmed', 'declined', 'expired', 'withdrawn'],
   confirmed: ['left', 'cancelled'],
   declined: [],

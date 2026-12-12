@@ -27,16 +27,14 @@ describe('başvuru durum makinesi', () => {
   });
 
   it('son durumlardan çıkış yoktur', () => {
-    const final = [
-      'ineligible',
-      'rejected',
-      'declined',
-      'quota_filled',
-      'withdrawn',
-      'left',
-      'cancelled',
-    ] as const;
+    const final = ['ineligible', 'declined', 'quota_filled', 'withdrawn', 'left', 'cancelled'] as const;
     for (const status of final) expect(APPLICATION_TRANSITIONS[status], status).toEqual([]);
+  });
+
+  it('ret yalnızca geri çekilebilir: açıklanmamış ret, asil ve yedekle aynı davranır', () => {
+    expect(APPLICATION_TRANSITIONS.rejected).toEqual(['withdrawn']);
+    expect(canTransition('rejected', 'selected')).toBe(false);
+    expect(canTransition('rejected', 'invited')).toBe(false);
   });
 
   it('onaydan önce her açık durumdan geri çekilebilir, onaydan sonra çekilemez', () => {
