@@ -8,3 +8,4 @@ export * from './schemas/event-time.js';
 export * from './schemas/event-settings.js';
 export * from './schemas/admission.js';
 export * from './schemas/application.js';
+export * from './schemas/jam.js';
