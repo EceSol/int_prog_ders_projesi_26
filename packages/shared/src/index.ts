@@ -15,3 +15,4 @@ export * from './schemas/training.js';
 export * from './schemas/training-time.js';
 export * from './schemas/earning.js';
 export * from './schemas/attendance.js';
+export * from './schemas/team.js';

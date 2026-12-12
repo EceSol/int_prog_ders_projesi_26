@@ -14,6 +14,7 @@ import {
   formVersions,
   users,
 } from './schema/index.js';
+import { insertDefaultInputTypes } from '../modules/teams/creative-input-defaults.js';
 
 /**
  * Geliştirme için örnek veri. Bütün kişiler uydurmadır; gerçek öğrenci verisi kullanılmaz.
@@ -105,6 +106,7 @@ try {
         position: 1,
       },
     ]);
+    await insertDefaultInputTypes(tx, event.id);
     await tx.insert(categoryQuotas).values([
       { eventId: event.id, category: 'programmer', capacity: 16, waitlistCapacity: 8 },
       { eventId: event.id, category: 'designer', capacity: 8, waitlistCapacity: 4 },

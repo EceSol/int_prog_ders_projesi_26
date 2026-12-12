@@ -24,6 +24,7 @@ import { HealthController } from './modules/health/health.controller.js';
 import { MailModule } from './modules/mail/mail.module.js';
 import { TrainingModule } from './modules/training/training.module.js';
 import { SelectionModule } from './modules/selection/selection.module.js';
+import { TeamsModule } from './modules/teams/teams.module.js';
 
 @Global()
 @Module({})
@@ -81,6 +82,7 @@ export class AppModule {
         TrainingModule,
         AttendanceModule,
         EarningsModule,
+        TeamsModule,
       ],
       controllers: [HealthController],
       providers: [
