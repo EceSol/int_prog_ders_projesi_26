@@ -30,8 +30,17 @@ export const httpsUrlSchema = z
 
 export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Renk #RRGGBB biçiminde olmalı');
 
+/** PostgreSQL metin sütunu NUL (\u0000) karakterini kabul etmez; kaydedilmeye kalkılırsa kişi genel bir 500 görür. */
+export const hasNoNul = (value: string) => !value.includes('\u0000');
+export const NUL_MESSAGE = 'Metin geçersiz bir karakter içeriyor';
+
 /** Gerekçe isteyen işlemler (elle seçim, iptal, düzeltme) için ortak alan. */
-export const reasonSchema = z.string().trim().min(5, 'Gerekçe en az 5 karakter olmalı').max(500);
+export const reasonSchema = z
+  .string()
+  .trim()
+  .min(5, 'Gerekçe en az 5 karakter olmalı')
+  .max(500)
+  .refine(hasNoNul, NUL_MESSAGE);
 
 /**
  * İki metnin "aynı" sayılıp sayılmadığını karşılaştırmak için anahtar. ASCII büyük harfler önce ayrıca küçültülür:

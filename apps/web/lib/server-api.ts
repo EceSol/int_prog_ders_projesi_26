@@ -12,8 +12,18 @@ import type {
   ThemeTokens,
 } from '@gamejam/shared';
 import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { API_URL } from './config';
+import type {
+  ApplicationEvaluations,
+  AssignmentDetail,
+  CriteriaSetView,
+  ListDetail,
+  ListSummary,
+  MyAssignments,
+  SelectionOverview,
+} from './selection';
 import type { StageWindow } from './stages';
 
 export interface Me {
@@ -88,6 +98,54 @@ export const getPanelEvent = cache(async (eventId: string): Promise<PanelEvent |
   return read<PanelEvent>(response);
 });
 
+/** Arşivdeki etkinlikte seçim ekranları yalnızca okunur; API zaten her yazmayı reddeder, ekran da düğmeyi göstermez. */
+export async function isEventArchived(eventId: string): Promise<boolean> {
+  return (await getPanelEvent(eventId))?.status === 'archived';
+}
+
+/** Yetkisiz, olmayan ya da bozuk kimlikli kayıt "bulunamadı" sayfasına gider; diğer hatalar hata sayfasına düşer. */
+async function getOrNotFound<T>(path: string): Promise<T> {
+  const response = await get(path);
+  if ([400, 401, 403, 404].includes(response.status)) notFound();
+  return read<T>(response);
+}
+
+const selectionPath = (eventId: string, rest: string) => `/events/${encodeURIComponent(eventId)}${rest}`;
+
+export const getSelectionOverview = (eventId: string) =>
+  getOrNotFound<SelectionOverview>(selectionPath(eventId, '/selection/overview'));
+
+export const listCriteriaSets = (eventId: string) =>
+  getOrNotFound<CriteriaSetView[]>(selectionPath(eventId, '/criteria-sets'));
+
+export const listMyAssignments = (eventId: string) =>
+  getOrNotFound<MyAssignments>(selectionPath(eventId, '/assignments/mine'));
+
+export const getAssignment = (eventId: string, assignmentId: string) =>
+  getOrNotFound<AssignmentDetail>(selectionPath(eventId, `/assignments/${encodeURIComponent(assignmentId)}`));
+
+export const listSelectionLists = (eventId: string) =>
+  getOrNotFound<ListSummary[]>(selectionPath(eventId, '/selection-lists'));
+
+export const getSelectionList = (eventId: string, listId: string) =>
+  getOrNotFound<ListDetail>(selectionPath(eventId, `/selection-lists/${encodeURIComponent(listId)}`));
+
+/** Öteki değerlendirmeler yardımcı bilgidir: alınamazsa sayfa açılmaya devam eder, bu yüzden hata fırlatmaz. */
+export async function getApplicationEvaluations(
+  eventId: string,
+  applicationId: string,
+): Promise<ApplicationEvaluations | null> {
+  try {
+    const response = await get(
+      selectionPath(eventId, `/applications/${encodeURIComponent(applicationId)}/evaluations`),
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as ApplicationEvaluations;
+  } catch {
+    // Bağlantı kopması ya da okunamayan cevap da "alınamadı" sayılır; kişinin kendi puanları yine görünür.
+    return null;
+  }
+}
 export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'expired' | 'revoked';
 
 export interface InvitationDetail {

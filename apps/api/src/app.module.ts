@@ -20,6 +20,7 @@ import { EventsModule } from './modules/events/events.module.js';
 import { FilesModule } from './modules/files/files.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { MailModule } from './modules/mail/mail.module.js';
+import { SelectionModule } from './modules/selection/selection.module.js';
 
 @Global()
 @Module({})
@@ -73,6 +74,7 @@ export class AppModule {
         AccountsModule,
         ApplicationsModule,
         EventsModule,
+        SelectionModule,
       ],
       controllers: [HealthController],
       providers: [
