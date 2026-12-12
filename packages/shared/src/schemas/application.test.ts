@@ -91,6 +91,10 @@ describe('başvuru alanları', () => {
     expect(
       applicationDraftSchema.parse({ technologies: 'GIT, Git, git, UNITY, Unity, Blender' }).technologies,
     ).toEqual(['GIT', 'UNITY', 'Blender']);
+    // Türkçe harfler de: HAYIR ile Hayır, İZMİR ile izmir aynı sayılır.
+    expect(applicationDraftSchema.parse({ technologies: 'HAYIR, Hayır, İZMİR, izmir' }).technologies).toEqual(
+      ['HAYIR', 'İZMİR'],
+    );
     expect(applicationDraftSchema.parse({ technologies: 'İstanbul, istanbul' }).technologies).toEqual([
       'İstanbul',
     ]);

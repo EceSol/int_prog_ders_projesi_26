@@ -34,11 +34,11 @@ export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Renk #RRGGB
 export const reasonSchema = z.string().trim().min(5, 'Gerekçe en az 5 karakter olmalı').max(500);
 
 /**
- * İki metnin "aynı" sayılıp sayılmadığını karşılaştırmak için anahtar. ASCII büyük harfler önce ayrıca küçültülür:
- * Türkçe küçültme "I" harfini "ı" yapar, bu yüzden "GIT" ile "Git" ayrı sayılırdı. Görünen metin değişmez.
+ * İki metnin "aynı" sayılıp sayılmadığını karşılaştırmak için anahtar. Türkçe küçültülür, sonra noktasız "ı" noktalı
+ * "i" sayılır: böylece hem "HAYIR" ile "Hayır" hem de "GIT" ile "Git" aynı kalır (Türkçe küçültme "I"yı "ı" yapar).
+ * Bedeli: "kır" ile "kir" de aynı sayılır; tekrar denetimi için kabul edilebilir. Görünen metin değişmez.
  */
-export const sameTextKey = (value: string) =>
-  value.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).toLocaleLowerCase('tr');
+export const sameTextKey = (value: string) => value.toLocaleLowerCase('tr').replace(/ı/g, 'i');
 
 /** Formdan gelen boş metin "değer yok" demektir: isteğe bağlı alanlarda null'a çevrilir. */
 export const blankToNull = (value: unknown) =>

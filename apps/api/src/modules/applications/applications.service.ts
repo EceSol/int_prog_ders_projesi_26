@@ -290,8 +290,10 @@ export class ApplicationsService {
           ? await loadForm(tx, event.id, app.formVersionId)
           : await loadActiveForm(tx, event.id);
         // Ekranda görülen sürüm etkin sürümle aynı olmalı: yoksa kaldırılan sorunun yanıtı sessizce düşer ya da
-        // aynı anahtarı kullanan başka bir sorunun yanıtı olarak saklanırdı.
-        if (input.formVersionId !== undefined && input.formVersionId !== form.versionId) throw staleForm();
+        // aynı anahtarı kullanan başka bir sorunun yanıtı olarak saklanırdı. Ek soru yanıtı gönderen istek sürümü
+        // söylemek zorundadır (söylemezse "form yok" sayılır): eski sayfa yeni soruya yanıt yazamaz.
+        const shownVersion = input.formVersionId ?? (input.extraAnswers !== undefined ? null : undefined);
+        if (shownVersion !== undefined && shownVersion !== form.versionId) throw staleForm();
 
         const changes: Partial<typeof applications.$inferInsert> = {};
         for (const key of DRAFT_COLUMNS) {
