@@ -4,6 +4,7 @@ import { AuditService } from '../../common/audit/audit.service.js';
 import { hasLiveJob, type JobAttempt, QueueService } from '../../common/queue/queue.service.js';
 import { DB, type Db } from '../../db/client.js';
 import { files, storageUsage } from '../../db/schema/index.js';
+import { FileHooks } from './file-hooks.js';
 import { FileScanner } from './file-scanner.js';
 import { FileStorage } from './file-storage.js';
 
@@ -18,6 +19,7 @@ export class FilesProcessor {
     private readonly scanner: FileScanner,
     private readonly audit: AuditService,
     private readonly queue: QueueService,
+    private readonly hooks: FileHooks,
   ) {}
 
   async process({ fileId }: { fileId: string }, attempt: JobAttempt): Promise<void> {
@@ -41,10 +43,15 @@ export class FilesProcessor {
     }
 
     if (!result.infected) {
-      await this.db
-        .update(files)
-        .set({ status: 'clean', scannedAt: sql`now()`, scanDetail: null })
-        .where(and(eq(files.id, fileId), eq(files.status, 'quarantined')));
+      // Durum değişikliği ve dosyaya bağlı iş (örn. oyun zip'inin açılması) birlikte yazılır ya da hiç yazılmaz.
+      await this.db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(files)
+          .set({ status: 'clean', scannedAt: sql`now()`, scanDetail: null })
+          .where(and(eq(files.id, fileId), eq(files.status, 'quarantined')))
+          .returning();
+        if (row) await this.hooks.runClean(tx, row);
+      });
       return;
     }
 
@@ -59,8 +66,9 @@ export class FilesProcessor {
           deletedAt: sql`now()`,
         })
         .where(and(eq(files.id, fileId), eq(files.status, 'quarantined')))
-        .returning({ id: files.id });
+        .returning();
       if (!row) return false;
+      await this.hooks.runRejected(tx, row);
       await tx
         .update(storageUsage)
         .set({ usedBytes: sql`greatest(${storageUsage.usedBytes} - ${file.sizeBytes}, 0)` })

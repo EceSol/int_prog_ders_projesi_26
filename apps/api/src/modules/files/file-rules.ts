@@ -1,7 +1,7 @@
 import type { FilePurpose } from '@gamejam/shared';
 
 /** Dosyanın gerçek türü: istemcinin söylediği MIME türüne ya da uzantıya değil, ilk baytlara bakılır. */
-export type FileKind = 'pdf' | 'png' | 'jpeg' | 'webp';
+export type FileKind = 'pdf' | 'png' | 'jpeg' | 'webp' | 'zip';
 
 const KINDS: Record<
   FileKind,
@@ -23,6 +23,8 @@ const KINDS: Record<
     extensions: ['webp'],
     matches: (b) => startsWith(b, 0, 'RIFF') && startsWith(b, 8, 'WEBP'),
   },
+  // Yalnızca dolu bir zip'in başlangıç imzası; içeriğin ne olduğunu oyun zip'ini açan kod denetler.
+  zip: { mimeType: 'application/zip', extensions: ['zip'], matches: (b) => startsWith(b, 0, 'PK\x03\x04') },
 };
 
 const MB = 1024 * 1024;
@@ -30,14 +32,20 @@ const MB = 1024 * 1024;
 export interface FileRule {
   maxBytes: number;
   kinds: readonly FileKind[];
-  /** private: yalnızca yetkili uçtan · public: etkinlik yayındayken herkese */
-  area: 'private' | 'public';
+  /**
+   * private: yalnızca yetkili uçtan · public: etkinlik yayındayken herkese ·
+   * games: oyun zip'i; genel indirme yollarından hiç sunulmaz, açılıp oyun yolundan (/oyunlar) sunulur
+   */
+  area: 'private' | 'public' | 'games';
 }
 
 /** Yükleme amacına göre kurallar. Burada olmayan amaçla dosya yüklenemez. */
 export const FILE_RULES = {
   transcript: { maxBytes: 10 * MB, kinds: ['pdf', 'png', 'jpeg'], area: 'private' },
   theme_image: { maxBytes: 5 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
+  game_image: { maxBytes: 5 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
+  /** HTML5 oyun zip'i. Genel indirme yolundan sunulmaz: açılıp oyun yolundan (/oyunlar/…) sunulur. */
+  game_build: { maxBytes: 50 * MB, kinds: ['zip'], area: 'games' },
 } as const satisfies Partial<Record<FilePurpose, FileRule>>;
 
 export type UploadPurpose = keyof typeof FILE_RULES;

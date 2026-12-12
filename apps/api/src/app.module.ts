@@ -19,6 +19,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { EventsModule } from './modules/events/events.module.js';
 import { FilesModule } from './modules/files/files.module.js';
 import { HealthController } from './modules/health/health.controller.js';
+import { JamModule } from './modules/jam/jam.module.js';
 import { MailModule } from './modules/mail/mail.module.js';
 
 @Global()
@@ -60,6 +61,7 @@ const core = (env: Env) => [
   MailModule,
   FilesModule,
   AdmissionModule,
+  JamModule,
 ];
 
 @Module({})
