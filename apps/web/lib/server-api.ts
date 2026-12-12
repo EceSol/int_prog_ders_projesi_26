@@ -195,6 +195,20 @@ export async function listMyInvitations(): Promise<MyInvitation[] | null> {
   }
 }
 
+/** Bir okuma sonucu: veri, "yok ya da yetkin yok" (ikisi ayırt edilmez) ya da beklenmeyen hata. */
+export type ApiRead<T> = { kind: 'ok'; data: T } | { kind: 'missing' } | { kind: 'error' };
+
+/** Sayfa verisi için GET. Hata fırlatmaz: sayfa her sonucu açıkça gösterir. */
+export async function getJson<T>(path: string): Promise<ApiRead<T>> {
+  try {
+    const response = await get(path);
+    if (response.ok) return { kind: 'ok', data: (await response.json()) as T };
+    return [400, 401, 403, 404].includes(response.status) ? { kind: 'missing' } : { kind: 'error' };
+  } catch {
+    return { kind: 'error' };
+  }
+}
+
 export type ParticipantStatus = 'active' | 'left' | 'cancelled';
 
 /** Organizatörün kabul ekranı: kontenjan, davetler, yedek listesi ve katılımcılar. */

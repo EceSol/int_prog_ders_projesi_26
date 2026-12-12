@@ -87,3 +87,29 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
 }
+
+export const TRAINING_STATUS_LABELS = {
+  planned: 'Planlandı',
+  completed: 'Tamamlandı',
+  cancelled: 'İptal edildi',
+} as const;
+
+export const STAFF_ROLE_LABELS = { instructor: 'Eğitmen', assistant: 'Yardımcı eğitmen' } as const;
+
+export const MATERIAL_KIND_LABELS = {
+  note: 'Not',
+  slides: 'Sunum',
+  pdf: 'PDF',
+  source_code: 'Kaynak kodu',
+  video: 'Video',
+  link: 'Bağlantı',
+} as const;
+
+export const EARNING_STATUS_LABELS = { pending: 'Bekliyor', approved: 'Onaylandı', paid: 'Ödendi' } as const;
+
+export const ATTENDANCE_STATUS_LABELS = {
+  present: 'Geldi',
+  late: 'Geç kaldı',
+  excused: 'Mazeretli',
+  absent: 'Mazeretsiz',
+} as const;

@@ -38,6 +38,8 @@ export interface FileRule {
 export const FILE_RULES = {
   transcript: { maxBytes: 10 * MB, kinds: ['pdf', 'png', 'jpeg'], area: 'private' },
   theme_image: { maxBytes: 5 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
+  // Eğitim materyali etkinlik üyelerine açılır; indirme yetkisi eğitim modülündedir (private alan).
+  training_material: { maxBytes: 20 * MB, kinds: ['pdf', 'png', 'jpeg', 'webp'], area: 'private' },
 } as const satisfies Partial<Record<FilePurpose, FileRule>>;
 
 export type UploadPurpose = keyof typeof FILE_RULES;
