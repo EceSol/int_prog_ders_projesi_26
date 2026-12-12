@@ -3,18 +3,18 @@
 import { useState } from 'react';
 import { api } from '@/lib/api';
 
-export function SignOutButton() {
+export function SignOutButton({ redirectTo = '/giris' }: { redirectTo?: string }) {
   const [state, setState] = useState<'idle' | 'pending' | 'failed' | 'unknown'>('idle');
 
   async function signOut() {
     setState('pending');
     const result = await api('/auth/sign-out', { method: 'POST', body: {} });
-    if (result.ok) return window.location.assign('/giris');
+    if (result.ok) return window.location.assign(redirectTo);
     // Süre dolduysa çıkış sunucuda yapılmış olabilir: oturuma bakılır. Kapanmışsa giriş sayfasına gidilir.
     // Oturum açık görünüyorsa bu söylenir; bakılamadıysa (ağ hatası) durum bilinmiyor diye söylenir.
     if (result.error.code === 'TIMEOUT') {
       const session = await api('/me');
-      if (!session.ok && session.error.code === 'UNAUTHENTICATED') return window.location.assign('/giris');
+      if (!session.ok && session.error.code === 'UNAUTHENTICATED') return window.location.assign(redirectTo);
       if (!session.ok) return setState('unknown');
     }
     setState('failed');

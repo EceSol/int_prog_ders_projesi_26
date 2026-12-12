@@ -60,6 +60,8 @@ export function useApiForm<Schema extends z.ZodType, Data>(options: {
   schema: Schema;
   /** Formda görünmeyen değerler (örn. bağlantıdaki jeton). */
   extra?: Record<string, unknown>;
+  /** Formdan okunan değer. Verilmezse kutuların adı ve değeri olduğu gibi alınır (aynı adlı kutular son değerle kalır). */
+  read?: (form: HTMLFormElement) => Record<string, unknown>;
   send: (input: z.output<Schema>) => Promise<ApiResult<Data>>;
   /** true dönerse form kilitli kalır (başka sayfaya geçiliyor). */
   onSuccess?: (data: Data) => boolean | void;
@@ -78,7 +80,10 @@ export function useApiForm<Schema extends z.ZodType, Data>(options: {
       if (first instanceof HTMLElement) first.focus();
     };
 
-    const parsed = options.schema.safeParse({ ...readValues(form), ...options.extra });
+    const parsed = options.schema.safeParse({
+      ...(options.read ? options.read(form) : readValues(form)),
+      ...options.extra,
+    });
     if (!parsed.success) {
       const names = fieldNames(form);
       const fields: Record<string, string> = {};
