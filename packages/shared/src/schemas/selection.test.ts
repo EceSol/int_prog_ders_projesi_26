@@ -97,3 +97,26 @@ describe('ölçüt kümesi etkinleştirme şeması', () => {
     expect(activateCriteriaSetSchema.safeParse({ revision: 'abc123' }).success).toBe(true);
   });
 });
+
+describe('createSelectionListSchema: görülen taslak', () => {
+  it('alan yoksa, null ise ya da kimlik + sürüm varsa geçer', () => {
+    expect(createSelectionListSchema.safeParse({}).success).toBe(true);
+    expect(createSelectionListSchema.safeParse({ expectedDraft: null }).success).toBe(true);
+    expect(
+      createSelectionListSchema.safeParse({ expectedDraft: { id: OTHER_ID, revision: 'abc123' } }).success,
+    ).toBe(true);
+  });
+
+  it('kimliği bozuk ya da sürümü boş/eksik olan taslak reddedilir', () => {
+    for (const bad of [
+      { id: 'kimlik-degil', revision: 'abc' },
+      { id: OTHER_ID, revision: '' },
+      { id: OTHER_ID },
+      { revision: 'abc' },
+    ]) {
+      expect(createSelectionListSchema.safeParse({ expectedDraft: bad }).success, JSON.stringify(bad)).toBe(
+        false,
+      );
+    }
+  });
+});

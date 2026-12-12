@@ -116,8 +116,18 @@ export type AssignmentQuery = z.infer<typeof assignmentQuerySchema>;
 /**
  * Liste oluşturma. Kesinleşmiş liste varsa bu bir düzeltme sürümüdür ve gerekçe zorunludur;
  * bunu serviste kontrol ederiz çünkü karar veritabanındaki duruma bağlıdır.
+ *
+ * `expectedDraft`: ekranda görülen açık taslak (kimliği ve içerik sürümü); `null` "taslak yok" demektir.
+ * Verilirse, yeni liste yalnızca gerçekten o taslağın yerine geçecekse hazırlanır; arada başkası taslak açtıysa
+ * ya da taslağı elle değiştirdiyse işlem reddedilir. Alan hiç gönderilmezse bu denetim yapılmaz.
  */
-export const createSelectionListSchema = z.object({ reason: reasonSchema.optional() });
+export const createSelectionListSchema = z.object({
+  reason: reasonSchema.optional(),
+  expectedDraft: z
+    .object({ id: idSchema, revision: z.string().min(1, 'Taslak sürümü gerekli').max(100) })
+    .nullable()
+    .optional(),
+});
 export type CreateSelectionListInput = z.infer<typeof createSelectionListSchema>;
 
 export const moveEntrySchema = z.object({ outcome: z.enum(SELECTION_OUTCOMES), reason: reasonSchema });
