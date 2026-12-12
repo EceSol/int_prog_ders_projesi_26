@@ -556,3 +556,187 @@ export async function getApplicationForms(eventId: string): Promise<FormVersionI
   if (MISSING.includes(response.status)) return null;
   return read<FormVersionItem[]>(response);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Jam, oyun teslimi ve herkese açık oyunlar
+// ---------------------------------------------------------------------------------------------
+
+/** unset: takvim yok · upcoming: jam başlamadı · open: teslim açık · closed: son tarih geçti */
+export type JamPhase = 'unset' | 'upcoming' | 'open' | 'closed';
+
+export interface JamOverview {
+  /** Veritabanının şimdiki zamanı. */
+  now: string;
+  schedule: { startsAt: string; submissionDeadline: string; rules: string } | null;
+  phase: JamPhase;
+  /** Katılımcının takımı ve takımının geçerli son tarihi (uzatma dahil); takımı yoksa null. */
+  team: { id: string; name: string; number: number; deadline: string; extended: boolean } | null;
+  /** Yalnızca organizatör görür. */
+  extensions: {
+    id: string;
+    teamId: string | null;
+    teamName: string | null;
+    newDeadline: string;
+    reason: string;
+    createdAt: string;
+    createdByName: string;
+  }[];
+  canManage: boolean;
+}
+
+export const getJamOverview = cache(async (eventId: string): Promise<JamOverview | null> => {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/jam`);
+  if (MISSING.includes(response.status)) return null;
+  return read<JamOverview>(response);
+});
+
+export type SubmissionState = 'submitted' | 'waiting' | 'late';
+export type GameStatus = 'draft' | 'published' | 'unpublished';
+export type GameVersionStatus = 'processing' | 'ready' | 'invalid';
+
+export interface JamSubmissions {
+  now: string;
+  schedule: { startsAt: string; submissionDeadline: string } | null;
+  phase: JamPhase;
+  summary: { total: number; submitted: number; waiting: number; late: number };
+  teams: {
+    teamId: string;
+    number: number;
+    name: string;
+    deadline: string | null;
+    extended: boolean;
+    state: SubmissionState;
+    /** Teslim, genel son tarihten sonra takıma verilen ek süre içinde yapıldı. */
+    viaExtension: boolean;
+    game: { id: string; title: string; status: GameStatus } | null;
+    versionCount: number;
+    latest: { version: number; status: GameVersionStatus; submittedAt: string } | null;
+    finalVersion: number | null;
+    publishedVersion: number | null;
+  }[];
+}
+
+export async function getJamSubmissions(eventId: string): Promise<JamSubmissions | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/jam/submissions`);
+  if (MISSING.includes(response.status)) return null;
+  return read<JamSubmissions>(response);
+}
+
+export interface GameVersionView {
+  id: string;
+  version: number;
+  status: GameVersionStatus;
+  /** Sürüm geçersizse nedeni (zip reddedildi, tarama zararlı buldu). */
+  statusDetail: string | null;
+  kind: 'html5' | 'link';
+  downloadUrl: string | null;
+  isPlayableInBrowser: boolean;
+  notes: string;
+  isFinal: boolean;
+  isPublished: boolean;
+  submittedAt: string;
+  submittedByName: string;
+}
+
+export interface GameView {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  genre: string;
+  engine: string;
+  technologies: string[];
+  videoUrl: string | null;
+  sourceUrl: string | null;
+  instructions: string;
+  status: GameStatus;
+  publishedAt: string | null;
+  screenshots: { fileId: string; position: number; status: string }[];
+  versions: GameVersionView[];
+  members: { name: string; category: Category; duty: string }[];
+}
+
+export interface TeamGameData {
+  now: string;
+  phase: JamPhase;
+  schedule: { startsAt: string; submissionDeadline: string } | null;
+  team: { id: string; name: string; number: number; deadline: string | null; extended: boolean } | null;
+  game: GameView | null;
+  limits: { maxScreenshots: number; maxVersions: number; maxBuildBytes: number };
+  /** Yalnızca ekranın kullanışlı olması için ipucu: asıl denetim yazma uçlarında yapılır. */
+  can: { edit: boolean; submit: boolean };
+}
+
+export async function getTeamGame(eventId: string): Promise<TeamGameData | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/game`);
+  if (MISSING.includes(response.status)) return null;
+  return read<TeamGameData>(response);
+}
+
+export interface OrganizerGameData {
+  now: string;
+  team: { id: string; name: string; number: number } | null;
+  deadline: string | null;
+  game: GameView;
+}
+
+export async function getOrganizerGame(eventId: string, gameId: string): Promise<OrganizerGameData | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/games/${encodeURIComponent(gameId)}`);
+  if (MISSING.includes(response.status)) return null;
+  return read<OrganizerGameData>(response);
+}
+
+export interface PublicGameList {
+  event: { slug: string; name: string; year: number };
+  games: {
+    slug: string;
+    title: string;
+    genre: string;
+    engine: string;
+    teamName: string;
+    playable: boolean;
+    coverFileId: string | null;
+  }[];
+}
+
+export async function getPublicGames(slug: string): Promise<PublicGameList | null> {
+  const response = await get(`/public/events/${encodeURIComponent(slug)}/games`);
+  if (MISSING.includes(response.status)) return null;
+  return read<PublicGameList>(response);
+}
+
+export interface PublicGame {
+  event: { slug: string; name: string; year: number };
+  team: { name: string; number: number };
+  game: {
+    slug: string;
+    title: string;
+    description: string;
+    genre: string;
+    engine: string;
+    technologies: string[];
+    videoUrl: string | null;
+    sourceUrl: string | null;
+    instructions: string;
+    publishedAt: string | null;
+  };
+  version: {
+    id: string;
+    version: number;
+    submittedAt: string;
+    downloadUrl: string | null;
+    /** Tarayıcıda oynanıyorsa oyunun giriş sayfası (/oyunlar/…); aksi halde null. */
+    playUrl: string | null;
+  };
+  screenshots: { fileId: string }[];
+  /** Adlar maskelidir (herkese açık sayfada kişisel veri gösterilmez). */
+  members: { name: string; category: Category; duty: string }[];
+}
+
+export async function getPublicGame(slug: string, gameSlug: string): Promise<PublicGame | null> {
+  const response = await get(
+    `/public/events/${encodeURIComponent(slug)}/games/${encodeURIComponent(gameSlug)}`,
+  );
+  if (MISSING.includes(response.status)) return null;
+  return read<PublicGame>(response);
+}
