@@ -27,6 +27,12 @@ const envSchema = z
       .transform((value) => value.replace(/\/+$/, '')),
     /** İsteğe bağlı. Verilirse GitHub'ın istek sınırı yükselir; yalnızca GITHUB_API_URL adresine gönderilir. */
     GITHUB_TOKEN: z.string().optional(),
+    /** Yüklenen dosyaların klasörü. Web sunucusunun sunduğu klasörlerin dışında olmalı. */
+    STORAGE_DIR: z.string().default('./storage'),
+    CLAMAV_HOST: z.string().default('localhost'),
+    CLAMAV_PORT: z.coerce.number().int().default(3310),
+    /** Virüs imzaları bundan eskiyse tarama yapılmaz, dosya karantinada bekler. */
+    CLAMAV_MAX_SIGNATURE_AGE_HOURS: z.coerce.number().int().min(1).default(48),
   })
   .refine((env) => env.NODE_ENV !== 'production' || env.APP_URL.startsWith('https://'), {
     path: ['APP_URL'],

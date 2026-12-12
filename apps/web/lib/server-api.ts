@@ -1,5 +1,16 @@
 import 'server-only';
-import type { EventRole, EventStatus, Page } from '@gamejam/shared';
+import type {
+  ApplicationStatus,
+  Category,
+  EmailStatus,
+  EventRole,
+  EventSettingsValues,
+  EventStatus,
+  FormFieldType,
+  Page,
+  SPONSOR_SUPPORT_KINDS,
+  ThemeTokens,
+} from '@gamejam/shared';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
@@ -13,6 +24,7 @@ import type {
   MyAssignments,
   SelectionOverview,
 } from './selection';
+import type { StageWindow } from './stages';
 
 export interface Me {
   id: string;
@@ -71,12 +83,18 @@ export interface PanelEvent {
   /** Kişinin bu etkinlikteki rolleri; sistem yöneticisinde boş olabilir. */
   roles: EventRole[];
   isAdmin: boolean;
+  /** Girilmiş aşamalar, sıralı. Takvim henüz girilmediyse boştur. */
+  stages: StageWindow[];
+  /** Veritabanının şimdiki zamanı: aşamaların nerede olduğu tarayıcı saatine göre değil buna göre bulunur. */
+  now: string;
 }
+
+const MISSING = [400, 401, 403, 404];
 
 /** Kişinin göremediği, olmayan ya da bozuk kimlikli etkinlik için null: üçü dışarıdan ayırt edilmez. */
 export const getPanelEvent = cache(async (eventId: string): Promise<PanelEvent | null> => {
   const response = await get(`/events/${encodeURIComponent(eventId)}`);
-  if ([400, 401, 403, 404].includes(response.status)) return null;
+  if (MISSING.includes(response.status)) return null;
   return read<PanelEvent>(response);
 });
 
@@ -127,4 +145,472 @@ export async function getApplicationEvaluations(
     // Bağlantı kopması ya da okunamayan cevap da "alınamadı" sayılır; kişinin kendi puanları yine görünür.
     return null;
   }
+}
+export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'expired' | 'revoked';
+
+export interface InvitationDetail {
+  id: string;
+  eventId: string;
+  eventName: string;
+  eventSlug: string;
+  eventStatus: EventStatus;
+  fullName: string | null;
+  category: 'programmer' | 'designer' | null;
+  status: InvitationStatus;
+  sentAt: string | null;
+  expiresAt: string | null;
+  respondedAt: string | null;
+  needsActivation: boolean;
+  signedInFully: boolean;
+  participantStatus: 'active' | 'left' | 'cancelled' | null;
+  attendanceThreshold: number;
+  now: string;
+}
+
+/** Davet sayfası: oturum yoksa 'signin', başkasının ya da olmayan davet 'missing' (ikisi ayırt edilmez). */
+export async function getInvitation(
+  id: string,
+): Promise<{ kind: 'ok'; invitation: InvitationDetail } | { kind: 'signin' } | { kind: 'missing' }> {
+  const response = await get(`/invitations/${encodeURIComponent(id)}`);
+  if (response.status === 401) return { kind: 'signin' };
+  if ([400, 403, 404].includes(response.status)) return { kind: 'missing' };
+  return { kind: 'ok', invitation: await read<InvitationDetail>(response) };
+}
+
+export interface MyInvitation {
+  id: string;
+  eventId: string;
+  eventName: string;
+  eventStatus: EventStatus;
+  status: InvitationStatus;
+  expiresAt: string | null;
+}
+
+/** Kişinin davetleri; panelde "yanıt bekleyen davetin var" satırı için. Yüklenemezse null (panel yine açılır). */
+export async function listMyInvitations(): Promise<MyInvitation[] | null> {
+  try {
+    return await read<MyInvitation[]>(await get('/invitations'));
+  } catch {
+    return null;
+  }
+}
+
+export type ParticipantStatus = 'active' | 'left' | 'cancelled';
+
+/** Organizatörün kabul ekranı: kontenjan, davetler, yedek listesi ve katılımcılar. */
+export interface AdmissionOverview {
+  now: string;
+  settings: {
+    selectionResultsAt: string | null;
+    invitationHours: number;
+    minResponseHours: number;
+    autoInviteWaitlist: boolean;
+    waitlistCutoff: string | null;
+    lastResponse: string | null;
+    waitlistOpen: boolean;
+  };
+  finalList: { id: string; version: number; finalizedAt: string | null; publishedAt: string | null } | null;
+  publishedAt: string | null;
+  quotas: {
+    category: Category;
+    capacity: number;
+    occupied: number;
+    confirmed: number;
+    pending: number;
+    waitlisted: number;
+  }[];
+  invitations: {
+    id: string;
+    applicationId: string;
+    fullName: string;
+    category: Category | null;
+    status: InvitationStatus;
+    attempt: number;
+    sentAt: string | null;
+    expiresAt: string | null;
+    respondedAt: string | null;
+    createdAt: string;
+    mail: { status: EmailStatus; lastError: string | null } | null;
+  }[];
+  waitlist: {
+    applicationId: string;
+    fullName: string;
+    category: Category;
+    rank: number;
+    status: 'waitlisted' | 'expired' | 'selected';
+  }[];
+  participants: {
+    id: string;
+    applicationId: string;
+    fullName: string;
+    category: Category;
+    status: ParticipantStatus;
+    confirmedAt: string;
+    endedAt: string | null;
+  }[];
+}
+
+export async function getAdmissionOverview(eventId: string): Promise<AdmissionOverview | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/admission`);
+  if ([400, 401, 403, 404].includes(response.status)) return null;
+  return read<AdmissionOverview>(response);
+}
+
+/** Ayar satırının JSON hali: tarihler metin, dosya kotaları megabayttır. */
+export type EventSettingsData = {
+  [Key in keyof EventSettingsValues]: EventSettingsValues[Key] extends Date | null
+    ? string | null
+    : EventSettingsValues[Key];
+};
+
+export interface SettingsOverview {
+  event: {
+    id: string;
+    slug: string;
+    name: string;
+    year: number;
+    description: string;
+    location: string;
+    contactEmail: string | null;
+    rules: string;
+    status: EventStatus;
+    publishedAt: string | null;
+    archivedAt: string | null;
+  };
+  stages: StageWindow[];
+  quotas: { category: Category; capacity: number; waitlistCapacity: number; occupied: number }[];
+  settings: EventSettingsData;
+  /** Seçim listesi kesinleştiyse başvuru tarihleri değişmez. */
+  selectionListFinal: boolean;
+  now: string;
+}
+
+/** Ayarlar yalnızca organizatöre (ve yöneticiye) açık: başkası için null, sayfa "bulunamadı" der. */
+export const getSettingsOverview = cache(async (eventId: string): Promise<SettingsOverview | null> => {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/settings-overview`);
+  if (MISSING.includes(response.status)) return null;
+  return read<SettingsOverview>(response);
+});
+
+export interface ThemeVersionItem {
+  id: string;
+  version: number;
+  tokens: ThemeTokens;
+  logoFileId: string | null;
+  coverFileId: string | null;
+  backgroundFileId: string | null;
+  createdAt: string;
+  createdByName: string | null;
+  active: boolean;
+}
+
+export const getThemes = cache(async (eventId: string) => {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/themes`);
+  return read<{ activeId: string | null; items: ThemeVersionItem[] }>(response);
+});
+
+export interface FaqItem {
+  id: string;
+  question: string;
+  answer: string;
+  position: number;
+}
+
+export const getFaqs = async (eventId: string) =>
+  read<FaqItem[]>(await get(`/events/${encodeURIComponent(eventId)}/faqs`));
+
+export interface SponsorItem {
+  id: string;
+  name: string;
+  tier: string;
+  websiteUrl: string | null;
+  supportKind: (typeof SPONSOR_SUPPORT_KINDS)[number];
+  /** Kuruş. Yalnızca organizatörün gördüğü listede gelir. */
+  amountKurus: number | null;
+  supportNote: string;
+  position: number;
+}
+
+export const getSponsors = async (eventId: string) =>
+  read<SponsorItem[]>(await get(`/events/${encodeURIComponent(eventId)}/sponsors`));
+
+export interface AdminEvent {
+  id: string;
+  slug: string;
+  name: string;
+  year: number;
+  status: EventStatus;
+  publishedAt: string | null;
+  createdAt: string;
+}
+
+/** Yönetici sayfasının listesi. Yönetici değilse API 403 verir ve null döner. */
+export async function listAdminEvents(query: URLSearchParams): Promise<Page<AdminEvent> | null> {
+  const response = await get(`/admin/events?${query.toString()}`);
+  if (response.status === 403) return null;
+  return read<Page<AdminEvent>>(response);
+}
+
+/** Herkese açık etkinlik sayfasının verisi. Kişisel veri, sponsor tutarı ve iç kimlik içermez. */
+export interface SiteData {
+  slug: string;
+  name: string;
+  year: number;
+  status: EventStatus;
+  description: string;
+  location: string;
+  contactEmail: string | null;
+  rules: string;
+  stages: StageWindow[];
+  quotas: { category: Category; capacity: number }[];
+  faqs: { question: string; answer: string }[];
+  sponsors: { name: string; tier: string; websiteUrl: string | null }[];
+  people: { name: string; role: EventRole }[];
+  theme: ThemeTokens;
+  now: string;
+}
+
+/** Taslak ve olmayan etkinlik için null (ikisi aynı cevabı verir). */
+export const getPublicSite = cache(async (slug: string): Promise<SiteData | null> => {
+  const response = await get(`/public/events/${encodeURIComponent(slug)}`);
+  if (response.status === 404) return null;
+  return read<SiteData>(response);
+});
+
+/** Yalnızca tema: etkinlik sayfasının stil dosyası için. */
+export async function getPublicTheme(slug: string): Promise<ThemeTokens | null> {
+  const response = await get(`/public/events/${encodeURIComponent(slug)}/theme`);
+  if (response.status === 404) return null;
+  return read<ThemeTokens>(response);
+}
+
+export async function getPreview(eventId: string): Promise<SiteData | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/preview`);
+  if (MISSING.includes(response.status)) return null;
+  return read<SiteData>(response);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Başvuru
+// ---------------------------------------------------------------------------------------------
+
+export type WindowStateName = 'unset' | 'not_open' | 'open' | 'closed';
+
+/** Başvuru formundaki etkinlik seçimi: başvurusu açık ya da yeni kapanmış etkinlikler. */
+export interface ApplicantEvent {
+  id: string;
+  slug: string;
+  name: string;
+  year: number;
+  state: 'open' | 'closed';
+  endsAt: string;
+  emailDomains: string[];
+}
+
+export const listApplicantEvents = async () => read<ApplicantEvent[]>(await get('/applicant/open-events'));
+
+export interface ApplicantOverview {
+  email: string;
+  name: string;
+  applications: {
+    eventId: string;
+    eventName: string;
+    eventSlug: string;
+    year: number;
+    eventStatus: EventStatus;
+    status: ApplicationStatus;
+    submittedAt: string | null;
+    windowState: WindowStateName;
+    endsAt: string | null;
+  }[];
+}
+
+/** Oturum yoksa null. */
+export async function getApplicantOverview(): Promise<ApplicantOverview | null> {
+  const response = await get('/applicant/overview');
+  return response.status === 401 ? null : read<ApplicantOverview>(response);
+}
+
+export interface FormFieldView {
+  key: string;
+  label: string;
+  helpText: string;
+  type: FormFieldType;
+  required: boolean;
+  options: string[];
+}
+
+export interface FacultyOption {
+  id: string;
+  name: string;
+  departments: { id: string; name: string }[];
+}
+
+export interface ApplicationView {
+  event: { id: string; slug: string; name: string; year: number; status: EventStatus };
+  window: { state: WindowStateName; startsAt: string | null; endsAt: string | null; now: string };
+  email: string;
+  emailVerified: boolean;
+  /** Adaya gösterilen durum; başvurusu yoksa null. */
+  status: ApplicationStatus | null;
+  application: {
+    number: number;
+    category: Category | null;
+    fullName: string | null;
+    studentNo: string | null;
+    phone: string | null;
+    facultyId: string | null;
+    departmentId: string | null;
+    classYear: number | null;
+    gpa: number | null;
+    githubUsername: string | null;
+    portfolioUrl: string | null;
+    experience: string | null;
+    technologies: string[];
+    motivation: string | null;
+    extraAnswers: Record<string, unknown>;
+    consentVersion: string | null;
+    consentAt: string | null;
+    submittedAt: string | null;
+    updatedAt: string;
+  } | null;
+  /** Başvurma hakkı: yeni ve taslak başvuru için e-posta alan adı kuralı (boş liste kısıtsızdır). */
+  eligibility: { blocked: boolean; domains: string[] };
+  form: {
+    versionId: string | null;
+    /** Taslak başka bir form sürümünde kaydedilmiş: sorular güncellenmiş, aday gözden geçirmeli. */
+    reviewNeeded: boolean;
+    fields: FormFieldView[];
+  };
+  faculties: FacultyOption[];
+  consent: { version: string; text: string };
+  transcript: {
+    id: string;
+    name: string;
+    sizeBytes: number;
+    mimeType: string;
+    status: 'quarantined' | 'clean' | 'rejected' | 'scan_failed';
+    receivedAt: string;
+  } | null;
+  documentRequest: { reason: string; expiresAt: string } | null;
+  can: { edit: boolean; submit: boolean; uploadTranscript: boolean; withdraw: boolean };
+}
+
+/** Taslak etkinlik ve olmayan etkinlik için null. */
+export async function getApplicantApplication(eventId: string): Promise<ApplicationView | null> {
+  const response = await get(`/applicant/events/${encodeURIComponent(eventId)}/application`);
+  if (MISSING.includes(response.status)) return null;
+  return read<ApplicationView>(response);
+}
+
+export interface ApplicationRow {
+  id: string;
+  number: number;
+  status: ApplicationStatus;
+  category: Category | null;
+  fullName: string | null;
+  email: string;
+  studentNo: string | null;
+  classYear: number | null;
+  gpa: number | null;
+  submittedAt: string | null;
+  facultyName: string | null;
+  departmentName: string | null;
+  transcriptStatus: 'quarantined' | 'clean' | 'rejected' | 'scan_failed' | null;
+  verified: boolean;
+}
+
+/** Yalnızca organizatöre açık: başkası için null, sayfa "bulunamadı" der. */
+export async function listApplications(
+  eventId: string,
+  query: URLSearchParams,
+): Promise<Page<ApplicationRow> | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/applications?${query.toString()}`);
+  if (MISSING.includes(response.status)) return null;
+  return read<Page<ApplicationRow>>(response);
+}
+
+export interface ApplicationDetail {
+  now: string;
+  /** Başvurunun incelenen sürümü: karar isteği (doğrula, uygun değil) bunu ve transkriptin kimliğini geri gönderir. */
+  revision: string;
+  application: {
+    id: string;
+    number: number;
+    status: ApplicationStatus;
+    category: Category | null;
+    fullName: string | null;
+    studentNo: string | null;
+    phone: string | null;
+    email: string;
+    facultyName: string | null;
+    departmentName: string | null;
+    classYear: number | null;
+    gpa: number | null;
+    githubUsername: string | null;
+    portfolioUrl: string | null;
+    experience: string | null;
+    technologies: string[];
+    motivation: string | null;
+    consentVersion: string | null;
+    consentAt: string | null;
+    submittedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+    studentVerifiedAt: string | null;
+    studentVerifiedByName: string | null;
+    verifiedFileId: string | null;
+  };
+  transcript: {
+    id: string;
+    name: string;
+    sizeBytes: number;
+    mimeType: string;
+    status: 'quarantined' | 'clean' | 'rejected' | 'scan_failed';
+    scanDetail: string | null;
+    receivedAt: string;
+  } | null;
+  answers: { key: string; label: string; type: FormFieldType; value: unknown }[];
+  history: {
+    id: string;
+    fromStatus: ApplicationStatus | null;
+    toStatus: ApplicationStatus;
+    reason: string | null;
+    createdAt: string;
+    actorName: string | null;
+  }[];
+  documentRequests: {
+    id: string;
+    reason: string;
+    expiresAt: string;
+    fulfilledAt: string | null;
+    createdAt: string;
+  }[];
+  can: { verify: boolean; ineligible: boolean; requestDocument: boolean };
+}
+
+export async function getApplicationDetail(
+  eventId: string,
+  applicationId: string,
+): Promise<ApplicationDetail | null> {
+  const response = await get(
+    `/events/${encodeURIComponent(eventId)}/applications/${encodeURIComponent(applicationId)}`,
+  );
+  if (MISSING.includes(response.status)) return null;
+  return read<ApplicationDetail>(response);
+}
+
+export interface FormVersionItem {
+  id: string;
+  version: number;
+  isActive: boolean;
+  createdAt: string;
+  applicationCount: number;
+  fields: FormFieldView[];
+}
+
+export async function getApplicationForms(eventId: string): Promise<FormVersionItem[] | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/application-form`);
+  if (MISSING.includes(response.status)) return null;
+  return read<FormVersionItem[]>(response);
 }

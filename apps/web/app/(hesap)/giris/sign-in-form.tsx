@@ -6,13 +6,13 @@ import { Button, Field, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useApiForm } from '@/lib/use-api-form';
 
-export function SignInForm() {
+export function SignInForm({ next }: { next?: string }) {
   const { onSubmit, pending, error, fields } = useApiForm({
     schema: signInSchema,
     send: (body) => api('/auth/sign-in/email', { method: 'POST', body }),
     onSuccess: () => {
       // Tam sayfa geçişi: önceki kişiden kalan hiçbir önbellek yeni oturuma taşınmaz.
-      window.location.assign('/panel');
+      window.location.assign(next ?? '/panel');
       return true;
     },
   });

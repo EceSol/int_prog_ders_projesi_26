@@ -13,8 +13,11 @@ import { ErrorFilter } from './common/errors/error.filter.js';
 import { ENV, type Env } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
+import { AdmissionModule } from './modules/admission/admission.module.js';
+import { ApplicationsModule } from './modules/applications/applications.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { EventsModule } from './modules/events/events.module.js';
+import { FilesModule } from './modules/files/files.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { MailModule } from './modules/mail/mail.module.js';
 import { SelectionModule } from './modules/selection/selection.module.js';
@@ -56,6 +59,8 @@ const core = (env: Env) => [
   CommonModule,
   AuthModule,
   MailModule,
+  FilesModule,
+  AdmissionModule,
 ];
 
 @Module({})
@@ -67,6 +72,7 @@ export class AppModule {
         ...core(env),
         ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
         AccountsModule,
+        ApplicationsModule,
         EventsModule,
         SelectionModule,
       ],

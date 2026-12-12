@@ -8,7 +8,8 @@ import { SignOutButton } from './sign-out-button';
 export default async function PanelLayout({ children }: { children: ReactNode }) {
   // Yalnızca yönlendirme: veriyi koruyan bu satır değil, API'deki yetki kontrolüdür.
   const me = await getMe();
-  if (!me) redirect('/giris');
+  // Başvuru bağlantısıyla açılan kısa oturum paneli açmaz; kişi hesabıyla giriş yapar.
+  if (me?.scope !== 'full') redirect('/giris');
 
   return (
     <>
@@ -26,6 +27,14 @@ export default async function PanelLayout({ children }: { children: ReactNode })
           >
             {SITE_NAME}
           </Link>
+          {me.isAdmin && (
+            <Link
+              href="/panel/yonetim"
+              className="font-semibold outline-offset-4 focus-visible:outline-knot-yellow"
+            >
+              Yönetim
+            </Link>
+          )}
           <span className="max-w-56 truncate text-knot-mist">{me.name}</span>
           <SignOutButton />
         </div>

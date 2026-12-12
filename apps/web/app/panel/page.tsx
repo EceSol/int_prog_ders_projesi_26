@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { textLink } from '@/components/ui';
 import { EVENT_STATUS_LABELS } from '@/lib/labels';
-import { getMe, type Me } from '@/lib/server-api';
+import { getMe, listMyInvitations, type Me } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'Etkinliklerim' };
 
@@ -24,14 +24,40 @@ function groupByEvent(roles: Me['roles']) {
 
 export default async function PanelPage() {
   const me = await getMe();
-  if (!me) redirect('/giris');
+  if (me?.scope !== 'full') redirect('/giris');
   const events = groupByEvent(me.roles);
+  // Davet onaylanana kadar kişinin etkinlikte rolü yoktur; davete giden yol burada görünür.
+  const invitations = await listMyInvitations();
+  const waiting = (invitations ?? []).filter(
+    (invitation) => invitation.status === 'pending' && invitation.eventStatus === 'published',
+  );
 
   return (
     <>
       <h1 className="text-3xl font-bold tracking-tight">Etkinliklerim</h1>
       {me.isAdmin && (
         <p className="mt-2 text-ink-soft">Sistem yöneticisisin; bütün etkinliklere erişebilirsin.</p>
+      )}
+      {invitations === null && (
+        <p role="status" className="mt-6 text-ink-soft">
+          Davetlerin şu an yüklenemedi. Bir davet e-postası aldıysan e-postadaki bağlantıyı kullanabilirsin.
+        </p>
+      )}
+      {waiting.length > 0 && (
+        <section aria-labelledby="davetler" className="mt-6 rounded-control border border-action px-5 py-4">
+          <h2 id="davetler" className="text-lg font-semibold">
+            Yanıt bekleyen davetin var
+          </h2>
+          <ul className="mt-2 grid gap-2">
+            {waiting.map((invitation) => (
+              <li key={invitation.id}>
+                <Link href={`/davet/${invitation.id}`} className={textLink}>
+                  {invitation.eventName}: daveti aç
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {events.length === 0 ? (
         <p className="mt-6 max-w-prose">

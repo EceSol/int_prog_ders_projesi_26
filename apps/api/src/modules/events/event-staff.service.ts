@@ -5,8 +5,9 @@ import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { conflict, invalidState, notFound } from '../../common/errors/app-error.js';
 import { DB, type Db } from '../../db/client.js';
-import { eventRoles, events, users } from '../../db/schema/index.js';
+import { eventRoles, users } from '../../db/schema/index.js';
 import { AccountsService } from '../accounts/accounts.service.js';
+import { lockEventForWrite } from './event-lock.js';
 
 /** Etkinlik ekibi: organizatör, eğitmen, yardımcı ve jüri rolleri. */
 @Injectable()
@@ -36,6 +37,8 @@ export class EventStaffService {
 
   async invite(actor: Actor, event: EventContext, input: InviteStaffInput): Promise<{ id: string }> {
     return this.db.transaction(async (tx) => {
+      // Etkinlik kilitli ve arşivlenmediği yeniden denetlenir: arşivlenen etkinliğin ekibi değişmez.
+      await lockEventForWrite(tx, event.id);
       const { user } = await this.accounts.findOrCreate(tx, { email: input.email, name: input.name });
       if (user.status === 'disabled') throw invalidState('Bu hesap pasif. Sistem yöneticisine ulaş.');
       const [granted] = await tx
@@ -59,7 +62,7 @@ export class EventStaffService {
   async revoke(actor: Actor, event: EventContext, roleId: string, reason: string) {
     await this.db.transaction(async (tx) => {
       // Etkinlik satırı kilitlenir: iki organizatör aynı anda birbirini çıkarıp etkinliği sahipsiz bırakamaz.
-      await tx.select({ id: events.id }).from(events).where(eq(events.id, event.id)).for('update');
+      await lockEventForWrite(tx, event.id);
       const [target] = await tx
         .select()
         .from(eventRoles)
