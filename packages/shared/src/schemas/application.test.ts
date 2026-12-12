@@ -182,6 +182,15 @@ describe('form sürümü', () => {
       createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['HAYIR', 'Hayır'] }] }).success,
     ).toBe(false);
     expect(
+      createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['Işık IDE', 'ışık ide'] }] })
+        .success,
+    ).toBe(false);
+    expect(
+      createFormVersionSchema.safeParse({
+        fields: [{ ...field, options: ['I\u0307stanbul AIR', 'istanbul air'] }],
+      }).success,
+    ).toBe(false);
+    expect(
       createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['Kır', 'Kir'] }] }).success,
     ).toBe(true);
   });

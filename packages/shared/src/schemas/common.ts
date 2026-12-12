@@ -33,26 +33,27 @@ export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Renk #RRGGB
 /** Gerekçe isteyen işlemler (elle seçim, iptal, düzeltme) için ortak alan. */
 export const reasonSchema = z.string().trim().min(5, 'Gerekçe en az 5 karakter olmalı').max(500);
 
+/** Karşılaştırma için harfler: Unicode birleştirilir (I + nokta = İ), büyük "I" belirsiz kalır, gerisi Türkçe küçülür. */
+const comparableLetters = (value: string) =>
+  [...value.normalize('NFC')].map((letter) => (letter === 'I' ? letter : letter.toLocaleLowerCase('tr')));
+
+const sameLetter = (a: string, b: string) =>
+  a === b || (a === 'I' && (b === 'ı' || b === 'i')) || (b === 'I' && (a === 'ı' || a === 'i'));
+
 /**
- * İki metnin "aynı" sayılıp sayılmadığı için anahtarlar. Tek anahtar yetmez: Türkçe küçültme "HAYIR" ile "Hayır"ı
- * eşler ama "I"yı "ı" yaptığından "GIT" ile "Git"i ayırır; ASCII küçültme tersini yapar. İki metin anahtarlardan
- * herhangi birinde eşleşirse aynı sayılır; "Kır" ile "Kir" ikisinde de ayrı kalır. Görünen metin değişmez.
+ * İki metin "aynı" mı (büyük/küçük harf farkı sayılmaz). Büyük "I" Türkçede "ı", İngilizcede "i" olabilir: bu yüzden
+ * her "I" ikisiyle de eşleşir ("HAYIR" = "Hayır", "GIT" = "Git", "Işık IDE" = "ışık ide"); açıkça yazılmış "ı" ile
+ * "i" ise ayrı kalır ("Kır" ≠ "Kir"). Görünen metin değişmez.
  */
-export const sameTextKeys = (value: string) => [
-  value.toLocaleLowerCase('tr'),
-  value.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).toLocaleLowerCase('tr'),
-];
+export const sameText = (a: string, b: string) => {
+  const left = comparableLetters(a);
+  const right = comparableLetters(b);
+  return left.length === right.length && left.every((letter, index) => sameLetter(letter, right[index]!));
+};
 
 /** Listede aynı metin ilk görüldüğü yazımla bir kez kalır. */
-export const uniqueText = (items: string[]) => {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const keys = sameTextKeys(item);
-    if (keys.some((key) => seen.has(key))) return false;
-    for (const key of keys) seen.add(key);
-    return true;
-  });
-};
+export const uniqueText = (items: string[]) =>
+  items.filter((item, index) => !items.slice(0, index).some((earlier) => sameText(earlier, item)));
 
 /** Formdan gelen boş metin "değer yok" demektir: isteğe bağlı alanlarda null'a çevrilir. */
 export const blankToNull = (value: unknown) =>
