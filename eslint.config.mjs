@@ -21,6 +21,8 @@ export default tseslint.config(
       parserOptions: {
         projectService: {
           allowDefaultProject: ['packages/shared/src/*.test.ts', 'packages/shared/src/schemas/*.test.ts'],
+          // Paylaşılan paketin testleri tsconfig dışında: hepsi varsayılan projeyle okunur (varsayılan sınır 8).
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 40,
         },
         tsconfigRootDir: import.meta.dirname,
       },
