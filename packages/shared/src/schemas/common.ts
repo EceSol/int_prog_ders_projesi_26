@@ -33,27 +33,42 @@ export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Renk #RRGGB
 /** Gerekçe isteyen işlemler (elle seçim, iptal, düzeltme) için ortak alan. */
 export const reasonSchema = z.string().trim().min(5, 'Gerekçe en az 5 karakter olmalı').max(500);
 
-/** Karşılaştırma için harfler: Unicode birleştirilir (I + nokta = İ), büyük "I" belirsiz kalır, gerisi Türkçe küçülür. */
-const comparableLetters = (value: string) =>
-  [...value.normalize('NFC')].map((letter) => (letter === 'I' ? letter : letter.toLocaleLowerCase('tr')));
+/**
+ * Karşılaştırma için harfler: Unicode birleştirilir (I + nokta = İ), metin bütün olarak Türkçe küçültülür (bağlama
+ * duyarlı harfler doğru küçülsün diye), sonra aslı büyük "I" olan yerler belirsiz "I" olarak işaretlenir.
+ */
+const comparableLetters = (value: string) => {
+  const original = [...value.normalize('NFC')];
+  const lowered = [...original.join('').toLocaleLowerCase('tr')];
+  if (lowered.length !== original.length) return lowered;
+  return lowered.map((letter, index) => (original[index] === 'I' ? 'I' : letter));
+};
 
 const sameLetter = (a: string, b: string) =>
   a === b || (a === 'I' && (b === 'ı' || b === 'i')) || (b === 'I' && (a === 'ı' || a === 'i'));
+
+const sameLetters = (left: string[], right: string[]) =>
+  left.length === right.length && left.every((letter, index) => sameLetter(letter, right[index]!));
 
 /**
  * İki metin "aynı" mı (büyük/küçük harf farkı sayılmaz). Büyük "I" Türkçede "ı", İngilizcede "i" olabilir: bu yüzden
  * her "I" ikisiyle de eşleşir ("HAYIR" = "Hayır", "GIT" = "Git", "Işık IDE" = "ışık ide"); açıkça yazılmış "ı" ile
  * "i" ise ayrı kalır ("Kır" ≠ "Kir"). Görünen metin değişmez.
  */
-export const sameText = (a: string, b: string) => {
-  const left = comparableLetters(a);
-  const right = comparableLetters(b);
-  return left.length === right.length && left.every((letter, index) => sameLetter(letter, right[index]!));
-};
+export const sameText = (a: string, b: string) => sameLetters(comparableLetters(a), comparableLetters(b));
 
-/** Listede aynı metin ilk görüldüğü yazımla bir kez kalır. */
-export const uniqueText = (items: string[]) =>
-  items.filter((item, index) => !items.slice(0, index).some((earlier) => sameText(earlier, item)));
+/**
+ * Listede aynı metin ilk görüldüğü yazımla bir kez kalır. Her öğe yalnızca listede KALAN öğelerle karşılaştırılır
+ * (atılan bir yazım başka bir değeri düşürmesin) ve harfleri bir kez hesaplanır.
+ */
+export const uniqueText = (items: string[]) => {
+  const kept: { item: string; letters: string[] }[] = [];
+  for (const item of items) {
+    const letters = comparableLetters(item);
+    if (!kept.some((entry) => sameLetters(entry.letters, letters))) kept.push({ item, letters });
+  }
+  return kept.map((entry) => entry.item);
+};
 
 /** Formdan gelen boş metin "değer yok" demektir: isteğe bağlı alanlarda null'a çevrilir. */
 export const blankToNull = (value: unknown) =>

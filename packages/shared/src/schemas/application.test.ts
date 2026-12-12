@@ -95,6 +95,11 @@ describe('başvuru alanları', () => {
     expect(applicationDraftSchema.parse({ technologies: 'HAYIR, Hayır, İZMİR, izmir' }).technologies).toEqual(
       ['HAYIR', 'İZMİR'],
     );
+    // Atılan "KIR" yazımı ayrı bir değer olan "Kır"ı düşürmez.
+    expect(applicationDraftSchema.parse({ technologies: 'Kir, KIR, Kır' }).technologies).toEqual([
+      'Kir',
+      'Kır',
+    ]);
     expect(applicationDraftSchema.parse({ technologies: 'İstanbul, istanbul' }).technologies).toEqual([
       'İstanbul',
     ]);
