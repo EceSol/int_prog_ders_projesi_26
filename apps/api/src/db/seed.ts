@@ -10,6 +10,7 @@ import {
   eventStages,
   users,
 } from './schema/index.js';
+import { insertDefaultInputTypes } from '../modules/teams/creative-input-defaults.js';
 
 /**
  * Geliştirme için örnek veri. Bütün kişiler uydurmadır; gerçek öğrenci verisi kullanılmaz.
@@ -50,6 +51,7 @@ try {
       .returning({ id: events.id });
     if (!event) throw new Error('Etkinlik eklenemedi');
     await tx.insert(eventSettings).values({ eventId: event.id, allowedEmailDomains: ['ogr.ornek.test'] });
+    await insertDefaultInputTypes(tx, event.id);
     await tx.insert(categoryQuotas).values([
       { eventId: event.id, category: 'programmer', capacity: 16, waitlistCapacity: 8 },
       { eventId: event.id, category: 'designer', capacity: 8, waitlistCapacity: 4 },

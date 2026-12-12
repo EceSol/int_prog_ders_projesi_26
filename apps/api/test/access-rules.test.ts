@@ -80,6 +80,33 @@ describe('bütün uçlar', () => {
   });
 });
 
+describe('takım ve yaratıcı girdi uçları', () => {
+  const rolesOf = (controller: string) =>
+    listRoutes()
+      .filter(({ id }) => id.startsWith(`${controller}_`))
+      .map(({ id }) => ({ id, rule: findRule(id) }));
+
+  it('girdi türlerini ve takımları yalnızca organizatör yönetir', () => {
+    for (const controller of ['CreativeInputsController', 'TeamsController']) {
+      const routes = rolesOf(controller);
+      expect(routes.length, controller).toBeGreaterThanOrEqual(4);
+      for (const { id, rule } of routes) {
+        expect(rule, id).toMatchObject({ kind: 'event', roles: ['organizer'], allowArchivedWrite: false });
+      }
+    }
+  });
+
+  it('girdi girme ve takım çalışma alanı yalnızca katılımcıya açıktır', () => {
+    for (const controller of ['MyCreativeInputsController', 'MyTeamController']) {
+      const routes = rolesOf(controller);
+      expect(routes.length, controller).toBeGreaterThanOrEqual(2);
+      for (const { id, rule } of routes) {
+        expect(rule, id).toMatchObject({ kind: 'event', roles: ['participant'], allowArchivedWrite: false });
+      }
+    }
+  });
+});
+
 describe('hata cevapları', () => {
   it('yalnızca kod, mesaj ve iz kimliği taşır; önbelleğe girmez', async () => {
     const response = await t.client().get('/api/boyle-bir-yer-yok');
