@@ -51,15 +51,29 @@ export const blankToUndefined = (value: unknown) =>
 export const toList = (value: unknown) =>
   typeof value === 'string' ? value.split(/[\s,;]+/).filter(Boolean) : value;
 
+const DIGITS_ONLY = /^\d+$/;
+
 /**
  * Tam sayı alanı. Formdan metin gelir: boş bırakılan alan 0 sayılmaz, hata verir.
+ * Metin yalnızca rakamlardan oluşmalı (baştaki ve sondaki boşluk kırpılır): "1.000" gibi binlik
+ * ayırıcılı yazım Number() ile 1'e dönüp sessizce yanlış kontenjan olmasın diye reddedilir.
  * JSON'daki sayı olduğu gibi geçer.
  */
 export const wholeNumber = (min: number, max: number) =>
   z.preprocess(
-    (value) => (typeof value === 'string' ? (value.trim() === '' ? null : Number(value.trim())) : value),
+    (value) => {
+      if (typeof value !== 'string') return value;
+      const text = value.trim();
+      if (text === '') return null;
+      return DIGITS_ONLY.test(text) ? Number(text) : Number.NaN;
+    },
     z
-      .number({ error: 'Bir sayı gir' })
+      .number({
+        error: (issue) =>
+          Number.isNaN(issue.input)
+            ? 'Sayıyı yalnızca rakamlarla yaz (nokta, virgül ya da boşluk olmadan)'
+            : 'Bir sayı gir',
+      })
       .int('Tam sayı gir')
       .min(min, `En az ${min} olabilir`)
       .max(max, `En fazla ${max} olabilir`),

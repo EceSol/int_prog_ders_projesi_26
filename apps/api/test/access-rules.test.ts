@@ -47,6 +47,7 @@ const PUBLIC_ROUTES = [
   'ApplicantAccessController_openEvents',
   'ApplicantAccessController_requestLink',
   'EventSiteController_getPublic',
+  'EventSiteController_getPublicTheme',
   'EventsController_listPublic',
   'FilesController_downloadPublic',
   'HealthController_check',

@@ -6,6 +6,7 @@ import { AuditService } from '../../common/audit/audit.service.js';
 import { AppError, notFound } from '../../common/errors/app-error.js';
 import { DB, type Db, type Tx } from '../../db/client.js';
 import { eventSettings, files, themeVersions, users } from '../../db/schema/index.js';
+import { lockEventForWrite } from './event-lock.js';
 
 const IMAGE_FIELDS = ['logoFileId', 'coverFileId', 'backgroundFileId'] as const;
 
@@ -52,6 +53,7 @@ export class EventThemeService {
     input: CreateThemeInput,
   ): Promise<{ id: string; version: number }> {
     return this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, event.id);
       await this.lockSettings(tx, event.id);
       await this.requireThemeImages(tx, event.id, input);
 
@@ -93,6 +95,7 @@ export class EventThemeService {
   /** Eski sürüme dönmek: sürüm satırı değişmez, yalnızca etkinliğin geçerli sürümü olarak işaretlenir. */
   async activate(actor: Actor, event: EventContext, themeId: string) {
     await this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, event.id);
       const settings = await this.lockSettings(tx, event.id);
       const [theme] = await tx
         .select({ id: themeVersions.id, version: themeVersions.version })
@@ -126,7 +129,9 @@ export class EventThemeService {
 
   /** Görsel kimliği verilmişse o etkinliğin, taraması bitmiş bir tema görseli olmalı. */
   private async requireThemeImages(tx: Tx, eventId: string, input: CreateThemeInput) {
-    const requested = IMAGE_FIELDS.flatMap((field) => (input[field] ? [input[field]] : []));
+    // Kimlikler küçük harfe çevrilir: şema büyük harfli UUID'yi de kabul eder, PostgreSQL ise küçük harfle döndürür.
+    const requestedId = (field: (typeof IMAGE_FIELDS)[number]) => input[field]?.toLowerCase();
+    const requested = IMAGE_FIELDS.flatMap((field) => requestedId(field) ?? []);
     if (requested.length === 0) return;
     const usable = await tx
       .select({ id: files.id })
@@ -140,11 +145,11 @@ export class EventThemeService {
           isNull(files.deletedAt),
         ),
       );
-    const usableIds = new Set(usable.map((file) => file.id));
+    const usableIds = new Set(usable.map((file) => file.id.toLowerCase()));
     const message = 'Bu görsel, etkinliğe ait taranmış bir tema görseli değil.';
     const fields: Record<string, string[]> = {};
     for (const field of IMAGE_FIELDS) {
-      const id = input[field];
+      const id = requestedId(field);
       if (id && !usableIds.has(id)) fields[field] = [message];
     }
     if (Object.keys(fields).length > 0) {

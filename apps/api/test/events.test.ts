@@ -1,10 +1,13 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { databaseNow } from '../src/common/time.js';
+import type { Tx } from '../src/db/client.js';
 import {
   auditLogs,
   categoryQuotas,
   criteriaSets,
+  eventArchives,
   eventRoles,
   events,
   eventSettings,
@@ -16,13 +19,16 @@ import {
   themeVersions,
   users,
 } from '../src/db/schema/index.js';
-import { createTestApp, type TestApp } from './support/app.js';
+import { createTestApp, type TestApp, waitForBlockedQueries } from './support/app.js';
 
 let t: TestApp;
 beforeAll(async () => {
   t = await createTestApp();
 });
 afterAll(() => t.close());
+
+/** Veritabanı saati cevapta her zaman bu biçimde gider; tarayıcıların hepsi okuyabilir. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (days: number) => new Date(Date.UTC(2027, 0, 1) + days * DAY).toISOString();
@@ -292,7 +298,7 @@ describe('herkese açık etkinlik sayfası', () => {
       theme: THEME,
     });
     expect(Object.keys(response.body.stages)).toHaveLength(4);
-    expect(typeof response.body.now).toBe('string');
+    expect(response.body.now).toMatch(ISO_INSTANT);
     // Oturum olmadan da açılır; etkinlik arşive alınınca da açık kalır.
     await t.db.update(events).set({ status: 'archived' }).where(eq(events.id, event.id));
     expect((await t.client().get(`/api/public/events/${slug}`)).body.status).toBe('archived');
@@ -456,7 +462,7 @@ describe('etkinlik bilgileri ve yaşam döngüsü', () => {
       'jam',
       'results',
     ]);
-    expect(Number.isNaN(Date.parse(response.body.now))).toBe(false);
+    expect(response.body.now).toMatch(ISO_INSTANT);
   });
 });
 
@@ -1185,6 +1191,24 @@ describe('önceki etkinlikten kopyalama', () => {
     expect(missing.status).toBe(400);
     expect(missing.body.error.fields.copyFromEventId).toBeDefined();
 
+    // Sıralanamayacak kadar çok SSS'si olan etkinlik kopyalanmaz; sessizce kırpılmaz, hata döner.
+    const crowded = await t.createEvent();
+    await t.db.insert(faqs).values(
+      Array.from({ length: 201 }, (_, index) => ({
+        eventId: crowded.id,
+        question: `Soru ${index}`,
+        answer: 'Cevap',
+        position: index,
+      })),
+    );
+    const tooMany = await admin.post('/api/events', {
+      name: 'Kalabalık Kopya',
+      slug: `kalabalik-${randomUUID()}`,
+      year: 2029,
+      copyFromEventId: crowded.id,
+    });
+    expect([tooMany.status, tooMany.body.error.code]).toEqual([409, 'INVALID_STATE']);
+
     const { client } = await organizerOf((await t.createEvent()).id);
     expect(
       (
@@ -1215,5 +1239,389 @@ describe('önceki etkinlikten kopyalama', () => {
       await t.db.select().from(categoryQuotas).where(eq(categoryQuotas.eventId, first.body.id)),
     ).toHaveLength(2);
     expect(await t.db.select().from(eventRoles).where(eq(eventRoles.eventId, first.body.id))).toHaveLength(0);
+  });
+});
+
+describe('veritabanı saati', () => {
+  it('databaseNow gerçek bir Date döner; üç cevapta da ISO 8601 (UTC) olarak gider', async () => {
+    const now = await databaseNow(t.db);
+    expect(now).toBeInstanceOf(Date);
+    expect(Math.abs(now.getTime() - Date.now())).toBeLessThan(60_000);
+
+    const slug = `saat-${randomUUID()}`;
+    const { event, client } = await readyEvent({ slug, status: 'published' });
+    const frame = await client.get(`/api/events/${event.id}`);
+    const overview = await client.get(`/api/events/${event.id}/settings-overview`);
+    const site = await t.client().get(`/api/public/events/${slug}`);
+    for (const response of [frame, overview, site]) {
+      expect(response.status).toBe(200);
+      expect(response.body.now).toMatch(ISO_INSTANT);
+      // Metin gerçek bir anı gösterir ve geri çevrilince aynı kalır.
+      expect(new Date(response.body.now).toISOString()).toBe(response.body.now);
+    }
+  });
+});
+
+describe('aynı etkinlikteki yazmalar sıraya girer', () => {
+  /** Etkinlik satırı testte kilitli tutulur; istekler kilitte birikir, sonra birlikte devam eder. */
+  async function holdEventLock<T>(
+    eventId: string,
+    expected: number,
+    during: () => T,
+    beforeRelease?: (tx: Tx) => Promise<void>,
+  ) {
+    let pending: T | undefined;
+    await t.db.transaction(async (tx) => {
+      await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for('no key update');
+      pending = during();
+      await waitForBlockedQueries(t.db, expected);
+      await beforeRelease?.(tx);
+    });
+    return pending as T;
+  }
+
+  it('eğitim başlangıcı ile son yanıt tarihi aynı anda ters yönde değişirse biri reddedilir', async () => {
+    const { event, client } = await readyEvent();
+    // Eğitim 20. günde başlıyor, son yanıt 14. günde.
+    expect(
+      (
+        await client.patch(`/api/events/${event.id}/settings`, {
+          lastWaitlistInviteAt: iso(12),
+          lastResponseAt: iso(14),
+        })
+      ).status,
+    ).toBe(204);
+
+    // Eğitimi 16. güne çekmek eski son yanıta (14) göre geçerli; son yanıtı 18. güne almak eski eğitime (20) göre geçerli.
+    // İkisi birlikte geçerli değil: 18 >= 16. İkisi de eski değere bakarsa ikisi de kaydedilirdi.
+    const responses = await holdEventLock(event.id, 2, () =>
+      Promise.all([
+        client.put(`/api/events/${event.id}/stages`, {
+          ...stages(),
+          training: { startsAt: iso(16), endsAt: iso(27) },
+        }),
+        client.patch(`/api/events/${event.id}/settings`, { lastResponseAt: iso(18) }),
+      ]),
+    );
+    const statuses = responses.map((response) => response.status);
+    expect(statuses.filter((status) => status === 204)).toHaveLength(1);
+    expect(statuses.find((status) => status !== 204)).toBeGreaterThanOrEqual(400);
+
+    const [training] = await t.db
+      .select()
+      .from(eventStages)
+      .where(and(eq(eventStages.eventId, event.id), eq(eventStages.stage, 'training')));
+    const settings = await settingsOf(event.id);
+    expect(settings.lastResponseAt!.getTime()).toBeLessThan(training!.startsAt.getTime());
+  });
+
+  const writes: [
+    string,
+    (eventId: string, ids: { faq: string; sponsor: string }) => [string, string, unknown],
+  ][] = [
+    [
+      'ad ve kural değişikliği',
+      (id) => ['PATCH', `/api/events/${id}`, { name: 'Arşivde Değişen Ad', rules: 'Yeni kural' }],
+    ],
+    ['takvim', (id) => ['PUT', `/api/events/${id}/stages`, stages(100)]],
+    [
+      'kontenjan',
+      (id) => [
+        'PUT',
+        `/api/events/${id}/quotas/programmer`,
+        { capacity: 5, waitlistCapacity: 1, reason: 'Arşivde deneme' },
+      ],
+    ],
+    ['kurallar', (id) => ['PATCH', `/api/events/${id}/settings`, { teamCount: 3 }]],
+    ['yeni tema', (id) => ['POST', `/api/events/${id}/themes`, THEME]],
+    ['SSS ekleme', (id) => ['POST', `/api/events/${id}/faqs`, { question: 'Geç soru?', answer: 'Cevap' }]],
+    ['SSS güncelleme', (id, ids) => ['PATCH', `/api/events/${id}/faqs/${ids.faq}`, { answer: 'Geç cevap' }]],
+    ['SSS silme', (id, ids) => ['DELETE', `/api/events/${id}/faqs/${ids.faq}`, undefined]],
+    ['SSS sıralama', (id, ids) => ['PUT', `/api/events/${id}/faqs/order`, { ids: [ids.faq] }]],
+    ['sponsor ekleme', (id) => ['POST', `/api/events/${id}/sponsors`, { name: 'Geç Sponsor' }]],
+    [
+      'sponsor güncelleme',
+      (id, ids) => ['PATCH', `/api/events/${id}/sponsors/${ids.sponsor}`, { name: 'Geç Ad' }],
+    ],
+    ['sponsor silme', (id, ids) => ['DELETE', `/api/events/${id}/sponsors/${ids.sponsor}`, undefined]],
+    ['sponsor sıralama', (id, ids) => ['PUT', `/api/events/${id}/sponsors/order`, { ids: [ids.sponsor] }]],
+    [
+      'ekip daveti',
+      (id) => [
+        'POST',
+        `/api/events/${id}/staff`,
+        { email: 'gec@ornek.test', name: 'Geç Kalan', role: 'jury' },
+      ],
+    ],
+  ];
+
+  it.each(writes)(
+    'arşivleme kilitte bekleyen isteğin önüne geçerse (%s) kayıt değişmez',
+    async (_name, build) => {
+      const { event, client } = await readyEvent({ status: 'published' });
+      const faq = await client.post(`/api/events/${event.id}/faqs`, {
+        question: 'İlk soru?',
+        answer: 'İlk cevap',
+      });
+      const sponsor = await client.post(`/api/events/${event.id}/sponsors`, { name: 'İlk Sponsor' });
+      const [method, path, body] = build(event.id, { faq: faq.body.id, sponsor: sponsor.body.id });
+      const snapshot = async () => ({
+        event: (await t.db.select().from(events).where(eq(events.id, event.id)))[0]!,
+        others: [
+          await t.db
+            .select()
+            .from(eventStages)
+            .where(eq(eventStages.eventId, event.id))
+            .orderBy(asc(eventStages.stage)),
+          await t.db
+            .select()
+            .from(categoryQuotas)
+            .where(eq(categoryQuotas.eventId, event.id))
+            .orderBy(asc(categoryQuotas.category)),
+          await t.db.select().from(eventSettings).where(eq(eventSettings.eventId, event.id)),
+          await t.db.select().from(themeVersions).where(eq(themeVersions.eventId, event.id)),
+          await t.db.select().from(faqs).where(eq(faqs.eventId, event.id)),
+          await t.db.select().from(sponsors).where(eq(sponsors.eventId, event.id)),
+          await t.db.select().from(eventRoles).where(eq(eventRoles.eventId, event.id)),
+        ],
+      });
+      const before = await snapshot();
+
+      // İstek erişim kapısından "yayında" diye geçti, etkinlik kilidinde bekliyor; o arada arşivleme yazıldı.
+      const response = await holdEventLock(
+        event.id,
+        1,
+        () => client.request(method, path, body),
+        async (tx) => {
+          await tx
+            .update(events)
+            .set({ status: 'archived', archivedAt: new Date() })
+            .where(eq(events.id, event.id));
+        },
+      );
+      expect([response.status, response.body.error.code]).toEqual([409, 'INVALID_STATE']);
+
+      // İstek hiçbir şey yazmadı: etkinlik satırında yalnızca testin kendi yazdığı durum ve arşiv zamanı farklı.
+      const after = await snapshot();
+      expect(after.others).toEqual(before.others);
+      // updatedAt de hariç: veritabanındaki tetikleyici testin kendi güncellemesinde onu da yeniler.
+      const withoutArchive = (row: typeof before.event) => ({
+        ...row,
+        status: null,
+        archivedAt: null,
+        updatedAt: null,
+      });
+      expect(withoutArchive(after.event)).toEqual(withoutArchive(before.event));
+      expect(after.event.name).toBe('Test Etkinliği');
+    },
+  );
+});
+
+describe('arşivlenen etkinliğin herkese açık sayfası', () => {
+  it('arşivleme anındaki hali saklanır; içerik değişse de sayfa değişmez, kişi adları kayda girmez ve canlı okunur', async () => {
+    const slug = `arsiv-sayfa-${randomUUID()}`;
+    const {
+      event,
+      client,
+      user: organizer,
+    } = await readyEvent({ slug, status: 'published', description: 'Arşivlenecek tanıtım' });
+    await rename(organizer.id, 'Eski Organizatör');
+    const juror = await t.createUser();
+    await rename(juror.id, 'Eski Jüri');
+    await t.grant(juror.id, event.id, 'jury');
+    await client.post(`/api/events/${event.id}/faqs`, { question: 'Ücretli mi?', answer: 'Hayır.' });
+    await client.post(`/api/events/${event.id}/sponsors`, {
+      name: 'Örnek Teknoloji',
+      websiteUrl: 'https://ornek.test',
+      amountKurus: 987654,
+      supportNote: 'GİZLİ-NOT-DEĞERİ',
+    });
+    await client.post(`/api/events/${event.id}/themes`, THEME);
+
+    const anonymous = t.client();
+    // Yayındayken sayfa canlı veriden gelir: ad değişince hemen görünür.
+    await rename(juror.id, 'Jüri Adı Değişti');
+    const live = await anonymous.get(`/api/public/events/${slug}`);
+    expect(live.body.people.map((person: { name: string }) => person.name)).toEqual([
+      'Eski Organizatör',
+      'Jüri Adı Değişti',
+    ]);
+    await rename(juror.id, 'Eski Jüri');
+
+    expect(
+      (await client.post(`/api/events/${event.id}/archive`, { reason: 'Etkinlik tamamlandı' })).status,
+    ).toBe(204);
+
+    // Anlık görüntü aynı transaction'da yazıldı; yalnızca izinli alanlar var.
+    const archives = await t.db.select().from(eventArchives).where(eq(eventArchives.eventId, event.id));
+    expect(archives).toHaveLength(1);
+    expect([archives[0]?.version, archives[0]?.createdBy]).toEqual([1, organizer.id]);
+    const stored = JSON.stringify(archives[0]?.snapshot);
+    for (const secret of [
+      'GİZLİ-NOT-DEĞERİ',
+      '987654',
+      'amountKurus',
+      'supportNote',
+      organizer.email,
+      juror.email,
+      event.id,
+      // Kişi adları değişmez kayda girmez (kişisel veri); arşiv sayfasında canlı, etkin hesap süzgeciyle okunur.
+      'Eski Organizatör',
+      'Eski Jüri',
+    ]) {
+      expect(stored, secret).not.toContain(secret);
+    }
+    expect(Object.keys(archives[0]!.snapshot as object)).not.toContain('now');
+
+    const page = (body: Record<string, unknown>) => ({ ...body, now: null, status: null });
+    const archivedView = await anonymous.get(`/api/public/events/${slug}`);
+    expect(archivedView.body.status).toBe('archived');
+    expect(archivedView.body.now).toMatch(ISO_INSTANT);
+    // Canlı sayfayla arşiv sayfası yalnızca durum ve şimdiki zamanda ayrılır; ekip adları arşivleme anındaki gibi.
+    expect(page(archivedView.body)).toEqual(page({ ...live.body, people: archivedView.body.people }));
+    expect(archivedView.body.people).toEqual([
+      { name: 'Eski Organizatör', role: 'organizer' },
+      { name: 'Eski Jüri', role: 'jury' },
+    ]);
+
+    // Arşivden sonra içerik doğrudan veritabanında bozulur: sayfa aynı kalır. Ekip listesi canlıdır: ad değişikliği
+    // görünür, pasifleştirilen hesabın adı arşiv sayfasından da kalkar.
+    await rename(organizer.id, 'Yeni Organizatör Adı');
+    await t.db.update(users).set({ status: 'disabled' }).where(eq(users.id, juror.id));
+    await t.db.update(faqs).set({ answer: 'Sonradan değişti' }).where(eq(faqs.eventId, event.id));
+    await t.db.update(sponsors).set({ name: 'Sonradan Değişti' }).where(eq(sponsors.eventId, event.id));
+    await t.db.update(events).set({ description: 'Sonradan değişti' }).where(eq(events.id, event.id));
+    const later = await anonymous.get(`/api/public/events/${slug}`);
+    expect({ ...page(later.body), people: null }).toEqual({ ...page(archivedView.body), people: null });
+    expect(later.body.people).toEqual([{ name: 'Yeni Organizatör Adı', role: 'organizer' }]);
+    expect(later.body.description).toBe('Arşivlenecek tanıtım');
+    expect(later.body.faqs).toEqual([{ question: 'Ücretli mi?', answer: 'Hayır.' }]);
+
+    // Stil dosyası yalnızca temayı ister: arşivde o da anlık görüntüden gelir.
+    const theme = await anonymous.get(`/api/public/events/${slug}/theme`);
+    expect([theme.status, theme.body]).toEqual([200, later.body.theme]);
+    expect((await anonymous.get(`/api/public/events/yok-${randomUUID()}/theme`)).status).toBe(404);
+
+    // Organizatör ön izlemesi canlı veridir.
+    const preview = await client.get(`/api/events/${event.id}/preview`);
+    expect(preview.body.people.map((person: { name: string }) => person.name)).toContain(
+      'Yeni Organizatör Adı',
+    );
+  });
+});
+
+describe('kimlikler büyük harfle de çalışır', () => {
+  it('büyük harfli UUID ile sıralama ve tema görseli seçimi kabul edilir; aynı kayıt iki biçimde yazılırsa reddedilir', async () => {
+    const event = await t.createEvent();
+    const { user, client } = await organizerOf(event.id);
+
+    const first = await client.post(`/api/events/${event.id}/faqs`, {
+      question: 'Birinci soru?',
+      answer: 'Evet',
+    });
+    const second = await client.post(`/api/events/${event.id}/faqs`, {
+      question: 'İkinci soru?',
+      answer: 'Evet',
+    });
+    const upper = (id: string) => id.toUpperCase();
+    expect(
+      (
+        await client.put(`/api/events/${event.id}/faqs/order`, {
+          ids: [upper(second.body.id), first.body.id],
+        })
+      ).status,
+    ).toBe(204);
+    const names = async () =>
+      (await client.get(`/api/events/${event.id}/faqs`)).body.map(
+        (faq: { question: string }) => faq.question,
+      );
+    expect(await names()).toEqual(['İkinci soru?', 'Birinci soru?']);
+    // Aynı kayıt hem büyük hem küçük harfle yazılırsa tekrar sayılır: sıra bozulmaz.
+    const duplicate = await client.put(`/api/events/${event.id}/faqs/order`, {
+      ids: [upper(first.body.id), first.body.id],
+    });
+    expect([duplicate.status, duplicate.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    expect(await names()).toEqual(['İkinci soru?', 'Birinci soru?']);
+
+    const sponsorIds: string[] = [];
+    for (const name of ['Birinci Sponsor', 'İkinci Sponsor']) {
+      sponsorIds.push((await client.post(`/api/events/${event.id}/sponsors`, { name })).body.id);
+    }
+    expect(
+      (await client.put(`/api/events/${event.id}/sponsors/order`, { ids: sponsorIds.reverse().map(upper) }))
+        .status,
+    ).toBe(204);
+    expect(
+      (await client.get(`/api/events/${event.id}/sponsors`)).body.map(
+        (sponsor: { name: string }) => sponsor.name,
+      ),
+    ).toEqual(['İkinci Sponsor', 'Birinci Sponsor']);
+
+    const imageId = randomUUID();
+    await t.db.insert(files).values({
+      id: imageId,
+      eventId: event.id,
+      ownerId: user.id,
+      purpose: 'theme_image',
+      area: 'public',
+      status: 'clean',
+      originalName: 'logo.png',
+      storageKey: `test/${imageId}`,
+      mimeType: 'image/png',
+      sizeBytes: 1000,
+      sha256: 'a'.repeat(64),
+      receivedAt: new Date(),
+    });
+    const created = await client.post(`/api/events/${event.id}/themes`, {
+      ...THEME,
+      logoFileId: upper(imageId),
+    });
+    expect(created.status).toBe(201);
+    const [row] = await t.db.select().from(themeVersions).where(eq(themeVersions.id, created.body.id));
+    expect(row?.logoFileId).toBe(imageId);
+  });
+});
+
+describe('SSS ve sponsor sayısı sıralama sınırını aşamaz', () => {
+  it('200. kayıttan sonra yenisi anlaşılır hatayla reddedilir; 200 kayıt hâlâ sıralanabilir', async () => {
+    const event = await t.createEvent();
+    const { client } = await organizerOf(event.id);
+    const rows = (count: number) =>
+      Array.from({ length: count }, (_, position) => ({ eventId: event.id, position }));
+    await t.db
+      .insert(faqs)
+      .values(rows(200).map((row) => ({ ...row, question: `Soru ${row.position}?`, answer: 'Cevap' })));
+    await t.db.insert(sponsors).values(rows(200).map((row) => ({ ...row, name: `Sponsor ${row.position}` })));
+
+    const faq = await client.post(`/api/events/${event.id}/faqs`, {
+      question: 'Fazla soru?',
+      answer: 'Cevap',
+    });
+    expect([faq.status, faq.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    expect(faq.body.error.message).toContain('200');
+    const sponsor = await client.post(`/api/events/${event.id}/sponsors`, { name: 'Fazla Sponsor' });
+    expect([sponsor.status, sponsor.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    expect(sponsor.body.error.message).toContain('200');
+    expect(await t.db.select().from(faqs).where(eq(faqs.eventId, event.id))).toHaveLength(200);
+    expect(await t.db.select().from(sponsors).where(eq(sponsors.eventId, event.id))).toHaveLength(200);
+
+    // Sınırdaki 200 kayıt hâlâ yeniden sıralanabilir: ekleme sınırı sıralama sınırıyla aynı.
+    for (const kind of ['faqs', 'sponsors']) {
+      const list = (await client.get(`/api/events/${event.id}/${kind}`)).body as { id: string }[];
+      expect(list).toHaveLength(200);
+      const reversed = list.map((item) => item.id).reverse();
+      expect((await client.put(`/api/events/${event.id}/${kind}/order`, { ids: reversed })).status).toBe(204);
+      expect(((await client.get(`/api/events/${event.id}/${kind}`)).body as { id: string }[])[0]?.id).toBe(
+        reversed[0],
+      );
+    }
+
+    // Biri silinince yeniden yer açılır.
+    const [first] = (await client.get(`/api/events/${event.id}/faqs`)).body as { id: string }[];
+    expect((await client.delete(`/api/events/${event.id}/faqs/${first!.id}`)).status).toBe(204);
+    expect(
+      (await client.post(`/api/events/${event.id}/faqs`, { question: 'Sığan soru?', answer: 'Cevap' }))
+        .status,
+    ).toBe(201);
   });
 });

@@ -47,6 +47,21 @@ export function ThemeEditor({
   const [layout, setLayout] = useState<ThemeTokens['layout']>(initial.layout);
   const [sections, setSections] = useState<string[]>(initial.sections);
 
+  // Etkin sürüm değişince (eski bir sürüme dönüldü ya da yeni sürüm kaydedildi) kutular yeni sürümün değerleriyle
+  // yeniden kurulur. Yoksa eski değerler ekranda kalır ve küçük bir değişiklik kaydedilince az önce bırakılan
+  // tema geri gelirdi. Kaydet bildirimi korunsun diye bileşen yeniden kurulmaz, değerler render sırasında sıfırlanır.
+  const activeId = active?.id ?? null;
+  const [shownId, setShownId] = useState(activeId);
+  if (shownId !== activeId) {
+    setShownId(activeId);
+    setPrimary(initial.primary);
+    setAccent(initial.accent);
+    setBackground(initial.background);
+    setFont(initial.font);
+    setLayout(initial.layout);
+    setSections(initial.sections);
+  }
+
   // Üst şeritle sayfa zemini neredeyse aynı renkteyse şerit ayırt edilmez; yazı yine okunur ama yerleşim kaybolur.
   const similar = isHexColor(primary) && isHexColor(background) && contrastRatio(primary, background) < 1.3;
 
@@ -116,6 +131,7 @@ export function ThemeEditor({
               hint="Klasik: dengeli. Afiş: büyük başlıklı. Sıkı: telefonda ve geniş ekranda daha çok içerik."
             />
             <OrderedPicker
+              key={activeId ?? 'surum-yok'}
               name="sections"
               label="Sayfadaki bölümler"
               options={SECTION_OPTIONS}

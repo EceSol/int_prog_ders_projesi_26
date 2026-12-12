@@ -160,13 +160,17 @@ export class AdmissionReadService {
     };
   }
 
-  /** Kişinin davetleri (panelin üstünde "yanıt bekleyen davetin var" için). */
+  /**
+   * Kişinin davetleri (panelin üstünde "yanıt bekleyen davetin var" için). Önce yanıtlanabilir olanlar gelir:
+   * yayındaki etkinlikte bekleyen davet, kapanmış davetlerin arkasında kalıp sınırın dışına düşmez.
+   */
   async mine(actor: Actor) {
     const rows = await this.db
       .select({
         id: invitations.id,
         eventId: invitations.eventId,
         eventName: events.name,
+        eventStatus: events.status,
         category: applications.category,
         status: invitations.status,
         sentAt: invitations.sentAt,
@@ -177,7 +181,10 @@ export class AdmissionReadService {
       .innerJoin(applications, eq(applications.id, invitations.applicationId))
       .innerJoin(events, eq(events.id, invitations.eventId))
       .where(eq(applications.applicantId, actor.userId))
-      .orderBy(desc(invitations.createdAt))
+      .orderBy(
+        sql`(${invitations.status} = 'pending' and ${events.status} = 'published') desc`,
+        desc(invitations.createdAt),
+      )
       .limit(20);
     const result = [];
     for (const row of rows) {
@@ -204,11 +211,14 @@ export class AdmissionReadService {
         expiresAt: invitations.expiresAt,
         respondedAt: invitations.respondedAt,
         userStatus: users.status,
+        /** Onaydan sonra ayrıldıysa ya da çıkarıldıysa davet "kabul edildi" kalır; güncel durum buradadır. */
+        participantStatus: participants.status,
       })
       .from(invitations)
       .innerJoin(applications, eq(applications.id, invitations.applicationId))
       .innerJoin(events, eq(events.id, invitations.eventId))
       .innerJoin(users, eq(users.id, applications.applicantId))
+      .leftJoin(participants, eq(participants.applicationId, applications.id))
       .where(eq(invitations.id, invitationId));
     if (!row || row.applicantId !== actor.userId) throw notFound('Davet');
     const l = await loadLimits(this.db, row.eventId);

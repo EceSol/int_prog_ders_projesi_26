@@ -16,6 +16,7 @@ import { databaseNow, formatIstanbul } from '../../common/time.js';
 import { DB, type Db } from '../../db/client.js';
 import { categoryQuotas, eventSettings, events, eventStages, selectionLists } from '../../db/schema/index.js';
 import { diffFields } from './changes.js';
+import { lockEventForWrite } from './event-lock.js';
 
 const MIB = 1024 * 1024;
 
@@ -129,6 +130,10 @@ export class EventScheduleService {
 
   async updateStages(actor: Actor, event: EventContext, input: UpdateStagesInput) {
     await this.db.transaction(async (tx) => {
+      // Önce etkinlik kilidi: eğitim başlangıcı ile son yanıt tarihi birbirine bağlı ve ikisi farklı satırda duruyor
+      // (aşamalar, ayarlar). Aynı kilidi ayar güncellemesi de alır; böylece ikisi aynı anda gelse de her biri
+      // ötekinin yazdığı güncel değerle doğrulanır.
+      await lockEventForWrite(tx, event.id);
       // Başvuru gönderimi de bu satırı kilitler: tarih değişirken aynı anda gelen başvuru ya eskisine ya yenisine göre karara bağlanır.
       const existing = await tx
         .select()
@@ -193,6 +198,7 @@ export class EventScheduleService {
 
   async updateQuota(actor: Actor, event: EventContext, category: Category, input: UpdateQuotaInput) {
     await this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, event.id);
       // Satır yoksa boş olarak açılır (aynı anda iki istek gelse de biri yeterlidir), sonra kilitlenir.
       await tx
         .insert(categoryQuotas)
@@ -231,6 +237,8 @@ export class EventScheduleService {
 
   async updateSettings(actor: Actor, event: EventContext, patch: UpdateSettingsInput) {
     await this.db.transaction(async (tx) => {
+      // Takvim güncellemesiyle aynı kilit (yukarıya bak): son yanıt tarihi, güncel eğitim başlangıcıyla karşılaştırılır.
+      await lockEventForWrite(tx, event.id);
       const [current] = await tx
         .select()
         .from(eventSettings)

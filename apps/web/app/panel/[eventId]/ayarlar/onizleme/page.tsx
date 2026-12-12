@@ -3,9 +3,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { SiteView } from '@/components/site-view';
 import { textLink } from '@/components/ui';
-import { getNonce } from '@/lib/nonce';
 import { getPanelEvent, getPreview } from '@/lib/server-api';
-import { safeTokens, themeCss } from '@/lib/theme';
+import { safeTokens } from '@/lib/theme';
 import { THEME_FONT_CLASSES } from '@/lib/theme-fonts';
 
 export const metadata: Metadata = { title: 'Ayarlar · Ön izleme' };
@@ -17,7 +16,6 @@ export default async function PreviewPage({ params }: { params: Promise<{ eventI
   if (!event || !site) notFound();
 
   const theme = safeTokens(site.theme);
-  const nonce = await getNonce();
   const published = event.status !== 'draft';
   return (
     <div className="grid gap-4">
@@ -38,9 +36,8 @@ export default async function PreviewPage({ params }: { params: Promise<{ eventI
         </p>
       </div>
       <div className={`${THEME_FONT_CLASSES} overflow-hidden rounded-control border border-line`}>
-        <style nonce={nonce} suppressHydrationWarning>
-          {themeCss(theme, '#site-theme')}
-        </style>
+        {/* Tema SiteView'ın kök öğesine tarayıcıda CSSOM ile yazılır (bkz. ThemeBox): satır içi <style>, <Link>
+            geçişinde CSP'ye takılırdı. */}
         <SiteView site={{ ...site, theme }} mode="preview" />
       </div>
     </div>

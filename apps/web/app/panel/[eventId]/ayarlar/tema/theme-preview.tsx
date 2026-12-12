@@ -6,8 +6,9 @@ import {
   type HOME_SECTIONS,
   type ThemeTokens,
 } from '@gamejam/shared';
-import { useEffect, useRef } from 'react';
-import { isHexColor, themeVariables } from '@/lib/theme';
+import { useRef } from 'react';
+import { isHexColor } from '@/lib/theme';
+import { useThemeVariables } from '@/lib/use-theme-variables';
 
 const HERO: Record<ThemeTokens['layout'], string> = {
   classic: 'py-8',
@@ -23,9 +24,10 @@ const TITLE: Record<ThemeTokens['layout'], string> = {
 const valid = (value: string, fallback: string) => (isHexColor(value) ? value : fallback);
 
 /**
- * Canlı ön izleme. İlk çizimin renklerini sayfadaki <style nonce> verir (yanıp sönme olmasın);
- * kutular değişince değişkenler tarayıcı API'siyle yazılır. Üretimdeki CSP satır içi style
- * özniteliğini engeller ama bu yolu engellemez.
+ * Canlı ön izleme. Renkler her zaman tarayıcı API'siyle (CSSOM) yazılır: kutular değişince güncellenir ve
+ * <Link> ile istemci geçişinde de çalışır (o geçişte sayfadaki <style nonce> reddedilirdi). İlk yüklemede
+ * sunucunun <style nonce> kuralı ilk boyamayı verir. Üretimdeki CSP satır içi style özniteliğini engeller
+ * ama bu yolu engellemez.
  */
 export function ThemePreview({
   eventName,
@@ -46,17 +48,13 @@ export function ThemePreview({
   const ref = useRef<HTMLDivElement>(null);
   const { primary, accent, background, font, layout, sections } = tokens;
 
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const variables = themeVariables({
-      primary: valid(primary, DEFAULT_THEME_TOKENS.primary),
-      accent: valid(accent, DEFAULT_THEME_TOKENS.accent),
-      background: valid(background, DEFAULT_THEME_TOKENS.background),
-      font,
-    });
-    for (const [name, value] of Object.entries(variables)) element.style.setProperty(name, value);
-  }, [primary, accent, background, font]);
+  // Yarım yazılmış renk (örn. "#12") varsayılana düşer: CSS'e geçersiz değer girmez.
+  useThemeVariables(ref, {
+    primary: valid(primary, DEFAULT_THEME_TOKENS.primary),
+    accent: valid(accent, DEFAULT_THEME_TOKENS.accent),
+    background: valid(background, DEFAULT_THEME_TOKENS.background),
+    font,
+  });
 
   return (
     <div

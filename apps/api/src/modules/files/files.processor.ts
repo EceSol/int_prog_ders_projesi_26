@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, not, sql } from 'drizzle-orm';
 import { AuditService } from '../../common/audit/audit.service.js';
-import { type JobAttempt, QueueService } from '../../common/queue/queue.service.js';
+import { hasLiveJob, type JobAttempt, QueueService } from '../../common/queue/queue.service.js';
 import { DB, type Db } from '../../db/client.js';
 import { files, storageUsage } from '../../db/schema/index.js';
 import { FileScanner } from './file-scanner.js';
@@ -77,9 +77,34 @@ export class FilesProcessor {
     if (removed) await this.storage.remove(file.storageKey); // Hata verirse iş yeniden denenir (yukarıdaki ilk kontrol).
   }
 
-  /** Tarama denemeleri tükenen dosyalar karantinaya geri alınır: tarayıcı düzelince kendiliğinden taranır. */
+  /**
+   * Saatlik süpürme. Tarama denemeleri tükenen dosyalar karantinaya geri alınır; işi kaybolan karantina dosyası
+   * (worker son denemede kapandı) yeniden kuyruğa girer; reddedilip içeriği silinemeyen dosyada silme yeniden denenir.
+   */
   async retryFailed(): Promise<void> {
     await this.db.transaction(async (tx) => {
+      const noJob = not(hasLiveJob('file.scan', 'fileId', files.id));
+      const orphaned = await tx
+        .select({ id: files.id })
+        .from(files)
+        .where(
+          and(
+            eq(files.status, 'quarantined'),
+            isNull(files.deletedAt),
+            sql`${files.createdAt} < now() - interval '10 minutes'`,
+            noJob,
+          ),
+        );
+      // Reddedilen dosyanın içeriği hâlâ diskteyse silme yeniden denenir; silinmişse iş açılmaz (her saat boşuna
+      // iş birikmesin). Bir hafta denenir, sonrası log'dan izlenir.
+      const rejected = await tx
+        .select({ id: files.id, storageKey: files.storageKey })
+        .from(files)
+        .where(and(eq(files.status, 'rejected'), sql`${files.deletedAt} > now() - interval '7 days'`, noJob));
+      const leftovers = [];
+      for (const file of rejected) if (await this.storage.exists(file.storageKey)) leftovers.push(file);
+      for (const { id } of [...orphaned, ...leftovers])
+        await this.queue.send(tx, 'file.scan', { fileId: id });
       const failed = await tx
         .update(files)
         .set({ status: 'quarantined', scanDetail: null })

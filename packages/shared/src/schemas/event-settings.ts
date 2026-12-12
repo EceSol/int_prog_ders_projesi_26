@@ -255,11 +255,17 @@ export const faqSchema = z.object({
 });
 export const updateFaqSchema = faqSchema.partial().refine(hasAnyKey, NOTHING_TO_SAVE);
 
+/**
+ * Bir etkinliğe eklenebilecek en çok SSS ya da sponsor sayısı. Sıralama isteği bütün kayıtları taşıdığı için
+ * ekleme sınırı sıralama sınırıyla aynı olmalı: aksi halde 201. kayıttan sonra sıralama hiç yapılamaz.
+ */
+export const MAX_ORDERED_ITEMS = 200;
+
 /** Sıralama: etkinliğin bütün kayıtları, yeni sırasıyla. Eksik ya da fazla kimlik reddedilir. */
 export const reorderSchema = z.object({
   ids: z
     .array(idSchema)
-    .max(200)
+    .max(MAX_ORDERED_ITEMS)
     .refine((ids) => new Set(ids).size === ids.length, 'Aynı kayıt iki kez yazılamaz'),
 });
 
@@ -269,7 +275,8 @@ export const reorderSchema = z.object({
  */
 function kurusFromInput(value: unknown) {
   if (typeof value !== 'string') return value;
-  const text = value.replace(/\s/g, '');
+  // Yalnızca baştaki ve sondaki boşluk atılır: "15 00" gibi araya girmiş boşluk 1500 olmaz, hata verir.
+  const text = value.trim();
   if (text === '') return null;
   const match = /^(\d{1,12})(?:[.,](\d{1,2}))?$/.exec(text);
   if (!match) return Number.NaN;

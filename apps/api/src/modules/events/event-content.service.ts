@@ -1,12 +1,13 @@
-import type { SponsorInput } from '@gamejam/shared';
+import { MAX_ORDERED_ITEMS, type SponsorInput } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, max } from 'drizzle-orm';
+import { and, asc, count, eq, max } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { invalidState, notFound } from '../../common/errors/app-error.js';
-import { DB, type Db, type Tx } from '../../db/client.js';
-import { events, faqs, sponsors } from '../../db/schema/index.js';
+import { DB, type Db } from '../../db/client.js';
+import { faqs, sponsors } from '../../db/schema/index.js';
 import { diffFields } from './changes.js';
+import { lockEventForWrite } from './event-lock.js';
 
 type FaqInput = { question: string; answer: string };
 type SponsorPatch = Partial<SponsorInput>;
@@ -22,11 +23,6 @@ export class EventContentService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Sıra numarası verirken ve sıralarken etkinlik satırı kilitlenir: iki işlem aynı sırayı üretmez. */
-  private async lockEvent(tx: Tx, eventId: string) {
-    await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for('update');
-  }
-
   // --- SSS ---------------------------------------------------------------------------------
 
   listFaqs(event: EventContext) {
@@ -39,11 +35,13 @@ export class EventContentService {
 
   async createFaq(event: EventContext, input: FaqInput): Promise<{ id: string }> {
     return this.db.transaction(async (tx) => {
-      await this.lockEvent(tx, event.id);
+      // Etkinlik kilitli: iki işlem aynı sırayı üretmez, arşivlenen etkinliğe kayıt eklenmez, sayım güncel kalır.
+      await lockEventForWrite(tx, event.id);
       const [last] = await tx
-        .select({ value: max(faqs.position) })
+        .select({ value: max(faqs.position), total: count() })
         .from(faqs)
         .where(eq(faqs.eventId, event.id));
+      this.requireRoom(last?.total ?? 0, 'soru');
       const [created] = await tx
         .insert(faqs)
         .values({ ...input, eventId: event.id, position: (last?.value ?? -1) + 1 })
@@ -54,27 +52,33 @@ export class EventContentService {
   }
 
   async updateFaq(event: EventContext, faqId: string, patch: Partial<FaqInput>) {
-    const [updated] = await this.db
-      .update(faqs)
-      .set(patch)
-      .where(and(eq(faqs.id, faqId), eq(faqs.eventId, event.id)))
-      .returning({ id: faqs.id });
-    if (!updated) throw notFound('Soru');
+    await this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, event.id);
+      const [updated] = await tx
+        .update(faqs)
+        .set(patch)
+        .where(and(eq(faqs.id, faqId), eq(faqs.eventId, event.id)))
+        .returning({ id: faqs.id });
+      if (!updated) throw notFound('Soru');
+    });
   }
 
   async deleteFaq(event: EventContext, faqId: string) {
-    const [deleted] = await this.db
-      .delete(faqs)
-      .where(and(eq(faqs.id, faqId), eq(faqs.eventId, event.id)))
-      .returning({ id: faqs.id });
-    if (!deleted) throw notFound('Soru');
+    await this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, event.id);
+      const [deleted] = await tx
+        .delete(faqs)
+        .where(and(eq(faqs.id, faqId), eq(faqs.eventId, event.id)))
+        .returning({ id: faqs.id });
+      if (!deleted) throw notFound('Soru');
+    });
   }
 
-  async reorderFaqs(event: EventContext, ids: string[]) {
+  async reorderFaqs(event: EventContext, requested: string[]) {
     await this.db.transaction(async (tx) => {
-      await this.lockEvent(tx, event.id);
+      await lockEventForWrite(tx, event.id);
       const current = await tx.select({ id: faqs.id }).from(faqs).where(eq(faqs.eventId, event.id));
-      this.requireSameSet(current, ids);
+      const ids = this.requireSameSet(current, requested);
       for (const [position, id] of ids.entries()) {
         await tx
           .update(faqs)
@@ -106,11 +110,12 @@ export class EventContentService {
 
   async createSponsor(actor: Actor, event: EventContext, input: SponsorInput): Promise<{ id: string }> {
     return this.db.transaction(async (tx) => {
-      await this.lockEvent(tx, event.id);
+      await lockEventForWrite(tx, event.id);
       const [last] = await tx
-        .select({ value: max(sponsors.position) })
+        .select({ value: max(sponsors.position), total: count() })
         .from(sponsors)
         .where(eq(sponsors.eventId, event.id));
+      this.requireRoom(last?.total ?? 0, 'sponsor');
       const [created] = await tx
         .insert(sponsors)
         .values({ ...input, eventId: event.id, position: (last?.value ?? -1) + 1 })
@@ -129,6 +134,7 @@ export class EventContentService {
 
   async updateSponsor(actor: Actor, event: EventContext, sponsorId: string, patch: SponsorPatch) {
     await this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, event.id);
       const [current] = await tx
         .select()
         .from(sponsors)
@@ -153,6 +159,7 @@ export class EventContentService {
 
   async deleteSponsor(actor: Actor, event: EventContext, sponsorId: string) {
     await this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, event.id);
       const [deleted] = await tx
         .delete(sponsors)
         .where(and(eq(sponsors.id, sponsorId), eq(sponsors.eventId, event.id)))
@@ -168,14 +175,14 @@ export class EventContentService {
     });
   }
 
-  async reorderSponsors(event: EventContext, ids: string[]) {
+  async reorderSponsors(event: EventContext, requested: string[]) {
     await this.db.transaction(async (tx) => {
-      await this.lockEvent(tx, event.id);
+      await lockEventForWrite(tx, event.id);
       const current = await tx
         .select({ id: sponsors.id })
         .from(sponsors)
         .where(eq(sponsors.eventId, event.id));
-      this.requireSameSet(current, ids);
+      const ids = this.requireSameSet(current, requested);
       for (const [position, id] of ids.entries()) {
         await tx
           .update(sponsors)
@@ -185,11 +192,26 @@ export class EventContentService {
     });
   }
 
-  /** Sıralama listesi etkinliğin bütün kayıtlarını bir kez içermeli; başka etkinliğin kimliği girmez. */
-  private requireSameSet(current: { id: string }[], ids: string[]) {
-    const known = new Set(current.map((row) => row.id));
-    if (ids.length !== known.size || ids.some((id) => !known.has(id))) {
+  /**
+   * Sıralama listesi etkinliğin bütün kayıtlarını bir kez içermeli; başka etkinliğin kimliği girmez.
+   * Kimlikler küçük harfe çevrilir: şema büyük harfli UUID'yi de kabul eder, PostgreSQL küçük harfle döndürür.
+   * Aynı kayıt iki harf biçiminde yazılırsa (A ve a) çevirmeden sonra tekrar olarak yakalanır.
+   */
+  private requireSameSet(current: { id: string }[], requested: string[]) {
+    const ids = requested.map((id) => id.toLowerCase());
+    const known = new Set(current.map((row) => row.id.toLowerCase()));
+    if (new Set(ids).size !== ids.length || ids.length !== known.size || ids.some((id) => !known.has(id))) {
       throw invalidState('Sıralama, etkinliğin bütün kayıtlarını içermeli. Sayfayı yenileyip yeniden dene.');
+    }
+    return ids;
+  }
+
+  /** Sıralama isteği bütün kayıtları taşır ve en çok MAX_ORDERED_ITEMS kimlik alır: ekleme de aynı sınırda durur. */
+  private requireRoom(total: number, noun: string) {
+    if (total >= MAX_ORDERED_ITEMS) {
+      throw invalidState(
+        `Bir etkinliğe en çok ${MAX_ORDERED_ITEMS} ${noun} eklenebilir. Yenisini eklemeden önce birini sil.`,
+      );
     }
   }
 }

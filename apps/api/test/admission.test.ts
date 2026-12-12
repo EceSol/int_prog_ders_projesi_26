@@ -1,7 +1,7 @@
 import type { Category } from '@gamejam/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   applications,
   auditLogs,
@@ -10,6 +10,7 @@ import {
   departments,
   emailDeliveries,
   eventRoles,
+  events,
   eventSettings,
   faculties,
   files,
@@ -451,6 +452,9 @@ describe('süre dolumu, yedek kesimi ve ayrılma', () => {
       .from(eventRoles)
       .where(and(eq(eventRoles.eventId, s.eventId), eq(eventRoles.userId, person!.userId)));
     expect(roles).toHaveLength(0);
+    // Davet "kabul edildi" kalır; sayfa güncel katılım durumunu gösterebilsin diye o da döner.
+    const detail = await client.get(`/api/invitations/${invitation.id}`);
+    expect(detail.body).toMatchObject({ status: 'accepted', participantStatus: 'left' });
   });
 
   it('organizatör katılımı ancak gerekçeyle iptal eder', async () => {
@@ -489,5 +493,205 @@ describe('süre dolumu, yedek kesimi ve ayrılma', () => {
         ),
       );
     expect(reminders.map((row) => row.dedupeKey)).toEqual([`invitation-reminder:${invitation.id}:2`]);
+  });
+});
+
+describe('davet e-postası ve yanıt süresinin sınırları', () => {
+  const invitationMail = async (eventId: string) =>
+    (
+      await t.db
+        .select()
+        .from(emailDeliveries)
+        .where(
+          and(
+            eq(emailDeliveries.eventId, eventId),
+            inArray(emailDeliveries.templateKey, ['invitation', 'invitation_activate']),
+          ),
+        )
+    )[0]!;
+
+  it('e-posta sonrası iş yarıda kalırsa süre kaybolmaz; zamanlı iş e-postanın kabul anından başlatır', async () => {
+    const s = await seed({ selected: 1 });
+    await admission().publish(null, s.eventId, false);
+    const service = admission() as unknown as { startResponseWindow: () => Promise<void> };
+    const spy = vi.spyOn(service, 'startResponseWindow').mockRejectedValueOnce(new Error('kanca düştü'));
+    try {
+      await deliverMail();
+    } finally {
+      spy.mockRestore();
+    }
+    const person = s.people[0]!;
+    const delivery = await invitationMail(s.eventId);
+    expect(delivery.status).toBe('accepted'); // E-posta gitti; kayıt geri alınmadı, yeniden gönderilmez.
+    expect((await invitationOf(person.applicationId))!.sentAt).toBeNull();
+
+    await admission().tick();
+    const started = (await invitationOf(person.applicationId))!;
+    expect(started.sentAt!.getTime()).toBe(delivery.acceptedAt!.getTime());
+    expect(started.expiresAt!.getTime() - started.sentAt!.getTime()).toBe(72 * HOUR);
+    expect(sentTo(person.email)).toHaveLength(1);
+  });
+
+  it('kuyrukta beklerken reddedilen davetin e-postası gitmez', async () => {
+    const s = await seed({ selected: 1, userStatus: 'active' });
+    await admission().publish(null, s.eventId, false);
+    const person = s.people[0]!;
+    const invitation = (await invitationOf(person.applicationId))!;
+    const declined = await (await t.signIn(person)).post(`/api/invitations/${invitation.id}/decline`);
+    expect(declined.status).toBeLessThan(300);
+
+    await deliverMail();
+    expect(sentTo(person.email)).toHaveLength(0);
+    expect(await invitationMail(s.eventId)).toMatchObject({
+      status: 'failed',
+      lastError: expect.stringContaining('açık değil'),
+    });
+  });
+
+  it('son yanıt anı geçtikten sonra kabul edilen e-posta süreyi yeniden başlatamaz; davet kapanır', async () => {
+    const s = await seed({ capacity: 1, selected: 1, waitlisted: 1, userStatus: 'active' });
+    await admission().publish(null, s.eventId, false);
+    const [person, waiting] = s.people;
+    const invitation = (await invitationOf(person!.applicationId))!;
+    await t.db
+      .update(eventSettings)
+      .set({ lastResponseAt: sql`now() + interval '1 hour'` })
+      .where(eq(eventSettings.eventId, s.eventId));
+
+    // SMTP e-postayı son yanıt anından sonra kabul etti (kuyruk gecikti): süre başlamaz.
+    const late = { data: { invitationId: invitation.id }, acceptedAt: new Date(Date.now() + 2 * HOUR) };
+    const service = admission() as unknown as {
+      startResponseWindow: (tx: unknown, delivery: typeof late) => Promise<void>;
+    };
+    await t.db.transaction((tx) => service.startResponseWindow(tx, late));
+    expect((await invitationOf(person!.applicationId))!.sentAt).toBeNull();
+
+    // Son yanıt anı geçince e-posta artık hiç gönderilmez, zamanlı iş daveti kapatır.
+    await t.db
+      .update(eventSettings)
+      .set({ lastResponseAt: sql`now() - interval '1 second'` })
+      .where(eq(eventSettings.eventId, s.eventId));
+    await deliverMail();
+    expect(sentTo(person!.email)).toHaveLength(0);
+    await admission().tick();
+    expect(await statusOf(person!.applicationId)).toBe('expired');
+    expect(await statusOf(waiting!.applicationId)).toBe('waitlisted'); // Son yanıt anından sonra yedek çağrılmaz.
+  });
+
+  it('arşivlenen etkinlikte yer açılsa da yedek davet edilmez; arşivdeki etkinliğin sonucu açıklanamaz', async () => {
+    const s = await seed({ capacity: 1, selected: 1, waitlisted: 1, userStatus: 'active' });
+    await admission().publish(null, s.eventId, false);
+    await deliverMail();
+    const [person, waiting] = s.people;
+    const invitation = (await invitationOf(person!.applicationId))!;
+    await t.db
+      .update(events)
+      .set({ status: 'archived', archivedAt: sql`now()` })
+      .where(eq(events.id, s.eventId));
+    await t.db
+      .update(invitations)
+      .set({ expiresAt: sql`now() - interval '1 second'` })
+      .where(eq(invitations.id, invitation.id));
+
+    await admission().tick();
+    expect(await statusOf(person!.applicationId)).toBe('expired');
+    expect(await statusOf(waiting!.applicationId)).toBe('waitlisted');
+    expect((await quotaOf(s.eventId)).occupied).toBe(0);
+
+    const archived = await seed({ selected: 1 });
+    await t.db
+      .update(events)
+      .set({ status: 'archived', archivedAt: sql`now()` })
+      .where(eq(events.id, archived.eventId));
+    await expect(admission().publish(null, archived.eventId, false)).rejects.toThrow('yayında değil');
+    expect(await statusOf(archived.people[0]!.applicationId)).toBe('selected');
+  });
+
+  it('ilk yedek boş yere davet edilince ikinci yedeğin e-postası "sıran: 1" der', async () => {
+    const s = await seed({
+      capacity: 2,
+      selected: 1,
+      waitlisted: 2,
+      settings: { showWaitlistRank: true, autoInviteWaitlist: true },
+    });
+    await admission().publish(null, s.eventId, false);
+    const [, first, second] = s.people;
+    expect(await statusOf(first!.applicationId)).toBe('invited');
+    await deliverMail();
+    expect(sentTo(second!.email)[0]!.text).toContain('(sıran: 1)');
+  });
+
+  it('davet süresi en az yanıt süresinden kısa yazılmışsa en az süre geçerli olur; e-posta süre vaat etmez', async () => {
+    const s = await seed({ selected: 1, settings: { invitationHours: 12, minResponseHours: 24 } });
+    await admission().publish(null, s.eventId, false);
+    await deliverMail();
+    const person = s.people[0]!;
+    const started = (await invitationOf(person.applicationId))!;
+    expect(started.expiresAt!.getTime() - started.sentAt!.getTime()).toBe(24 * HOUR);
+    const text = sentTo(person.email)[0]!.text;
+    expect(text).not.toMatch(/\d+ saat/);
+    expect(text).toContain(`/davet/${started.id}`);
+  });
+
+  it('zamanında kabul edilmiş ama süresi başlatılmamış davet, son yanıt anı geçse de kapanmaz', async () => {
+    const s = await seed({ selected: 1, userStatus: 'active' });
+    await admission().publish(null, s.eventId, false);
+    const service = admission() as unknown as { startResponseWindow: () => Promise<void> };
+    const spy = vi.spyOn(service, 'startResponseWindow').mockRejectedValueOnce(new Error('kanca düştü'));
+    try {
+      await deliverMail();
+    } finally {
+      spy.mockRestore();
+    }
+    const person = s.people[0]!;
+    const invitation = (await invitationOf(person.applicationId))!;
+    const delivery = await invitationMail(s.eventId);
+    await t.db
+      .update(emailDeliveries)
+      .set({ acceptedAt: sql`now() - interval '1 hour'` })
+      .where(eq(emailDeliveries.id, delivery.id));
+    await t.db
+      .update(eventSettings)
+      .set({ lastResponseAt: sql`now() - interval '1 minute'` })
+      .where(eq(eventSettings.eventId, s.eventId));
+
+    await admission().expire(invitation.id); // Kurtarma taramasından önce süre dolumu çalışsa bile.
+    const started = (await invitationOf(person.applicationId))!;
+    expect(started.status).toBe('pending');
+    expect(started.sentAt).not.toBeNull();
+    expect(started.expiresAt!.getTime() - started.sentAt!.getTime()).toBe(24 * HOUR); // En az yanıt süresi.
+    expect(await statusOf(person.applicationId)).toBe('invited');
+  });
+
+  it('son yanıt tarihi geçtikten sonra asile yer ayrılmaz; açıklamada "yerleşemedi" sayılır', async () => {
+    const s = await seed({ selected: 1, settings: { lastResponseAt: new Date(Date.now() - HOUR) } });
+    const result = await admission().publish(null, s.eventId, false);
+    expect(result).toEqual({ invited: 0, unplaced: 1 });
+    expect(await statusOf(s.people[0]!.applicationId)).toBe('selected');
+    expect((await quotaOf(s.eventId)).occupied).toBe(0);
+  });
+
+  it('e-postası o an gönderilmekte olan davet, son yanıt anı geçse de kapatılmaz', async () => {
+    const s = await seed({ selected: 1, userStatus: 'active' });
+    await admission().publish(null, s.eventId, false);
+    const person = s.people[0]!;
+    const invitation = (await invitationOf(person.applicationId))!;
+    const delivery = await invitationMail(s.eventId);
+    await t.db.update(emailDeliveries).set({ status: 'sending' }).where(eq(emailDeliveries.id, delivery.id));
+    await t.db
+      .update(eventSettings)
+      .set({ lastResponseAt: sql`now() - interval '1 minute'` })
+      .where(eq(eventSettings.eventId, s.eventId));
+
+    await admission().expire(invitation.id);
+    expect((await invitationOf(person.applicationId))!.status).toBe('pending');
+
+    // Gönderim yarıda kaldı ve "belirsiz" oldu: artık beklenmez, davet kapanır.
+    await t.db
+      .update(emailDeliveries)
+      .set({ status: 'uncertain' })
+      .where(eq(emailDeliveries.id, delivery.id));
+    await admission().expire(invitation.id);
+    expect(await statusOf(person.applicationId)).toBe('expired');
   });
 });

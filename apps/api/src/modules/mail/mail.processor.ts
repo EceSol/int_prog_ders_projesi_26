@@ -36,18 +36,37 @@ export class MailProcessor {
   async process({ deliveryId }: { deliveryId: string }, attempt: JobAttempt): Promise<void> {
     const delivery = await this.claim(deliveryId);
     if (!delivery) return;
-    const { tokenId, failure } = await this.deliver(delivery);
+    const { tokenId, failure, skipped, acceptedAt } = await this.deliver(delivery);
 
-    if (!failure) {
-      // Bu yazma başarısız olursa kayıt 'sending' kalır ve "belirsiz"e düşer; giden e-posta yeniden gönderilmez.
-      await this.db.transaction(async (tx) => {
-        if (tokenId) await this.tokens.supersedeOlder(tx, tokenId);
-        await this.finish(tx, delivery.id, { status: 'accepted', acceptedAt: new Date(), lastError: null });
-        await this.hooks.runAccepted(tx, delivery.templateKey, delivery);
-      });
+    if (skipped) {
+      // Kuyrukta beklerken geçerliliğini yitirdi (ör. davet reddedildi): gitmedi, hazırlanan bağlantı da geçersiz.
+      if (tokenId) await this.tokens.revoke(this.db, tokenId);
+      await this.finish(this.db, delivery.id, { status: 'failed', lastError: skipped });
       return;
     }
 
+    if (!failure && acceptedAt) {
+      // Bu yazma başarısız olursa kayıt 'sending' kalır ve "belirsiz"e düşer; giden e-posta yeniden gönderilmez.
+      await this.db.transaction(async (tx) => {
+        if (tokenId) await this.tokens.supersedeOlder(tx, tokenId);
+        await tx
+          .update(emailDeliveries)
+          .set({ status: 'accepted', acceptedAt, lastError: null })
+          .where(eq(emailDeliveries.id, delivery.id));
+      });
+      // Ayrı transaction: kanca hata verirse "kabul edildi" kaydı geri alınmaz, e-posta yeniden gönderilmez.
+      // Eksik kalan iş (ör. davet süresinin başlaması) ilgili modülün zamanlı işinde tamamlanır.
+      try {
+        await this.db.transaction((tx) =>
+          this.hooks.runAccepted(tx, delivery.templateKey, { ...delivery, acceptedAt }),
+        );
+      } catch (error) {
+        this.logger.error({ err: error, deliveryId: delivery.id }, 'E-posta sonrası iş yapılamadı');
+      }
+      return;
+    }
+
+    if (!failure) return;
     const isUncertain = failure.kind === 'uncertain';
     const willRetry = failure.kind === 'temporary' && !attempt.isLast;
     if (tokenId && !isUncertain) await this.tokens.revoke(this.db, tokenId);
@@ -80,18 +99,50 @@ export class MailProcessor {
   }
 
   /** Hazırlar ve gönderir. Hata fırlatmaz: sonucun kaydı gönderimden ayrı ele alınır. */
-  private async deliver(delivery: Delivery): Promise<{ tokenId?: string; failure?: MailError }> {
+  private async deliver(
+    delivery: Delivery,
+  ): Promise<{ tokenId?: string; failure?: MailError; skipped?: string; acceptedAt?: Date }> {
     let tokenId: string | undefined;
     try {
       const link = await this.createLink(delivery);
       tokenId = link?.tokenId;
       const message = await this.render(delivery, link?.url);
+      // Kabul anı, süre kararlarının kullandığı veritabanı saatiyle yazılır. Saat gönderimden ÖNCE okunur ve
+      // SMTP cevabına kadar geçen süre yerel monoton saatle eklenir: cevaptan sonraki bir sorgu gecikirse kabul
+      // anı kaymaz, worker'ın duvar saati ileri/geri olsa da sonuç değişmez. Monoton saat sorgudan ÖNCE başlar:
+      // sorgunun gidiş-dönüşü kabul anını erkene çekmez, olsa olsa birkaç milisaniye geç yazar (güvenli yön).
+      const started = performance.now();
+      const base = await this.databaseNow();
+      // Son denetim saatten sonra, SMTP'den hemen önce: hazırlık sırasında davet reddedilmiş ya da süresi dolmuş olabilir.
+      const skipped = await this.skipReason(delivery);
+      if (skipped) return { tokenId, skipped };
       await this.transport.send({ ...message, to: delivery.toEmail, messageId: this.messageId(delivery) });
-      return { tokenId };
+      return { tokenId, acceptedAt: new Date(base.getTime() + (performance.now() - started)) };
     } catch (error) {
       if (error instanceof MailError) return { tokenId, failure: error };
       this.logger.error({ err: error, deliveryId: delivery.id }, 'E-posta hazırlanamadı');
       return { tokenId, failure: new MailError('permanent', 'Şablon işlenemedi') };
+    }
+  }
+
+  private async databaseNow(): Promise<Date> {
+    try {
+      const result = await this.db.execute<{ ms: number | string }>(
+        sql`select extract(epoch from clock_timestamp()) * 1000 as ms`,
+      );
+      return new Date(Number(result.rows[0]!.ms));
+    } catch {
+      return new Date(); // E-posta gitti; saat okunamadı diye kayıt "belirsiz"e düşmesin.
+    }
+  }
+
+  /** Denetim geçici bir hatayla yapılamazsa e-posta kaybolmaz: geçici hata sayılır, iş yeniden denenir. */
+  private async skipReason(delivery: Delivery): Promise<string | null> {
+    try {
+      return await this.hooks.skipReason(this.db, delivery);
+    } catch (error) {
+      this.logger.warn({ err: error, deliveryId: delivery.id }, 'Gönderim öncesi denetim yapılamadı');
+      throw new MailError('temporary', 'Gönderim öncesi denetim yapılamadı');
     }
   }
 
@@ -102,7 +153,8 @@ export class MailProcessor {
   private async claim(id: string): Promise<Delivery | undefined> {
     const [claimed] = await this.db
       .update(emailDeliveries)
-      .set({ status: 'sending', attempts: sql`${emailDeliveries.attempts} + 1` })
+      // Zaman veritabanı saatinden: yarıda kalma süresi (closeAbandoned) aynı saatle ölçülür.
+      .set({ status: 'sending', attempts: sql`${emailDeliveries.attempts} + 1`, updatedAt: sql`now()` })
       .where(and(eq(emailDeliveries.id, id), eq(emailDeliveries.status, 'queued')))
       .returning();
     if (claimed) return claimed;
@@ -157,11 +209,7 @@ export class MailProcessor {
     return `<${delivery.id}@${new URL(this.env.APP_URL).hostname}>`;
   }
 
-  private async finish(
-    db: DbOrTx,
-    id: string,
-    values: Partial<Pick<Delivery, 'status' | 'acceptedAt' | 'lastError'>>,
-  ) {
+  private async finish(db: DbOrTx, id: string, values: Partial<Pick<Delivery, 'status' | 'lastError'>>) {
     await db.update(emailDeliveries).set(values).where(eq(emailDeliveries.id, id));
   }
 }

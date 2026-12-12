@@ -13,6 +13,7 @@ export const EVENT_NAV: readonly EventNavItem[] = [
   { segment: '', label: 'Bugün', roles: 'all' },
   { segment: 'basvurular', label: 'Başvurular', roles: ['organizer'] },
   { segment: 'ayarlar', label: 'Ayarlar', roles: ['organizer'] },
+  { segment: 'kabul', label: 'Kabul ve davet', roles: ['organizer'] },
 ];
 
 export function visibleNav(roles: readonly EventRole[], isAdmin: boolean) {

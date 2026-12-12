@@ -3,6 +3,7 @@ import {
   type CreateEventInput,
   DEFAULT_THEME_TOKENS,
   EVENT_STAGES,
+  MAX_ORDERED_ITEMS,
   type Page,
   type PageQuery,
 } from '@gamejam/shared';
@@ -10,7 +11,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, ilike, inArray } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
-import { AppError, conflict, notFound } from '../../common/errors/app-error.js';
+import { AppError, conflict, invalidState, notFound } from '../../common/errors/app-error.js';
 import { isUniqueViolation } from '../../common/errors/pg-error.js';
 import { databaseNow } from '../../common/time.js';
 import { DB, type Db, type Tx } from '../../db/client.js';
@@ -117,6 +118,12 @@ export class EventsService {
           .returning({ id: events.id });
         if (!event) throw new Error('Etkinlik kaydı dönmedi');
         const source = copyFromEventId ? await this.readSource(tx, copyFromEventId) : undefined;
+        // Kopya da ekleme ile aynı sınırda: fazlası sıralanamaz (sıralama isteği en çok MAX_ORDERED_ITEMS kimlik alır).
+        if (source && Math.max(source.faqs.length, source.sponsors.length) > MAX_ORDERED_ITEMS) {
+          throw invalidState(
+            `Kopyalanan etkinlikte ${MAX_ORDERED_ITEMS}'den fazla SSS ya da sponsor var. Başka bir etkinlikten kopyala ya da kopyalamadan oluştur; kaynak arşivde değilse fazlasını orada silebilirsin.`,
+          );
+        }
 
         const [theme] = await tx
           .insert(themeVersions)

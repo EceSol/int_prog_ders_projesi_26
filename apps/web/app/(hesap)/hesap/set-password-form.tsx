@@ -2,7 +2,7 @@
 
 import { PASSWORD_MIN, setPasswordWithTokenSchema } from '@gamejam/shared';
 import Link from 'next/link';
-import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PasswordField } from '@/components/password-field';
 import { Button, Notice, textLink } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -44,6 +44,15 @@ function TokenForm({
   recovery,
 }: Props & { token: string | undefined }) {
   const [done, setDone] = useState(false);
+  // Süre dolduğunda gösterilen uyarıdan forma geri dönüldü mü?
+  const [retrying, setRetrying] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Uyarıdan forma dönülünce odak parola kutusuna gelir; klavyeyle kullanan yerini kaybetmez.
+  useEffect(() => {
+    if (!retrying) return;
+    const field = formRef.current?.elements.namedItem('password');
+    if (field instanceof HTMLInputElement) field.focus();
+  }, [retrying]);
   const { onSubmit, pending, error, fields } = useApiForm({
     schema: setPasswordWithTokenSchema,
     extra: { token },
@@ -66,18 +75,22 @@ function TokenForm({
 
   // undefined: sunucuda henüz bilinmiyor. Boş ya da bozuk: bağlantı eksik kopyalanmış.
   const isBroken = token !== undefined && !setPasswordWithTokenSchema.shape.token.safeParse(token).success;
-  // Süre dolduysa parola kaydedilmiş olabilir; aynı bağlantıyla yeniden denemek "kullanılmış" hatası verir.
-  if (error?.code === 'TIMEOUT') {
+  // Süre dolduysa parola kaydedilmiş olabilir: önce giriş önerilir. Kaydedilmediyse bağlantı hâlâ geçerlidir,
+  // bu yüzden aynı bağlantıyla yeniden deneme yolu da açık kalır.
+  if (error?.code === 'TIMEOUT' && !retrying) {
     return (
       <div className="mt-8 grid gap-5">
         <Notice tone="danger">
           Sunucu zamanında yanıt vermedi; parolan kaydedilmiş olabilir. Önce yeni parolanla giriş yapmayı
           dene.
         </Notice>
-        <p>
+        <p className="flex flex-wrap gap-x-6 gap-y-3">
           <Link href="/giris" className={textLink}>
             Giriş yap
           </Link>
+          <button type="button" onClick={() => setRetrying(true)} className={textLink}>
+            Giriş olmadıysa bu bağlantıyla yeniden dene
+          </button>
         </p>
       </div>
     );
@@ -97,7 +110,16 @@ function TokenForm({
   }
 
   return (
-    <form onSubmit={onSubmit} method="post" noValidate className="mt-3 grid gap-5">
+    <form
+      ref={formRef}
+      onSubmit={(event) => {
+        setRetrying(false); // Yeni deneme de zaman aşımına uğrarsa uyarı yeniden gösterilir.
+        void onSubmit(event);
+      }}
+      method="post"
+      noValidate
+      className="mt-3 grid gap-5"
+    >
       <p className="mb-3 text-ink-soft">{intro}</p>
       {error && <Notice tone="danger">{error.message}</Notice>}
       <PasswordField

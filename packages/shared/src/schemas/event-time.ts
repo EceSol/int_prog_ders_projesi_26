@@ -7,15 +7,19 @@ export const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000;
 const LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 const WITH_OFFSET = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 
-/** 31 Şubat gibi tarihler Date'te sessizce Mart'a kayar; gün ve saatin aynı kaldığı doğrulanır. */
-function isRealDate([year, month, day, hour, minute]: number[]) {
-  const check = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!));
+/**
+ * 31 Şubat ya da 10:59:60 gibi değerler Date'te sessizce bir sonraki güne/dakikaya kayar;
+ * gün, saat, dakika ve saniyenin aynı kaldığı doğrulanır.
+ */
+function isRealDate([year, month, day, hour, minute, second]: number[]) {
+  const check = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!, second!));
   return (
     check.getUTCFullYear() === year &&
     check.getUTCMonth() === month! - 1 &&
     check.getUTCDate() === day &&
     check.getUTCHours() === hour &&
-    check.getUTCMinutes() === minute
+    check.getUTCMinutes() === minute &&
+    check.getUTCSeconds() === second
   );
 }
 
@@ -36,17 +40,18 @@ export const dateTimeSchema = z.string().transform((raw, ctx) => {
   const local = LOCAL.exec(value);
   const match = local ?? WITH_OFFSET.exec(value);
   if (!match) return invalid('Tarihi gün, ay, yıl ve saat olarak gir');
-  const parts = match.slice(1, 6).map(Number);
+  // Yıl, ay, gün, saat, dakika, saniye (saniye yazılmadıysa 0).
+  const parts = match.slice(1, 7).map((part) => Number(part ?? 0));
   if (!isRealDate(parts)) return invalid('Böyle bir tarih yok');
 
   const date = local
     ? new Date(
-        Date.UTC(parts[0]!, parts[1]! - 1, parts[2]!, parts[3]!, parts[4]!, Number(local[6] ?? 0)) -
-          ISTANBUL_OFFSET_MS,
+        Date.UTC(parts[0]!, parts[1]! - 1, parts[2]!, parts[3]!, parts[4]!, parts[5]!) - ISTANBUL_OFFSET_MS,
       )
     : new Date(value);
   if (Number.isNaN(date.getTime())) return invalid('Böyle bir tarih yok');
-  const year = date.getUTCFullYear();
+  // Yıl sınırı İstanbul saatine göre denetlenir: aynı an iki biçimde de aynı sonucu alır.
+  const year = new Date(date.getTime() + ISTANBUL_OFFSET_MS).getUTCFullYear();
   if (year < 2020 || year > 2100) return invalid('Yıl 2020 ile 2100 arasında olmalı');
   return date;
 });
