@@ -329,3 +329,166 @@ export async function getPreview(eventId: string): Promise<SiteData | null> {
   if (MISSING.includes(response.status)) return null;
   return read<SiteData>(response);
 }
+
+export type CreativeInputKind = 'concept' | 'color' | 'sentence';
+
+export interface CreativeInputTypeItem {
+  id: string;
+  kind: CreativeInputKind;
+  label: string;
+  count: number;
+  maxLength: number;
+  position: number;
+}
+
+export interface CreativeInputValue {
+  typeId: string;
+  slot: number;
+  value: string;
+}
+
+/** Organizatörün girdi ekranı: türler, son tarih, her aktif katılımcının girdileri ve eksikleri. */
+export interface CreativeInputsOverview {
+  now: string;
+  deadline: string | null;
+  types: (CreativeInputTypeItem & { entered: number })[];
+  participants: {
+    participantId: string;
+    fullName: string;
+    category: Category;
+    required: number;
+    filled: number;
+    complete: boolean;
+    missing: { typeId: string; label: string; missing: number }[];
+    values: CreativeInputValue[];
+  }[];
+  incomplete: number;
+}
+
+export async function getCreativeInputsOverview(eventId: string): Promise<CreativeInputsOverview | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/creative-inputs`);
+  if (MISSING.includes(response.status)) return null;
+  return read<CreativeInputsOverview>(response);
+}
+
+/** Katılımcının kendi girdileri. Aktif katılımcı değilse (403) null. */
+export interface MyCreativeInputs {
+  now: string;
+  deadline: string | null;
+  /** Son tarih geçmediyse true. */
+  open: boolean;
+  types: (CreativeInputTypeItem & { values: CreativeInputValue[] })[];
+}
+
+export async function getMyCreativeInputs(eventId: string): Promise<MyCreativeInputs | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/my/creative-inputs`);
+  if (MISSING.includes(response.status)) return null;
+  return read<MyCreativeInputs>(response);
+}
+
+export interface TeamLogo {
+  fileId: string;
+  /** Tarama sonucu: yalnızca 'clean' olan dosya gösterilir. */
+  status: 'quarantined' | 'clean' | 'rejected' | 'scan_failed' | null;
+}
+
+export interface TeamMemberItem {
+  participantId: string;
+  fullName: string;
+  category: Category;
+  duty: string;
+}
+
+export interface TeamsOverview {
+  now: string;
+  rules: { teamCount: number; programmersPerTeam: number; designersPerTeam: number };
+  roster: { total: number; programmers: number; designers: number };
+  feasibility: {
+    feasible: boolean;
+    problems: string[];
+    requiredProgrammers: number;
+    requiredDesigners: number;
+  };
+  approved: boolean;
+  preview: {
+    id: string;
+    version: number;
+    seed: string;
+    createdAt: string;
+    /** Önizleme eskidiyse nedeni; onaylanamaz. */
+    stale: string | null;
+    teams: {
+      number: number;
+      members: { participantId: string; fullName: string; category: Category }[];
+      programmers: number;
+      designers: number;
+    }[];
+  } | null;
+  teams: {
+    id: string;
+    number: number;
+    name: string;
+    bio: string;
+    repositoryUrl: string | null;
+    logo: TeamLogo | null;
+    members: TeamMemberItem[];
+    programmers: number;
+    designers: number;
+    short: { programmers: number; designers: number };
+  }[];
+  unassigned: { participantId: string; fullName: string; category: Category }[];
+  generations: {
+    id: string;
+    version: number;
+    status: 'preview' | 'approved' | 'discarded';
+    seed: string;
+    teamCount: number;
+    createdAt: string;
+    approvedAt: string | null;
+    createdByName: string;
+  }[];
+  changes: {
+    id: string;
+    participantName: string;
+    fromTeam: string | null;
+    toTeam: string | null;
+    reason: string;
+    changedByName: string;
+    createdAt: string;
+  }[];
+}
+
+export async function getTeamsOverview(eventId: string): Promise<TeamsOverview | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/teams`);
+  if (MISSING.includes(response.status)) return null;
+  return read<TeamsOverview>(response);
+}
+
+export interface MyTeam {
+  now: string;
+  me: string;
+  team: {
+    id: string;
+    number: number;
+    name: string;
+    bio: string;
+    repositoryUrl: string | null;
+    logo: TeamLogo | null;
+  };
+  members: TeamMemberItem[];
+  types: { id: string; kind: CreativeInputKind; label: string; count: number }[];
+  inputs: (CreativeInputValue & { participantId: string })[];
+}
+
+/**
+ * Katılımcının takım çalışma alanı. 'none': takımlar henüz kurulmamış ya da kişi bir takıma yerleşmemiş (404);
+ * 'denied': aktif katılımcı değil (403), örneğin etkinlikten ayrılmış.
+ */
+export async function getMyTeam(
+  eventId: string,
+): Promise<{ kind: 'ok'; team: MyTeam } | { kind: 'none' } | { kind: 'denied' }> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/my/team`);
+  if (response.status === 404) return { kind: 'none' };
+  if ([400, 401, 403].includes(response.status)) return { kind: 'denied' };
+  return { kind: 'ok', team: await read<MyTeam>(response) };
+}
