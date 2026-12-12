@@ -7,11 +7,12 @@ import {
   OUTCOME_LABELS,
   canTransition,
 } from '@gamejam/shared';
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
-import { AppError, invalidState, notFound } from '../../common/errors/app-error.js';
+import { AppError, conflict, invalidState, notFound } from '../../common/errors/app-error.js';
 import { DB, type Db, type DbOrTx, type Tx } from '../../db/client.js';
 import {
   applications,
@@ -43,6 +44,20 @@ interface Plan {
   missing: (CandidateProgress & { required: number })[];
 }
 
+/**
+ * Taslağın "içerik sürümü": kayıtların sonucu ve elle değişiklik izi. Kullanıcı ekranda bir taslağı görüp onay
+ * verdikten sonra o taslak değiştiyse (başkası bir kaydı taşıdıysa) sürüm de değişir.
+ */
+function entriesRevision(
+  rows: readonly { id: string; outcome: string; isManual: boolean; manualReason: string | null }[],
+): string {
+  const ordered = [...rows].sort((a, b) => a.id.localeCompare(b.id));
+  return createHash('sha256')
+    .update(JSON.stringify(ordered.map((row) => [row.id, row.outcome, row.isManual, row.manualReason])))
+    .digest('hex')
+    .slice(0, 32);
+}
+
 export interface SkippedChange {
   applicationId: string;
   applicationNumber: number;
@@ -65,6 +80,27 @@ export class SelectionListsService {
   async create(actor: Actor, event: EventContext, input: CreateSelectionListInput) {
     return this.db.transaction(async (tx) => {
       await lockEvent(tx, event.id);
+      // Onaylanan taslak hâlâ yerinde mi? Aynı etkinlik kilidi altında bakılır; yeni taslak açan ya da taslağı
+      // elle değiştiren başka bir organizatör araya girdiyse onun çalışması sessizce silinmez.
+      if (input.expectedDraft !== undefined) {
+        const [openDraft] = await tx
+          .select({ id: selectionLists.id })
+          .from(selectionLists)
+          .where(and(eq(selectionLists.eventId, event.id), eq(selectionLists.status, 'draft')))
+          .orderBy(desc(selectionLists.version))
+          .limit(1);
+        const seen = input.expectedDraft;
+        const unchanged =
+          seen === null
+            ? !openDraft
+            : openDraft?.id === seen.id &&
+              (await this.draftRevision(tx, event.id, openDraft.id)) === seen.revision;
+        if (!unchanged) {
+          throw conflict(
+            'Taslak sen bakarken değişti. Sayfayı yenileyip güncel taslağı gözden geçir, sonra yeniden dene.',
+          );
+        }
+      }
       const [final] = await tx
         .select()
         .from(selectionLists)
@@ -130,6 +166,19 @@ export class SelectionListsService {
     });
   }
 
+  private async draftRevision(db: DbOrTx, eventId: string, listId: string) {
+    const rows = await db
+      .select({
+        id: selectionEntries.id,
+        outcome: selectionEntries.outcome,
+        isManual: selectionEntries.isManual,
+        manualReason: selectionEntries.manualReason,
+      })
+      .from(selectionEntries)
+      .where(and(eq(selectionEntries.eventId, eventId), eq(selectionEntries.listId, listId)));
+    return entriesRevision(rows);
+  }
+
   async list(event: EventContext) {
     const lists = await this.db
       .select({
@@ -156,6 +205,19 @@ export class SelectionListsService {
       .from(selectionEntries)
       .where(eq(selectionEntries.eventId, event.id))
       .groupBy(selectionEntries.listId, selectionEntries.outcome);
+    const draftIds = lists.filter((list) => list.status === 'draft').map((list) => list.id);
+    const draftRows = draftIds.length
+      ? await this.db
+          .select({
+            listId: selectionEntries.listId,
+            id: selectionEntries.id,
+            outcome: selectionEntries.outcome,
+            isManual: selectionEntries.isManual,
+            manualReason: selectionEntries.manualReason,
+          })
+          .from(selectionEntries)
+          .where(and(eq(selectionEntries.eventId, event.id), inArray(selectionEntries.listId, draftIds)))
+      : [];
     return lists.map((list) => {
       const own = counts.filter((row) => row.listId === list.id);
       const count = (outcome: string) => own.find((row) => row.outcome === outcome)?.total ?? 0;
@@ -166,6 +228,9 @@ export class SelectionListsService {
         rejected: count('rejected'),
         /** Elle taşınmış kayıtlar: taslağın yerine yenisi açılırsa bunlar kaybolur. */
         manual: own.reduce((sum, row) => sum + row.manual, 0),
+        /** Yalnızca taslakta: yeni liste açarken "gördüğüm taslak bu" kanıtı (createSelectionListSchema.expectedDraft). */
+        revision:
+          list.status === 'draft' ? entriesRevision(draftRows.filter((row) => row.listId === list.id)) : null,
       };
     });
   }

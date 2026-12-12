@@ -36,6 +36,27 @@ interface SlotApplication {
   status: ApplicationStatus;
 }
 
+/** Emekliye ayrılan atamada, o kişiye gösterilen gerekçe. */
+const RETIRED_REASON = 'Erişimin kalktığı için yerine başka bir değerlendirici atandı.';
+
+interface AssignmentRow {
+  id: string;
+  applicationId: string;
+  evaluatorId: string;
+  status: 'pending' | 'submitted' | 'recused';
+  criteriaSetId: string;
+  createdAt: Date;
+}
+
+/** Bu sürümde erişimi kalkmış kişilerin bekleyen atamaları; en eskiden yeniye. */
+function staleOf(rows: readonly AssignmentRow[], setId: string, eligible: ReadonlySet<string>) {
+  return rows
+    .filter(
+      (row) => row.criteriaSetId === setId && row.status === 'pending' && !eligible.has(row.evaluatorId),
+    )
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+}
+
 @Injectable()
 export class AssignmentsService {
   constructor(
@@ -105,9 +126,12 @@ export class AssignmentsService {
 
       const rows = await tx
         .select({
+          id: evaluatorAssignments.id,
+          applicationId: evaluatorAssignments.applicationId,
           evaluatorId: evaluatorAssignments.evaluatorId,
           status: evaluatorAssignments.status,
           criteriaSetId: evaluatorAssignments.criteriaSetId,
+          createdAt: evaluatorAssignments.createdAt,
         })
         .from(evaluatorAssignments)
         .where(
@@ -138,6 +162,8 @@ export class AssignmentsService {
         })
         .returning({ id: evaluatorAssignments.id });
       if (!created) throw new Error('Atama kaydı dönmedi');
+      // Doldurulan yerin eski sahibi (erişimi kalkmış, bekleyen atama) emekliye ayrılır.
+      await this.retireReplaced(tx, actor, event.id, staleOf(rows, set.id, eligible).slice(0, 1));
       await this.startReview(tx, actor, event.id, application);
       await this.audit.record(tx, actor, {
         action: 'assignment.created',
@@ -334,8 +360,10 @@ export class AssignmentsService {
       });
 
       // Yerine biri atanır: yalnızca aşama bitmişse. Bu noktada atama güncel ölçüt sürümündedir.
+      // `needsReviewer`: yer gerçekten boş kaldı (başvuru hâlâ değerlendirilebiliyor ve uygun kimse yok);
+      // ekran yalnızca o zaman "elle atama yap" der.
       if (!active || (await isApplicationStageEnded(tx, event.id, 'share')) !== true) {
-        return { replaced: false };
+        return { replaced: false, needsReviewer: false };
       }
       const settings = await readSettings(tx, event.id);
       const [application] = await tx
@@ -343,11 +371,13 @@ export class AssignmentsService {
         .from(applications)
         .where(and(eq(applications.id, assignment.applicationId), eq(applications.eventId, event.id)))
         .for('no key update');
-      if (!application || !['verified', 'in_review'].includes(application.status)) return { replaced: false };
+      if (!application || !['verified', 'in_review'].includes(application.status)) {
+        return { replaced: false, needsReviewer: false };
+      }
       const filled = await this.fillSlots(tx, actor, event.id, active, settings.evaluatorsPerApplication, [
         application,
       ]);
-      return { replaced: filled.created > 0 };
+      return { replaced: filled.created > 0, needsReviewer: filled.unfilled > 0 };
     });
   }
 
@@ -459,10 +489,12 @@ export class AssignmentsService {
     const eligible = new Set(evaluatorIds);
     const existing = await tx
       .select({
+        id: evaluatorAssignments.id,
         applicationId: evaluatorAssignments.applicationId,
         evaluatorId: evaluatorAssignments.evaluatorId,
         status: evaluatorAssignments.status,
         criteriaSetId: evaluatorAssignments.criteriaSetId,
+        createdAt: evaluatorAssignments.createdAt,
       })
       .from(evaluatorAssignments)
       .where(
@@ -488,6 +520,7 @@ export class AssignmentsService {
     const load = new Map(pendingRows.map((row) => [row.evaluatorId, row.total]));
 
     const created: { applicationId: string; evaluatorId: string }[] = [];
+    const replaced: AssignmentRow[] = [];
     let unfilled = 0;
     for (const target of [...targets].sort((a, b) => a.number - b.number)) {
       const rows = existing.filter((row) => row.applicationId === target.id);
@@ -507,6 +540,8 @@ export class AssignmentsService {
         created.push({ applicationId: target.id, evaluatorId });
         load.set(evaluatorId, (load.get(evaluatorId) ?? 0) + 1);
       }
+      // Yeni atanan kadar, erişimi kalkmış kişilerin bekleyen atamaları emekliye ayrılır (en eskiden başlayarak).
+      replaced.push(...staleOf(rows, set.id, eligible).slice(0, chosen.length));
       if (chosen.length < missing) unfilled += 1;
     }
     if (created.length === 0) return { ...empty, unfilled };
@@ -514,11 +549,56 @@ export class AssignmentsService {
     await tx
       .insert(evaluatorAssignments)
       .values(created.map((row) => ({ eventId, criteriaSetId: set.id, ...row })));
+    await this.retireReplaced(tx, actor, eventId, replaced);
     const touched = new Set(created.map((row) => row.applicationId));
     for (const target of targets) {
       if (touched.has(target.id)) await this.startReview(tx, actor, eventId, target);
     }
     return { created: created.length, touched: touched.size, unfilled };
+  }
+
+  /**
+   * Yerine başkası atanan, erişimi kalkmış kişinin bekleyen ataması emekliye ayrılır ('recused'). Böylece rolü
+   * geri verilse bile aynı başvuruya ikinci bir puan giremez. Gönderilmiş puanlara dokunulmaz (yalnızca 'pending'
+   * satırlar işlenir). Atama satırı önce kilitlenir: aynı anda taslak kaydeden kişinin puanı geride kalmaz.
+   */
+  private async retireReplaced(
+    tx: Tx,
+    actor: Actor,
+    eventId: string,
+    replaced: readonly { id: string; evaluatorId: string; applicationId: string }[],
+  ) {
+    if (replaced.length === 0) return;
+    const locked = await tx
+      .select({ id: evaluatorAssignments.id })
+      .from(evaluatorAssignments)
+      .where(
+        and(
+          eq(evaluatorAssignments.eventId, eventId),
+          inArray(
+            evaluatorAssignments.id,
+            replaced.map((row) => row.id),
+          ),
+          eq(evaluatorAssignments.status, 'pending'),
+        ),
+      )
+      .for('no key update');
+    const ids = new Set(locked.map((row) => row.id));
+    if (ids.size === 0) return;
+    await tx.delete(evaluationScores).where(inArray(evaluationScores.assignmentId, [...ids]));
+    await tx
+      .update(evaluatorAssignments)
+      .set({ status: 'recused', recusedReason: RETIRED_REASON, privateNote: '' })
+      .where(inArray(evaluatorAssignments.id, [...ids]));
+    for (const row of replaced.filter((item) => ids.has(item.id))) {
+      await this.audit.record(tx, actor, {
+        action: 'assignment.retired',
+        entityType: 'application',
+        entityId: row.applicationId,
+        eventId,
+        details: { evaluatorId: row.evaluatorId },
+      });
+    }
   }
 
   /** Atanan 'verified' başvuru 'in_review' olur; geçiş kaydı aynı işlemde yazılır. */

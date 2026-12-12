@@ -69,6 +69,15 @@ async function createList(
   return client.post(`${base(world)}/selection-lists`, reason ? { reason } : {});
 }
 
+/** Liste özetinde (ekranın gördüğü hâliyle) taslağın kimliği ve içerik sürümü. */
+async function seenDraft(world: SelectionWorld) {
+  const response = await world.organizers[0]!.client.get(`${base(world)}/selection-lists`);
+  const draft = (response.body as { id: string; status: string; revision: string | null }[]).find(
+    (item) => item.status === 'draft',
+  );
+  return draft ? { id: draft.id, revision: draft.revision! } : null;
+}
+
 async function detail(world: SelectionWorld, listId: string) {
   const response = await world.organizers[0]!.client.get(`${base(world)}/selection-lists/${listId}`);
   expect(response.status).toBe(200);
@@ -852,5 +861,95 @@ describe('etkinlik sınırı', () => {
       'programmer:3',
       'programmer:4',
     ]);
+  });
+});
+
+describe('yeni liste, ekranda görülen taslağın yerine geçer', () => {
+  const create = (world: SelectionWorld, expectedDraft: unknown, client?: Organizer['client']) =>
+    (client ?? world.organizers[0]!.client).post(`${base(world)}/selection-lists`, { expectedDraft });
+
+  it('taslak yokken "taslak yok" beklenir; taslak varsa uyuşmaz ve hiçbir şey değişmez', async () => {
+    const { world } = await scene();
+    expect(await seenDraft(world)).toBeNull();
+    const first = await create(world, null);
+    expect(first.status).toBe(201);
+
+    const second = await create(world, null);
+    expect([second.status, second.body.error.code]).toEqual([409, 'CONFLICT']);
+    // Mevcut taslak yerinde: yeni sürüm açılmadı, eskisi "yerine geçti" olmadı.
+    const lists = await t.db.select().from(selectionLists).where(eq(selectionLists.eventId, world.event.id));
+    expect(lists.map((row) => [row.version, row.status])).toEqual([[1, 'draft']]);
+  });
+
+  it('görülen taslağın kimliği ve sürümü uyuşursa yerine yenisi geçer', async () => {
+    const { world } = await scene();
+    await createList(world);
+    const seen = await seenDraft(world);
+    expect(seen?.revision).toMatch(/^[0-9a-f]{32}$/);
+    const response = await create(world, seen);
+    expect(response.status).toBe(201);
+    expect(response.body.version).toBe(2);
+    const lists = await t.db.select().from(selectionLists).where(eq(selectionLists.eventId, world.event.id));
+    expect(lists.map((row) => [row.version, row.status]).sort()).toEqual([
+      [1, 'superseded'],
+      [2, 'draft'],
+    ]);
+  });
+
+  it('sen bakarken başkası yeni taslak açtıysa onun taslağı sessizce silinmez', async () => {
+    const { world } = await scene();
+    const mine = world.organizers[0]!;
+    const other = world.organizers[1]!;
+    await createList(world);
+    const seen = await seenDraft(world);
+    // Öteki organizatör, sen sayfa açıkken yeni taslak açtı.
+    const newer = await createList(world, undefined, other.client);
+    expect(newer.status).toBe(201);
+
+    const response = await create(world, seen, mine.client);
+    expect([response.status, response.body.error.code]).toEqual([409, 'CONFLICT']);
+    const [row] = await t.db.select().from(selectionLists).where(eq(selectionLists.id, newer.body.id));
+    expect(row?.status).toBe('draft');
+  });
+
+  it('taslakta elle değişiklik yapıldıysa görülen sürüm eskir', async () => {
+    const { world, p } = await scene();
+    const created = (await createList(world)).body.id as string;
+    const seen = await seenDraft(world);
+    const entry = (await detail(world, created)).entries.find((item) => item.applicationId === p[1]!.id)!;
+    const moved = await world.organizers[1]!.client.patch(
+      `${base(world)}/selection-lists/${created}/entries/${entry.id}`,
+      { outcome: 'rejected', reason: 'Disiplin sorunu bildirildi' },
+    );
+    expect(moved.status).toBe(204);
+
+    const stale = await create(world, seen);
+    expect([stale.status, stale.body.error.code]).toEqual([409, 'CONFLICT']);
+    // Güncel sürümle devam edilebilir.
+    expect((await create(world, await seenDraft(world))).status).toBe(201);
+  });
+
+  it('alan hiç gönderilmezse denetim yapılmaz; bozuk biçim reddedilir', async () => {
+    const { world } = await scene();
+    await createList(world);
+    expect((await createList(world)).status).toBe(201);
+    for (const bad of [{ id: 'kimlik-degil', revision: 'x' }, { id: randomUUID() }, 'taslak']) {
+      const response = await create(world, bad);
+      expect([response.status, response.body.error.code], JSON.stringify(bad)).toEqual([
+        400,
+        'VALIDATION_FAILED',
+      ]);
+    }
+  });
+
+  it('özette yalnızca taslağın sürümü bulunur', async () => {
+    const { world } = await scene();
+    const created = (await createList(world)).body.id as string;
+    await world.organizers[0]!.client.post(`${base(world)}/selection-lists/${created}/finalize`, {});
+    const summaries = (await world.organizers[0]!.client.get(`${base(world)}/selection-lists`)).body as {
+      status: string;
+      revision: string | null;
+    }[];
+    expect(summaries.map((row) => [row.status, row.revision])).toEqual([['final', null]]);
   });
 });

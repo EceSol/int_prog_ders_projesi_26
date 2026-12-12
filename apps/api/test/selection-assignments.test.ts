@@ -510,7 +510,7 @@ describe('"Bu kişiyi tanıyorum": çekilme', () => {
     });
 
     const response = await recuser.client.post(path, { reason: 'Aday sınıf arkadaşım' });
-    expect([response.status, response.body]).toEqual([200, { replaced: true }]);
+    expect([response.status, response.body]).toEqual([200, { replaced: true, needsReviewer: false }]);
     const rows = await rowsOf(application.id);
     expect(rows).toHaveLength(3);
     expect(rows.find((row) => row.id === first.id)).toMatchObject({
@@ -544,9 +544,25 @@ describe('"Bu kişiyi tanıyorum": çekilme', () => {
     const response = await world.organizers[0]!.client.post(`${base(world)}/assignments/${mine.id}/recuse`, {
       reason: 'Aday akrabam',
     });
-    expect(response.body).toEqual({ replaced: false });
+    // Yer gerçekten boş kaldı: ekran "elle atama yap" önerebilir.
+    expect(response.body).toEqual({ replaced: false, needsReviewer: true });
     const overview = await world.organizers[1]!.client.get(`${base(world)}/selection/overview`);
     expect(overview.body.counts).toMatchObject({ candidates: 1, awaitingAssignment: 1 });
+  });
+
+  it('başvuru artık değerlendirilmiyorsa çekilme olur ama boş yer yok: personel önerisi çıkmaz', async () => {
+    const world = await setupSelection(t, { organizers: 3, required: 2 });
+    const application = await createApplication(t, world.event.id);
+    await world.organizers[0]!.client.post(`${base(world)}/assignments/auto`);
+    const mine = (await rowsOf(application.id))[0]!;
+    const recuser = world.organizers.find((organizer) => organizer.id === mine.evaluatorId)!;
+    // Çekilme penceresi açıkken başvuru geri çekildi.
+    await t.db.update(applications).set({ status: 'withdrawn' }).where(eq(applications.id, application.id));
+
+    const response = await recuser.client.post(`${base(world)}/assignments/${mine.id}/recuse`, {
+      reason: 'Aday arkadaşım',
+    });
+    expect([response.status, response.body]).toEqual([200, { replaced: false, needsReviewer: false }]);
   });
 });
 
@@ -642,6 +658,8 @@ describe('erişimi kalkan değerlendirici', () => {
     expect(response.body).toEqual({ assigned: 1, applications: 1, unfilled: 0 });
     const rows = await rowsOf(application.id);
     expect(rows.map((row) => row.evaluatorId).sort()).toEqual([a.id, b.id, c.id].sort());
+    // Yerine c atandığı için b'nin bekleyen ataması emekliye ayrıldı.
+    expect(rows.find((row) => row.evaluatorId === b.id)).toMatchObject({ status: 'recused' });
     expect((await a.client.get(`${base(world)}/selection/overview`)).body.counts.awaitingAssignment).toBe(0);
   });
 
@@ -694,6 +712,123 @@ describe('erişimi kalkan değerlendirici', () => {
   });
 });
 
+describe('yerine atanan değerlendiricinin eski ataması emekli olur', () => {
+  const revoke = (world: SelectionWorld, userId: string) =>
+    t.db.delete(eventRoles).where(and(eq(eventRoles.eventId, world.event.id), eq(eventRoles.userId, userId)));
+
+  /** a ve b atanmış; b bir taslak puan kaydetmiş. b'nin rolü alınır. */
+  async function scene() {
+    const world = await setupSelection(t, { organizers: 3, required: 2 });
+    const [a, b, c] = world.organizers as [Organizer, Organizer, Organizer];
+    const application = await createApplication(t, world.event.id, { status: 'verified' });
+    for (const person of [a, b]) {
+      await a.client.post(`${base(world)}/assignments`, {
+        applicationId: application.id,
+        evaluatorId: person.id,
+      });
+    }
+    const mine = (await assignmentOf(t, application.id, b.id))!;
+    const draft = await b.client.request('PUT', `${base(world)}/assignments/${mine.id}/scores`, {
+      scores: { [world.set.criteria[0]!.id]: 4 },
+      privateNote: 'taslak',
+    });
+    expect(draft.status).toBe(204);
+    await revoke(world, b.id);
+    return { world, a, b, c, application, mine };
+  }
+
+  it('otomatik atama yerine birini koyunca eski atama emekli olur; rol geri verilse de puan giremez', async () => {
+    const { world, a, b, c, application, mine } = await scene();
+    expect((await a.client.post(`${base(world)}/assignments/auto`)).body.assigned).toBe(1);
+
+    const [row] = await t.db.select().from(evaluatorAssignments).where(eq(evaluatorAssignments.id, mine.id));
+    expect(row).toMatchObject({ status: 'recused', privateNote: '' });
+    expect(row?.recusedReason).toContain('yerine başka bir değerlendirici');
+    expect(
+      await t.db.select().from(evaluationScores).where(eq(evaluationScores.assignmentId, mine.id)),
+    ).toHaveLength(0);
+    const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.action, 'assignment.retired'));
+    expect(logs.find((log) => log.entityId === application.id)?.details).toMatchObject({
+      evaluatorId: b.id,
+    });
+
+    // Rol geri verilir: b hâlâ puan gönderemez, taslak da kaydedemez; yeniden atanamaz.
+    await t.grant(b.id, world.event.id, 'organizer');
+    const submit = await submitScores(b.client, world.event.id, mine.id, world.set, 9);
+    expect([submit.status, submit.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    const save = await b.client.request('PUT', `${base(world)}/assignments/${mine.id}/scores`, {
+      scores: { [world.set.criteria[0]!.id]: 4 },
+      privateNote: '',
+    });
+    expect([save.status, save.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    const again = await a.client.post(`${base(world)}/assignments`, {
+      applicationId: application.id,
+      evaluatorId: b.id,
+    });
+    expect(again.status).toBe(409);
+    // İki yer de dolu: a ve c.
+    const open = (await rowsOf(application.id)).filter((item) => item.status !== 'recused');
+    expect(open.map((item) => item.evaluatorId).sort()).toEqual([a.id, c.id].sort());
+  });
+
+  it('elle atama da eski atamayı emekli eder', async () => {
+    const { world, a, b, c, application, mine } = await scene();
+    const assigned = await a.client.post(`${base(world)}/assignments`, {
+      applicationId: application.id,
+      evaluatorId: c.id,
+    });
+    expect(assigned.status).toBe(201);
+    const [row] = await t.db.select().from(evaluatorAssignments).where(eq(evaluatorAssignments.id, mine.id));
+    expect(row?.status).toBe('recused');
+
+    await t.grant(b.id, world.event.id, 'organizer');
+    expect((await submitScores(b.client, world.event.id, mine.id, world.set, 9)).status).toBe(409);
+  });
+
+  it('yerine kimse atanamadıysa bekleyen atama kalır: rolü dönen kişi puanını verebilir', async () => {
+    const world = await setupSelection(t, { organizers: 2, required: 2 });
+    const [a, b] = world.organizers as [Organizer, Organizer];
+    const application = await createApplication(t, world.event.id, { status: 'verified' });
+    await a.client.post(`${base(world)}/assignments/auto`);
+    const mine = (await assignmentOf(t, application.id, b.id))!;
+    await revoke(world, b.id);
+
+    expect((await a.client.post(`${base(world)}/assignments/auto`)).body).toEqual({
+      assigned: 0,
+      applications: 0,
+      unfilled: 1,
+    });
+    const [row] = await t.db.select().from(evaluatorAssignments).where(eq(evaluatorAssignments.id, mine.id));
+    expect(row?.status).toBe('pending');
+
+    await t.grant(b.id, world.event.id, 'organizer');
+    expect((await submitScores(b.client, world.event.id, mine.id, world.set, 9)).status).toBe(204);
+  });
+
+  it('gönderilmiş puanlara dokunulmaz: yalnızca bekleyen atama emekli olur', async () => {
+    const world = await setupSelection(t, { organizers: 3, required: 2 });
+    const [a, b, c] = world.organizers as [Organizer, Organizer, Organizer];
+    const application = await createApplication(t, world.event.id, { status: 'verified' });
+    for (const person of [a, b]) {
+      await c.client.post(`${base(world)}/assignments`, {
+        applicationId: application.id,
+        evaluatorId: person.id,
+      });
+    }
+    const done = (await assignmentOf(t, application.id, b.id))!;
+    expect((await submitScores(b.client, world.event.id, done.id, world.set, 8)).status).toBe(204);
+    await revoke(world, a.id);
+
+    expect((await c.client.post(`${base(world)}/assignments/auto`)).body.assigned).toBe(1);
+    const rows = await rowsOf(application.id);
+    expect(rows.find((row) => row.evaluatorId === a.id)?.status).toBe('recused');
+    expect(rows.find((row) => row.evaluatorId === b.id)?.status).toBe('submitted');
+    expect(
+      await t.db.select().from(evaluationScores).where(eq(evaluationScores.assignmentId, done.id)),
+    ).toHaveLength(world.set.criteria.length);
+  });
+});
+
 describe('çekilme ve ölçüt etkinleştirme sıraya girer', () => {
   /** Üç organizatör, iki yer; ikisine atanmış bir başvuru ve çekilecek kişi. */
   async function scene() {
@@ -714,7 +849,7 @@ describe('çekilme ve ölçüt etkinleştirme sıraya girer', () => {
     const response = await recuser.client.post(`${base(world)}/assignments/${old.id}/recuse`, {
       reason: 'Aday arkadaşım',
     });
-    expect([response.status, response.body]).toEqual([200, { replaced: true }]);
+    expect([response.status, response.body]).toEqual([200, { replaced: true, needsReviewer: false }]);
 
     const rows = await rowsOf(application.id);
     const current = rows.filter((row) => row.criteriaSetId === next);
