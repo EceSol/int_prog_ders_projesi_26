@@ -117,9 +117,14 @@ export async function getApplicationEvaluations(
   eventId: string,
   applicationId: string,
 ): Promise<ApplicationEvaluations | null> {
-  const response = await get(
-    selectionPath(eventId, `/applications/${encodeURIComponent(applicationId)}/evaluations`),
-  );
-  if (!response.ok) return null;
-  return (await response.json()) as ApplicationEvaluations;
+  try {
+    const response = await get(
+      selectionPath(eventId, `/applications/${encodeURIComponent(applicationId)}/evaluations`),
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as ApplicationEvaluations;
+  } catch {
+    // Bağlantı kopması ya da okunamayan cevap da "alınamadı" sayılır; kişinin kendi puanları yine görünür.
+    return null;
+  }
 }

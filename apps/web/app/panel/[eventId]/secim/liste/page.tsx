@@ -175,7 +175,14 @@ export default async function SelectionListPage({
   const hasFinal = lists.some((item) => item.status === 'final');
   const openDraft = lists.find((item) => item.status === 'draft');
   // Yeni liste, açık taslağın yerine geçer; onay penceresi bu taslağı ve kaybolacak elle değişiklikleri söyler.
-  const replacing = openDraft ? { version: openDraft.version, manual: openDraft.manual } : undefined;
+  const replacing = openDraft
+    ? {
+        id: openDraft.id,
+        version: openDraft.version,
+        manual: openDraft.manual,
+        revision: openDraft.revision ?? '',
+      }
+    : undefined;
 
   if (lists.length === 0) {
     return (
@@ -238,18 +245,21 @@ export default async function SelectionListPage({
           </Notice>
         )}
         <div className="flex flex-wrap items-start gap-3">
-          {list.status === 'draft' &&
-            !archived &&
-            (list.stale ? (
-              <CreateListForm eventId={eventId} hasFinal={false} draft={replacing} recompute />
-            ) : (
-              <FinalizeButton
-                eventId={eventId}
-                listId={list.id}
-                version={list.version}
-                missing={list.missing.length}
-              />
-            ))}
+          {list.status === 'draft' && !archived && list.stale && (
+            <CreateListForm eventId={eventId} hasFinal={false} draft={replacing} recompute />
+          )}
+          {/* Kesinleşince sayfa yenilenir ve liste artık taslak olmaz; kesinleştirme raporu bu bileşende kalır,
+              bu yüzden bileşen taslak olmayan listede de (sadece rapor için) aynı yerde durur. */}
+          {!archived && !(list.status === 'draft' && list.stale) && (
+            <FinalizeButton
+              key={list.id}
+              eventId={eventId}
+              listId={list.id}
+              version={list.version}
+              missing={list.missing.length}
+              canFinalize={list.status === 'draft'}
+            />
+          )}
           {/* Dosya indirme: sayfa değişmez, tarayıcı Content-Disposition ile kaydeder. */}
           <a href={exportHref} download className={buttonClass('quiet')}>
             CSV indir

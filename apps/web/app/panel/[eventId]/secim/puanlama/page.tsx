@@ -87,16 +87,25 @@ export default async function ScoringPage({
   const submitted = items.filter((item) => item.status === 'submitted');
   const recused = items.filter((item) => item.status === 'recused');
 
-  // Çekilme sonrası yönlendirmeyle gelinir: yerine kimse atanamadıysa bu, atamadan çekilen kişiye söylenir.
-  const unfilled = yerine === 'yok' && (
-    <Notice tone="danger">
-      Atamadan çekildin, ama yerine başka bir organizatör atanamadı: bu başvuru şu an eksik değerlendiriciyle
-      bekliyor. Genel bakıştan elle atama yapılabilir ya da diğer organizatörlere haber verebilirsin.{' '}
-      <Link href={`/panel/${eventId.toLowerCase()}/secim`} className={textLink}>
-        Genel bakışa git
-      </Link>
-    </Notice>
-  );
+  // Çekilme sonrası yönlendirmeyle gelinir. "yok": yer gerçekten boş kaldı (elle atama önerilir).
+  // "yapilmadi": yerine atama yapılmadı ama bekleyen bir iş de yok (başvuru artık değerlendirilmiyor ya da
+  // atamalar henüz açılmadı); bu durumda personel önerisi yapılmaz.
+  const unfilled =
+    yerine === 'yok' ? (
+      <Notice tone="danger">
+        Atamadan çekildin, ama yerine başka bir organizatör atanamadı: bu başvuru şu an eksik
+        değerlendiriciyle bekliyor. Genel bakıştan elle atama yapılabilir ya da diğer organizatörlere haber
+        verebilirsin.{' '}
+        <Link href={`/panel/${eventId.toLowerCase()}/secim`} className={textLink}>
+          Genel bakışa git
+        </Link>
+      </Notice>
+    ) : yerine === 'yapilmadi' ? (
+      <Notice tone="success">
+        Atamadan çekildin. Yerine yeni bir atama yapılmadı: başvuru artık değerlendirilmiyor ya da atamalar
+        henüz açılmadı.
+      </Notice>
+    ) : null;
 
   if (!criteriaSet) {
     return (

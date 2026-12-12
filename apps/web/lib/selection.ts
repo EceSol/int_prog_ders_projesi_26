@@ -122,6 +122,8 @@ export interface ListSummary {
   rejected: number;
   /** Elle taşınmış kayıt sayısı: taslak yerine yenisi açılırsa bunlar kaybolur. */
   manual: number;
+  /** Yalnızca taslakta: içerik sürümü. Yeni liste açarken "gördüğüm taslak bu" diye API'ye gönderilir. */
+  revision: string | null;
 }
 
 export interface ListEntry {

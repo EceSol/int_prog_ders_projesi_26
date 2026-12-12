@@ -15,7 +15,7 @@ export function DataTable({
       role="region"
       aria-label={label}
       tabIndex={0}
-      className="overflow-x-auto rounded-control border border-line bg-surface"
+      className="relative overflow-x-auto rounded-control border border-line bg-surface"
     >
       <table className={`w-full ${minWidth} border-collapse text-left`}>
         <caption className="sr-only">{label}</caption>
