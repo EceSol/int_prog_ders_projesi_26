@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ATTENDANCE_STATUSES } from '../statuses.js';
 import { idSchema, reasonSchema } from './common.js';
-import { blankToUndefined } from './training.js';
+import { blankToUndefined } from './common.js';
 import { trainingDateTimeSchema } from './training-time.js';
 
 export const attendanceSessionInputSchema = z

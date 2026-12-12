@@ -107,13 +107,17 @@ export class MailProcessor {
       const link = await this.createLink(delivery);
       tokenId = link?.tokenId;
       const message = await this.render(delivery, link?.url);
-      // Son denetim SMTP'den hemen önce: hazırlık sırasında davet reddedilmiş ya da süresi dolmuş olabilir.
+      // Kabul anı, süre kararlarının kullandığı veritabanı saatiyle yazılır. Saat gönderimden ÖNCE okunur ve
+      // SMTP cevabına kadar geçen süre yerel monoton saatle eklenir: cevaptan sonraki bir sorgu gecikirse kabul
+      // anı kaymaz, worker'ın duvar saati ileri/geri olsa da sonuç değişmez. Monoton saat sorgudan ÖNCE başlar:
+      // sorgunun gidiş-dönüşü kabul anını erkene çekmez, olsa olsa birkaç milisaniye geç yazar (güvenli yön).
+      const started = performance.now();
+      const base = await this.databaseNow();
+      // Son denetim saatten sonra, SMTP'den hemen önce: hazırlık sırasında davet reddedilmiş ya da süresi dolmuş olabilir.
       const skipped = await this.skipReason(delivery);
       if (skipped) return { tokenId, skipped };
       await this.transport.send({ ...message, to: delivery.toEmail, messageId: this.messageId(delivery) });
-      // Kabul anı SMTP cevabı gelir gelmez, süre kararlarının kullandığı veritabanı saatinden alınır: sonraki
-      // kilit beklemeleri davetin süresini kaydırmaz, worker'ın saati ileri/geri olsa da sonuç değişmez.
-      return { tokenId, acceptedAt: await this.databaseNow() };
+      return { tokenId, acceptedAt: new Date(base.getTime() + (performance.now() - started)) };
     } catch (error) {
       if (error instanceof MailError) return { tokenId, failure: error };
       this.logger.error({ err: error, deliveryId: delivery.id }, 'E-posta hazırlanamadı');
@@ -149,7 +153,8 @@ export class MailProcessor {
   private async claim(id: string): Promise<Delivery | undefined> {
     const [claimed] = await this.db
       .update(emailDeliveries)
-      .set({ status: 'sending', attempts: sql`${emailDeliveries.attempts} + 1` })
+      // Zaman veritabanı saatinden: yarıda kalma süresi (closeAbandoned) aynı saatle ölçülür.
+      .set({ status: 'sending', attempts: sql`${emailDeliveries.attempts} + 1`, updatedAt: sql`now()` })
       .where(and(eq(emailDeliveries.id, id), eq(emailDeliveries.status, 'queued')))
       .returning();
     if (claimed) return claimed;

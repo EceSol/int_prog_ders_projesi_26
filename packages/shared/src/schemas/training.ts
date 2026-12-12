@@ -1,11 +1,7 @@
 import { z } from 'zod';
 import { MATERIAL_KINDS, TRAINING_STAFF_ROLES } from '../statuses.js';
-import { httpsUrlSchema, idSchema, reasonSchema } from './common.js';
+import { blankToUndefined, httpsUrlSchema, idSchema, reasonSchema } from './common.js';
 import { trainingDateTimeSchema } from './training-time.js';
-
-/** Formdaki boş kutu "verilmedi" demektir. */
-export const blankToUndefined = (value: unknown) =>
-  typeof value === 'string' && value.trim() === '' ? undefined : value;
 
 export const trainingInputSchema = z
   .object({

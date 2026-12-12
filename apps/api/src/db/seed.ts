@@ -4,10 +4,14 @@ import { createDb, createPool } from './client.js';
 import {
   accounts,
   categoryQuotas,
+  departments,
   eventRoles,
   events,
   eventSettings,
   eventStages,
+  faculties,
+  formFields,
+  formVersions,
   users,
 } from './schema/index.js';
 
@@ -22,6 +26,21 @@ const PEOPLE = [
   { email: 'yardimci@ornek.test', name: 'Derya Yardımcı', isAdmin: false, role: 'assistant' },
   { email: 'juri@ornek.test', name: 'Toprak Jüri', isAdmin: false, role: 'jury' },
 ] as const;
+
+/** Başvuru formundaki fakülte ve bölüm seçimi için örnek liste: kurum adlarıdır, kişi verisi değildir. */
+const FACULTIES: Record<string, string[]> = {
+  'Mühendislik Fakültesi': [
+    'Bilgisayar Mühendisliği',
+    'Yazılım Mühendisliği',
+    'Elektrik-Elektronik Mühendisliği',
+    'Endüstri Mühendisliği',
+    'Makine Mühendisliği',
+  ],
+  'Fen-Edebiyat Fakültesi': ['Matematik', 'Fizik', 'Türk Dili ve Edebiyatı', 'Psikoloji'],
+  'İktisadi ve İdari Bilimler Fakültesi': ['İşletme', 'İktisat', 'Yönetim Bilişim Sistemleri'],
+  'Güzel Sanatlar Fakültesi': ['Grafik Tasarımı', 'Resim'],
+  'Meslek Yüksekokulu': ['Bilgisayar Programcılığı', 'Grafik Tasarımı'],
+};
 
 const { DATABASE_URL, SEED_PASSWORD } = process.env;
 if (!DATABASE_URL) throw new Error('DATABASE_URL tanımlı değil');
@@ -50,6 +69,42 @@ try {
       .returning({ id: events.id });
     if (!event) throw new Error('Etkinlik eklenemedi');
     await tx.insert(eventSettings).values({ eventId: event.id, allowedEmailDomains: ['ogr.ornek.test'] });
+    for (const [facultyName, departmentNames] of Object.entries(FACULTIES)) {
+      const [faculty] = await tx
+        .insert(faculties)
+        .values({ name: facultyName })
+        .returning({ id: faculties.id });
+      if (!faculty) throw new Error('Fakülte eklenemedi');
+      await tx.insert(departments).values(departmentNames.map((name) => ({ facultyId: faculty.id, name })));
+    }
+    // Örnek ek sorular: başvuru formunda "Etkinliğe özel sorular" olarak görünür.
+    const [form] = await tx
+      .insert(formVersions)
+      .values({ eventId: event.id, version: 1, isActive: true })
+      .returning({ id: formVersions.id });
+    if (!form) throw new Error('Form sürümü eklenemedi');
+    await tx.insert(formFields).values([
+      {
+        eventId: event.id,
+        formVersionId: form.id,
+        key: 'oyun_motoru',
+        label: 'En rahat kullandığın oyun motoru hangisi?',
+        type: 'select',
+        required: true,
+        options: ['Unity', 'Godot', 'Unreal Engine', 'Başka', 'Henüz kullanmadım'],
+        position: 0,
+      },
+      {
+        eventId: event.id,
+        formVersionId: form.id,
+        key: 'onceki_game_jam',
+        label: 'Daha önce bir game jam’e katıldın mı?',
+        helpText: 'Katıldıysan kısaca nerede ve ne zaman olduğunu yaz.',
+        type: 'long_text',
+        required: false,
+        position: 1,
+      },
+    ]);
     await tx.insert(categoryQuotas).values([
       { eventId: event.id, category: 'programmer', capacity: 16, waitlistCapacity: 8 },
       { eventId: event.id, category: 'designer', capacity: 8, waitlistCapacity: 4 },

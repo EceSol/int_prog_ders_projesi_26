@@ -15,6 +15,7 @@ import { DatabaseModule } from './db/database.module.js';
 import { AccountsModule } from './modules/accounts/accounts.module.js';
 import { AdmissionModule } from './modules/admission/admission.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
+import { ApplicationsModule } from './modules/applications/applications.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { EarningsModule } from './modules/earnings/earnings.module.js';
 import { EventsModule } from './modules/events/events.module.js';
@@ -22,6 +23,7 @@ import { FilesModule } from './modules/files/files.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { MailModule } from './modules/mail/mail.module.js';
 import { TrainingModule } from './modules/training/training.module.js';
+import { SelectionModule } from './modules/selection/selection.module.js';
 
 @Global()
 @Module({})
@@ -73,7 +75,9 @@ export class AppModule {
         ...core(env),
         ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
         AccountsModule,
+        ApplicationsModule,
         EventsModule,
+        SelectionModule,
         TrainingModule,
         AttendanceModule,
         EarningsModule,
