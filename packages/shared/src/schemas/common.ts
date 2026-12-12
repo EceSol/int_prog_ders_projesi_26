@@ -43,11 +43,41 @@ export const reasonSchema = z
   .refine(hasNoNul, NUL_MESSAGE);
 
 /**
- * İki metnin "aynı" sayılıp sayılmadığını karşılaştırmak için anahtar. ASCII büyük harfler önce ayrıca küçültülür:
- * Türkçe küçültme "I" harfini "ı" yapar, bu yüzden "GIT" ile "Git" ayrı sayılırdı. Görünen metin değişmez.
+ * Karşılaştırma için harfler: Unicode birleştirilir (I + nokta = İ), metin bütün olarak Türkçe küçültülür (bağlama
+ * duyarlı harfler doğru küçülsün diye), sonra aslı büyük "I" olan yerler belirsiz "I" olarak işaretlenir.
  */
-export const sameTextKey = (value: string) =>
-  value.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).toLocaleLowerCase('tr');
+const comparableLetters = (value: string) => {
+  const original = [...value.normalize('NFC')];
+  const lowered = [...original.join('').toLocaleLowerCase('tr')];
+  if (lowered.length !== original.length) return lowered;
+  return lowered.map((letter, index) => (original[index] === 'I' ? 'I' : letter));
+};
+
+const sameLetter = (a: string, b: string) =>
+  a === b || (a === 'I' && (b === 'ı' || b === 'i')) || (b === 'I' && (a === 'ı' || a === 'i'));
+
+const sameLetters = (left: string[], right: string[]) =>
+  left.length === right.length && left.every((letter, index) => sameLetter(letter, right[index]!));
+
+/**
+ * İki metin "aynı" mı (büyük/küçük harf farkı sayılmaz). Büyük "I" Türkçede "ı", İngilizcede "i" olabilir: bu yüzden
+ * her "I" ikisiyle de eşleşir ("HAYIR" = "Hayır", "GIT" = "Git", "Işık IDE" = "ışık ide"); açıkça yazılmış "ı" ile
+ * "i" ise ayrı kalır ("Kır" ≠ "Kir"). Görünen metin değişmez.
+ */
+export const sameText = (a: string, b: string) => sameLetters(comparableLetters(a), comparableLetters(b));
+
+/**
+ * Listede aynı metin ilk görüldüğü yazımla bir kez kalır. Her öğe yalnızca listede KALAN öğelerle karşılaştırılır
+ * (atılan bir yazım başka bir değeri düşürmesin) ve harfleri bir kez hesaplanır.
+ */
+export const uniqueText = (items: string[]) => {
+  const kept: { item: string; letters: string[] }[] = [];
+  for (const item of items) {
+    const letters = comparableLetters(item);
+    if (!kept.some((entry) => sameLetters(entry.letters, letters))) kept.push({ item, letters });
+  }
+  return kept.map((entry) => entry.item);
+};
 
 /** Formdan gelen boş metin "değer yok" demektir: isteğe bağlı alanlarda null'a çevrilir. */
 export const blankToNull = (value: unknown) =>

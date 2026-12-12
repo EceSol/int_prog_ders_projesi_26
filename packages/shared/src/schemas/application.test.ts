@@ -91,6 +91,15 @@ describe('başvuru alanları', () => {
     expect(
       applicationDraftSchema.parse({ technologies: 'GIT, Git, git, UNITY, Unity, Blender' }).technologies,
     ).toEqual(['GIT', 'UNITY', 'Blender']);
+    // Türkçe harfler de: HAYIR ile Hayır, İZMİR ile izmir aynı sayılır.
+    expect(applicationDraftSchema.parse({ technologies: 'HAYIR, Hayır, İZMİR, izmir' }).technologies).toEqual(
+      ['HAYIR', 'İZMİR'],
+    );
+    // Atılan "KIR" yazımı ayrı bir değer olan "Kır"ı düşürmez.
+    expect(applicationDraftSchema.parse({ technologies: 'Kir, KIR, Kır' }).technologies).toEqual([
+      'Kir',
+      'Kır',
+    ]);
     expect(applicationDraftSchema.parse({ technologies: 'İstanbul, istanbul' }).technologies).toEqual([
       'İstanbul',
     ]);
@@ -173,6 +182,22 @@ describe('form sürümü', () => {
     expect(
       createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['Unity', 'UNITY'] }] }).success,
     ).toBe(false);
+    // Türkçe harfler: HAYIR ile Hayır aynı, Kır ile Kir farklı seçenektir.
+    expect(
+      createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['HAYIR', 'Hayır'] }] }).success,
+    ).toBe(false);
+    expect(
+      createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['Işık IDE', 'ışık ide'] }] })
+        .success,
+    ).toBe(false);
+    expect(
+      createFormVersionSchema.safeParse({
+        fields: [{ ...field, options: ['I\u0307stanbul AIR', 'istanbul air'] }],
+      }).success,
+    ).toBe(false);
+    expect(
+      createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['Kır', 'Kir'] }] }).success,
+    ).toBe(true);
   });
 
   it('aynı anahtar iki soruda kullanılamaz, anahtar güvenli karakterlerden oluşur', () => {

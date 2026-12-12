@@ -9,7 +9,7 @@ import {
   idSchema,
   pageQuerySchema,
   reasonSchema,
-  sameTextKey,
+  uniqueText,
   wholeNumber,
 } from './common.js';
 
@@ -118,15 +118,7 @@ export const technologiesSchema = z.preprocess(
   z
     .array(z.string().trim().min(1).max(40, 'Her teknoloji en fazla 40 karakter olabilir'))
     .max(60, 'Çok fazla teknoloji yazdın')
-    .transform((items) => {
-      const seen = new Set<string>();
-      return items.filter((item) => {
-        const key = sameTextKey(item);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    })
+    .transform(uniqueText)
     .pipe(z.array(z.string()).max(20, 'En fazla 20 teknoloji yaz')),
 );
 
@@ -281,7 +273,7 @@ export const formFieldSchema = z
     if (!isChoice && field.options.length > 0) {
       ctx.addIssue({ code: 'custom', path: ['options'], message: 'Bu türde seçenek olmaz' });
     }
-    if (new Set(field.options.map((option) => sameTextKey(option))).size !== field.options.length) {
+    if (uniqueText(field.options).length !== field.options.length) {
       ctx.addIssue({ code: 'custom', path: ['options'], message: 'Aynı seçenek iki kez yazılmış' });
     }
   });
