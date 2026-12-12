@@ -34,11 +34,25 @@ export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Renk #RRGGB
 export const reasonSchema = z.string().trim().min(5, 'Gerekçe en az 5 karakter olmalı').max(500);
 
 /**
- * İki metnin "aynı" sayılıp sayılmadığını karşılaştırmak için anahtar. Türkçe küçültülür, sonra noktasız "ı" noktalı
- * "i" sayılır: böylece hem "HAYIR" ile "Hayır" hem de "GIT" ile "Git" aynı kalır (Türkçe küçültme "I"yı "ı" yapar).
- * Bedeli: "kır" ile "kir" de aynı sayılır; tekrar denetimi için kabul edilebilir. Görünen metin değişmez.
+ * İki metnin "aynı" sayılıp sayılmadığı için anahtarlar. Tek anahtar yetmez: Türkçe küçültme "HAYIR" ile "Hayır"ı
+ * eşler ama "I"yı "ı" yaptığından "GIT" ile "Git"i ayırır; ASCII küçültme tersini yapar. İki metin anahtarlardan
+ * herhangi birinde eşleşirse aynı sayılır; "Kır" ile "Kir" ikisinde de ayrı kalır. Görünen metin değişmez.
  */
-export const sameTextKey = (value: string) => value.toLocaleLowerCase('tr').replace(/ı/g, 'i');
+export const sameTextKeys = (value: string) => [
+  value.toLocaleLowerCase('tr'),
+  value.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).toLocaleLowerCase('tr'),
+];
+
+/** Listede aynı metin ilk görüldüğü yazımla bir kez kalır. */
+export const uniqueText = (items: string[]) => {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const keys = sameTextKeys(item);
+    if (keys.some((key) => seen.has(key))) return false;
+    for (const key of keys) seen.add(key);
+    return true;
+  });
+};
 
 /** Formdan gelen boş metin "değer yok" demektir: isteğe bağlı alanlarda null'a çevrilir. */
 export const blankToNull = (value: unknown) =>

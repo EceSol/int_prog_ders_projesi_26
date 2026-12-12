@@ -177,6 +177,13 @@ describe('form sürümü', () => {
     expect(
       createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['Unity', 'UNITY'] }] }).success,
     ).toBe(false);
+    // Türkçe harfler: HAYIR ile Hayır aynı, Kır ile Kir farklı seçenektir.
+    expect(
+      createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['HAYIR', 'Hayır'] }] }).success,
+    ).toBe(false);
+    expect(
+      createFormVersionSchema.safeParse({ fields: [{ ...field, options: ['Kır', 'Kir'] }] }).success,
+    ).toBe(true);
   });
 
   it('aynı anahtar iki soruda kullanılamaz, anahtar güvenli karakterlerden oluşur', () => {

@@ -938,6 +938,9 @@ describe('form sürümü değişince', () => {
     // Sürüm söylemeden ek soru yanıtı yazmak da reddedilir: eski sayfa yeni sorunun anahtarına yazamaz.
     const unversioned = await me.client.patch(base, { extraAnswers: { tecrube: '3' } });
     expect([unversioned.status, unversioned.body.error.code]).toEqual([409, 'CONFLICT']);
+    // "Form yok" gören eski sayfa da (açık null) yalnızca temel alanları kaydetse bile reddedilir.
+    const noForm = await me.client.patch(base, { formVersionId: null, fullName: 'Yeni Ad' });
+    expect([noForm.status, noForm.body.error.code]).toEqual([409, 'CONFLICT']);
     expect((await applicationOf(t, event.id, me.user.id))?.fullName).toBe('Ece Örnek');
     for (const formVersionId of [v1.id, null, v2.id]) {
       // v2.id: ekran yenilenmiş ama taslak hâlâ v1'de kayıtlı; önce yeni sürümde kaydedilmeli.
