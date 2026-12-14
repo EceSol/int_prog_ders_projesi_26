@@ -1,6 +1,15 @@
-# Alan adı .env dosyasındaki DOMAIN'den gelir. Caddy bu ad için Let's Encrypt sertifikasını
-# kendisi alır (80 ve 443 portları dışarıya açık olmalı) ve süresi dolmadan yeniler.
-{$DOMAIN} {
+{
+	servers {
+		# Yalnızca Docker ağındaki vekilin (tünel) yazdığı X-Forwarded-For'a güvenilir; internetten gelen sahte başlık geçmez.
+		trusted_proxies static private_ranges
+	}
+}
+
+# SITE_ADDRESS iki türlü olur (.env):
+# - Alan adı (örn. gamejam.ornek.com): Caddy Let's Encrypt sertifikasını kendisi alır ve yeniler.
+#   80 ve 443 portları dışarıya açık olmalı.
+# - :80 (tünel modu): HTTPS'i Cloudflare tüneli verir, Caddy içeride düz HTTP konuşur. Port açmak gerekmez.
+{$SITE_ADDRESS} {
 	encode zstd gzip
 
 	header {
@@ -9,7 +18,6 @@
 	}
 
 	# API isteklerini Next.js'e uğratmadan doğrudan API'ye verir.
-	# Caddy ziyaretçinin IP'sini X-Forwarded-For'a kendisi yazar; dışarıdan gelen sahte başlığı geçirmez.
 	handle /api/* {
 		reverse_proxy api:3001
 	}

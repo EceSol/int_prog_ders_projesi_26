@@ -32,7 +32,7 @@ services:
       - '80:80'
       - '443:443'
     environment:
-      DOMAIN: ${DOMAIN}
+      SITE_ADDRESS: ${SITE_ADDRESS:-${DOMAIN}}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -123,6 +123,17 @@ services:
     restart: unless-stopped
     volumes:
       - clamav-data:/var/lib/clamav
+
+  # Alan adı ve açık port olmadan HTTPS adresi (Cloudflare Quick Tunnel). Sunucu Cloudflare'e kendisi bağlanır,
+  # dışarıdan gelen bağlantı gerekmez. Adres rastgeledir ve tünel yeniden başlarsa değişir. Adresi görmek için:
+  #   docker compose logs tunnel | grep trycloudflare
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: ['tunnel', '--no-autoupdate', '--url', 'http://caddy:80']
+    depends_on:
+      - caddy
 
   # Örnek hesaplar ve örnek etkinlik. Bir kez çalıştırılır (kullanıcı varsa hiçbir şey yapmaz):
   #   docker compose --profile seed run --rm seed
