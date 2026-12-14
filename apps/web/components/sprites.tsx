@@ -1,0 +1,145 @@
+/**
+ * Piksel çizimler. Her çizim bir karakter ızgarasıdır: aynı satırdaki art arda kareler tek dikdörtgene birleşir.
+ * Renkler sınıfla gelir (fill-current, fill-turquoise …): tema ve açık/koyu kip değişince çizim de değişir.
+ * Dinozor bu site için çizildi: sırtında turkuaz pullar var, kafası yuvarlak, kuyruğu yukarı kalkık.
+ */
+
+type Paint = Record<string, string>;
+
+function runs(rows: readonly string[], paint: Paint) {
+  const rects: { x: number; y: number; w: number; fill: string }[] = [];
+  rows.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const char = row[x] as string;
+      const fill = paint[char];
+      if (!fill) {
+        x += 1;
+        continue;
+      }
+      let w = 1;
+      while (row[x + w] === char) w += 1;
+      rects.push({ x, y, w, fill });
+      x += w;
+    }
+  });
+  return rects;
+}
+
+function Pixels({ rows, paint, className }: { rows: readonly string[]; paint: Paint; className?: string }) {
+  return (
+    <g className={className}>
+      {runs(rows, paint).map((rect) => (
+        <rect
+          key={`${rect.x}-${rect.y}`}
+          x={rect.x}
+          y={rect.y}
+          width={rect.w}
+          height={1}
+          className={rect.fill}
+        />
+      ))}
+    </g>
+  );
+}
+
+const DINO_BODY = [
+  '...........#######..',
+  '..........#o########',
+  '..........##########',
+  '..........##########',
+  '.........s######....',
+  '.........#########..',
+  '........s#####......',
+  '#......s#######.....',
+  '#s...s#########.....',
+  '##..##########.##...',
+  '###########.....#...',
+  '.##########.........',
+  '..#########.........',
+  '...#######..........',
+];
+const DINO_LEGS_A = [
+  '...##..###..........',
+  '...#....##..........',
+  '...##...#...........',
+  '........##..........',
+];
+const DINO_LEGS_B = [
+  '...###..##..........',
+  '...##....#..........',
+  '...#.....##.........',
+  '...##...............',
+];
+
+const DINO_PAINT: Paint = { '#': 'fill-current', s: 'fill-turquoise', o: 'fill-night' };
+
+/** Koşan dinozor. Bacaklar iki karedir; dino-legs-* sınıfları yalnızca hareket açıkken değişir. */
+export function Dino({ className = '', running = false }: { className?: string; running?: boolean }) {
+  return (
+    <svg viewBox="0 0 20 18" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+      <Pixels rows={DINO_BODY} paint={DINO_PAINT} />
+      <g transform="translate(0 14)">
+        <Pixels rows={DINO_LEGS_A} paint={DINO_PAINT} className={running ? 'dino-legs-a' : undefined} />
+        {running && <Pixels rows={DINO_LEGS_B} paint={DINO_PAINT} className="dino-legs-b" />}
+      </g>
+    </svg>
+  );
+}
+
+const CACTUS = [
+  '...###...',
+  '...###...',
+  '#..###...',
+  '#..###..#',
+  '#..###..#',
+  '##.###..#',
+  '.#####.##',
+  '...#####.',
+  '...###...',
+  '...###...',
+  '...###...',
+  '...###...',
+];
+
+/** Engel: sıradaki aşama. Rengi çağıran verir (text-obstacle, text-mist …). */
+export function Cactus({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 9 12" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+      <Pixels rows={CACTUS} paint={{ '#': 'fill-current' }} />
+    </svg>
+  );
+}
+
+const FLAG = [
+  '.######',
+  '.#####.',
+  '.######',
+  '.p.....',
+  '.p.....',
+  '.p.....',
+  '.p.....',
+  '.p.....',
+  'ppp....',
+];
+
+/** Geçilen aşama: dikilmiş bayrak (kontrol noktası). Bayrak fıstık yeşili, direk yazı renginde. */
+export function Flag({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 7 9" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+      <Pixels rows={FLAG} paint={{ '#': 'fill-pistachio', p: 'fill-current' }} />
+    </svg>
+  );
+}
+
+/** Teknokent logosundaki renkli piksel kareler: marka yazısının yanında durur. */
+export function PixelMark({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 5 5" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+      <rect x={0} y={0} width={2} height={2} className="fill-turquoise" />
+      <rect x={3} y={0} width={2} height={2} className="fill-pistachio" />
+      <rect x={0} y={3} width={2} height={2} className="fill-orange" />
+      <rect x={3} y={3} width={2} height={2} className="fill-current" />
+    </svg>
+  );
+}

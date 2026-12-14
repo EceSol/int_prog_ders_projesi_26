@@ -2,7 +2,7 @@ import { CATEGORY_LABELS } from '@gamejam/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CarpetBand } from '@/components/carpet';
+import { SkyBand } from '@/components/brand';
 import { buttonClass, textLink } from '@/components/ui';
 import { getPublicGame } from '@/lib/server-api';
 
@@ -31,7 +31,7 @@ export default async function PublicGamePage({ params }: { params: Params }) {
   const { game, version, team } = page;
   return (
     <>
-      <CarpetBand id="oyun-bordur" />
+      <SkyBand />
       <main className="mx-auto grid max-w-4xl grid-cols-1 gap-10 px-5 py-12 sm:px-8">
         <header>
           <p className="font-semibold">

@@ -43,6 +43,8 @@ export function themeVariables(tokens: Pick<ThemeTokens, 'primary' | 'accent' | 
     '--t-bg': tokens.background,
     '--t-on-bg': readableOn(tokens.background),
     '--t-font': THEME_FONT_STACKS[tokens.font],
+    // Başlık yazısı: organizatör bir yazı tipi seçtiyse o, "sistem" bıraktıysa sitenin piksel yazısı.
+    '--t-display': tokens.font === 'system' ? THEME_FONT_STACKS.pixelify : THEME_FONT_STACKS[tokens.font],
   } as const;
 }
 

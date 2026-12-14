@@ -19,7 +19,7 @@ export function EventNav({ base, items }: { base: string; items: readonly EventN
               <Link
                 href={href}
                 aria-current={current ? 'page' : undefined}
-                className="block rounded-control px-3 py-2 font-semibold whitespace-nowrap text-ink-soft transition-colors duration-200 ease-calm hover:text-ink aria-[current=page]:bg-surface aria-[current=page]:text-ink"
+                className="block border-l-4 border-transparent px-3 py-2 font-semibold whitespace-nowrap text-ink-soft transition-colors duration-200 ease-calm hover:text-ink aria-[current=page]:border-action aria-[current=page]:bg-surface aria-[current=page]:text-ink max-lg:border-b-4 max-lg:border-l-0"
               >
                 {label}
               </Link>

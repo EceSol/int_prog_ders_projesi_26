@@ -1,16 +1,23 @@
 import { type ComponentProps, type ReactNode, useId } from 'react';
 
+/**
+ * Düğmeler piksel bloktur (globals.css: pixel-block, pixel-frame): çentikli köşe, alt kenarda tuş kalınlığı,
+ * basınca 2 px iner. `onNight` gece göğündeki (ana sayfa, panel çubuğu) sakin düğme içindir.
+ */
 const BUTTON = {
-  primary: 'bg-action text-on-action hover:bg-action-strong',
-  quiet: 'border border-field text-ink hover:border-action hover:text-action-strong',
-  danger: 'bg-danger text-surface hover:opacity-90',
+  primary:
+    'pixel-block [--block:var(--action)] text-on-action hover:[--block:var(--action-strong)] active:translate-y-0.5',
+  quiet: 'pixel-frame [--frame:var(--field)] text-ink hover:[--frame:var(--action)] active:translate-y-0.5',
+  danger: 'pixel-block [--block:var(--danger)] text-surface hover:opacity-90 active:translate-y-0.5',
+  onNight:
+    'pixel-frame [--frame:var(--mist)] text-snow hover:[--frame:var(--turquoise)] hover:text-turquoise active:translate-y-0.5',
 };
 
 export const buttonClass = (variant: keyof typeof BUTTON) =>
-  `inline-flex min-h-11 items-center justify-center rounded-control px-5 font-semibold transition-colors duration-200 ease-calm disabled:cursor-progress disabled:opacity-65 ${BUTTON[variant]}`;
+  `inline-flex min-h-11 items-center justify-center px-5 font-pixel text-[1.0625rem] tracking-wide transition-[color,box-shadow,background-color,translate] duration-150 ease-calm focus-visible:outline-offset-[6px] disabled:cursor-progress disabled:opacity-65 disabled:active:translate-y-0 ${BUTTON[variant]}`;
 
 interface ButtonProps extends ComponentProps<'button'> {
-  variant?: keyof typeof BUTTON;
+  variant?: Exclude<keyof typeof BUTTON, 'onNight'>;
   pending?: boolean;
   /** İstek sürerken düğmede yazan metin. */
   pendingLabel?: string;
@@ -46,7 +53,7 @@ export interface FieldProps extends Omit<ComponentProps<'input'>, 'id'> {
 }
 
 const control =
-  'w-full rounded-control border border-field bg-surface px-3.5 text-ink transition-colors duration-200 ease-calm hover:border-action aria-invalid:border-danger';
+  'w-full rounded-control border-2 border-field bg-surface px-3.5 text-ink transition-colors duration-200 ease-calm hover:border-action focus-visible:border-action aria-invalid:border-danger';
 
 /** Etiket, ipucu ve hata metni: bütün form kutuları aynı iskeleti kullanır. */
 function FieldFrame({
@@ -212,14 +219,17 @@ export function Checkbox({ name, label, hint, error, ...props }: CheckboxProps) 
 /** Liste boşken ne olduğunu ve varsa sıradaki adımı söyler. */
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-control border border-dashed border-line px-5 py-8">
-      <p className="font-semibold">{title}</p>
+    <div className="rounded-control border-2 border-dashed border-line px-5 py-8">
+      <p className="font-pixel text-lg">{title}</p>
       {children && <div className="mt-1 max-w-prose text-ink-soft">{children}</div>}
     </div>
   );
 }
 
-const NOTICE = { danger: 'bg-danger-ground text-danger', success: 'bg-success-ground text-ink' };
+const NOTICE = {
+  danger: 'border-l-4 border-danger bg-danger-ground text-danger',
+  success: 'border-l-4 border-done bg-success-ground text-ink',
+};
 
 /** Formun bütününe ait sonuç. Sonradan eklendiğinde ekran okuyucu da duyurur. */
 export function Notice({ tone, children }: { tone: keyof typeof NOTICE; children: ReactNode }) {

@@ -12,6 +12,7 @@ import { SITE_NAME } from '@/lib/site';
 import { describeStages, nextMilestone } from '@/lib/stages';
 import { formatRange } from '@/lib/time';
 import { Countdown } from './countdown';
+import { Run } from './run';
 import { ThemeBox } from './theme-box';
 
 type SectionKey = (typeof HOME_SECTIONS)[number];
@@ -23,27 +24,27 @@ type SectionKey = (typeof HOME_SECTIONS)[number];
 const LAYOUT = {
   classic: {
     hero: 'py-12 sm:py-16',
-    title: 'text-4xl font-bold tracking-tight sm:text-5xl',
+    title: 'text-4xl leading-none sm:text-6xl',
     wrap: 'max-w-3xl',
     grid: 'grid',
     section: 'py-8',
-    heading: 'text-2xl font-bold',
+    heading: '[font-family:var(--t-display)] text-2xl',
   },
   poster: {
     hero: 'py-20 sm:py-32',
-    title: 'text-5xl font-black tracking-tight sm:text-7xl',
+    title: 'text-5xl leading-[0.95] sm:text-8xl',
     wrap: 'max-w-4xl',
     grid: 'grid',
     section: 'py-12',
-    heading: 'text-3xl font-black sm:text-4xl',
+    heading: '[font-family:var(--t-display)] text-3xl sm:text-4xl',
   },
   compact: {
     hero: 'py-6 sm:py-8',
-    title: 'text-2xl font-bold sm:text-3xl',
+    title: 'text-3xl leading-none sm:text-4xl',
     wrap: 'max-w-5xl',
     grid: 'grid md:grid-cols-2 md:gap-x-10',
     section: 'py-5',
-    heading: 'text-xl font-bold',
+    heading: '[font-family:var(--t-display)] text-xl',
   },
 } as const;
 
@@ -248,39 +249,63 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
     describeStages(site.stages, site.now).some(
       (row) => row.stage === 'application' && row.progress === 'current',
     );
+  const stageRows = describeStages(site.stages, site.now);
+  // Geri sayım bölümü seçiliyse sayaç kahramanın sağ üstüne çıkar; aşağıda ayrıca gösterilmez.
+  const heroCountdown = site.theme.sections.includes('countdown') ? sectionBody('countdown', site) : null;
   return (
     <ThemeBox
       id="site-theme"
       tokens={site.theme}
       className={`bg-(--t-bg) text-(--t-on-bg) [font-family:var(--t-font)] ${mode === 'public' ? 'min-h-dvh' : ''}`}
     >
-      <header className="bg-(--t-primary) text-(--t-on-primary)">
-        <div className={`mx-auto px-5 sm:px-8 ${layout.wrap} ${layout.hero}`}>
-          <Link href="/" className="text-[0.9375rem] font-semibold underline underline-offset-4">
-            {SITE_NAME}
-          </Link>
-          <p className="mt-6 font-semibold">
-            {site.year}
-            {site.status === 'archived' && ' · Arşiv'}
-          </p>
-          <h1 className={`mt-1 wrap-anywhere ${layout.title}`}>{site.name}</h1>
-          {site.location && <p className="mt-2 text-lg wrap-anywhere">{site.location}</p>}
-          {applying && (
-            <p className="mt-6">
-              <Link
-                href={`/basvuru?etkinlik=${encodeURIComponent(site.slug)}`}
-                className="inline-flex min-h-12 items-center rounded-control bg-(--t-accent) px-6 text-lg font-bold text-(--t-on-accent) underline-offset-4 hover:underline"
-              >
-                Başvur
-              </Link>
-            </p>
+      {/*
+        Koşu kahramanı: etkinliğin zemin renginde seyrek piksel yıldızlar, büyük piksel başlık, sağ üstte skor sayacı,
+        altta takvimin ufuk çizgisi. Yazı rengi zeminin okunur rengidir; etkinlik renkleri yalnızca düğmede ve çizimlerde.
+      */}
+      <header className="stars overflow-x-clip bg-(--t-bg)">
+        <div className={`mx-auto px-5 sm:px-8 ${layout.wrap}`}>
+          <div className="flex min-h-11 items-center pt-5">
+            <Link
+              href="/"
+              className="font-pixel text-[0.9375rem] tracking-wide underline-offset-4 hover:underline"
+            >
+              {SITE_NAME}
+            </Link>
+          </div>
+          <div className={`grid gap-x-10 gap-y-8 md:grid-cols-[minmax(0,1fr)_auto] ${layout.hero}`}>
+            <div>
+              <p className="font-pixel tracking-wider uppercase">
+                {site.year}
+                {site.status === 'archived' && ' · Arşiv'}
+              </p>
+              <h1 className={`mt-2 [font-family:var(--t-display)] wrap-anywhere ${layout.title}`}>
+                {site.name}
+              </h1>
+              {site.location && <p className="mt-3 text-lg wrap-anywhere">{site.location}</p>}
+              {applying && (
+                <p className="mt-8">
+                  <Link
+                    href={`/basvuru?etkinlik=${encodeURIComponent(site.slug)}`}
+                    className="pixel-block inline-flex min-h-13 items-center px-7 font-pixel text-xl tracking-wide text-(--t-on-accent) [--block:var(--t-accent)] focus-visible:outline-offset-[6px] active:translate-y-0.5"
+                  >
+                    Başvur ▸
+                  </Link>
+                </p>
+              )}
+            </div>
+            {heroCountdown && <div className="self-start md:text-right">{heroCountdown}</div>}
+          </div>
+          {stageRows.length > 0 && (
+            <div className="pb-10">
+              <Run rows={stageRows} live={site.status !== 'archived'} tone="theme" />
+            </div>
           )}
-          <div aria-hidden="true" className="mt-6 h-1.5 w-20 bg-(--t-accent)" />
         </div>
       </header>
 
       <main className={`mx-auto px-5 pb-10 sm:px-8 ${layout.wrap} ${layout.grid}`}>
         {site.theme.sections.map((key) => {
+          if (key === 'countdown') return null;
           const body = sectionBody(key, site);
           if (!body && mode === 'public') return null;
           return (

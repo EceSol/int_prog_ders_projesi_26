@@ -15,7 +15,7 @@ const atkinson = Atkinson_Hyperlegible({
   variable: '--font-atkinson',
   display: 'swap',
 });
-const pixelify = Pixelify_Sans({
+export const pixelify = Pixelify_Sans({
   subsets: ['latin', 'latin-ext'],
   variable: '--font-pixelify',
   display: 'swap',

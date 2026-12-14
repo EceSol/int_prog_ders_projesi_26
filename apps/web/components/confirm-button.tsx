@@ -77,7 +77,7 @@ export function ConfirmButton({
         onCancel={(event) => {
           if (pending) event.preventDefault();
         }}
-        className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-control bg-surface p-6 text-ink backdrop:bg-loom-deep/70"
+        className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-control bg-surface p-6 text-ink backdrop:bg-night-deep/75"
       >
         <h2 id={titleId} className="text-xl font-bold">
           {title}

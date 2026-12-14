@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CarpetBand } from '@/components/carpet';
+import { SkyBand } from '@/components/brand';
 import { EmptyState, textLink } from '@/components/ui';
 import { getPublicGames } from '@/lib/server-api';
 
@@ -18,7 +18,7 @@ export default async function PublicGamesPage({ params }: { params: Promise<{ sl
 
   return (
     <>
-      <CarpetBand id="oyunlar-bordur" />
+      <SkyBand />
       <main className="mx-auto grid max-w-5xl grid-cols-1 gap-8 px-5 py-12 sm:px-8">
         <header>
           <p className="font-semibold">
