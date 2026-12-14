@@ -1,0 +1,20 @@
+# Alan adı .env dosyasındaki DOMAIN'den gelir. Caddy bu ad için Let's Encrypt sertifikasını
+# kendisi alır (80 ve 443 portları dışarıya açık olmalı) ve süresi dolmadan yeniler.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# API isteklerini Next.js'e uğratmadan doğrudan API'ye verir.
+	# Caddy ziyaretçinin IP'sini X-Forwarded-For'a kendisi yazar; dışarıdan gelen sahte başlığı geçirmez.
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

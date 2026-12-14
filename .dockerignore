@@ -1,0 +1,18 @@
+# Image'a girmeyecekler: bağımlılıklar ve derleme çıktısı image içinde yeniden üretilir,
+# gizli ayarlar ve yüklenen dosyalar hiç girmez.
+**/node_modules
+**/.next
+**/dist
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!.env.example
+**/storage
+.git
+.github
+.claude
+.impeccable
+coverage
+test-results
+playwright-report
+infra/prod/.env

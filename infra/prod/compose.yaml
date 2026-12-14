@@ -1,0 +1,146 @@
+# Canlı ortam. Sunucuda bu klasörde çalıştırılır:
+#   docker compose build      (image'ı derler)
+#   docker compose up -d      (her şeyi arka planda başlatır)
+# Ayarlar aynı klasördeki .env dosyasından okunur (env.example'a bakın; .env repoya girmez).
+name: gamejam
+
+x-app-env: &app-env
+  NODE_ENV: production
+  PORT: 3001
+  APP_URL: https://${DOMAIN:?DOMAIN .env dosyasında tanımlı değil}
+  DATABASE_URL: postgres://gamejam:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD tanımlı değil}@postgres:5432/gamejam
+  AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET tanımlı değil}
+  # Docker ağındaki Caddy'nin yazdığı X-Forwarded-For'a güvenilir (hız sınırı gerçek ziyaretçi IP'sini görür).
+  TRUST_PROXY: uniquelocal
+  # E-postalar dışarı gitmez, Mailpit'te birikir (yalnızca SSH tüneliyle görülür).
+  SMTP_HOST: mailpit
+  SMTP_PORT: 1025
+  MAIL_FROM: Game Jam <no-reply@${DOMAIN}>
+  STORAGE_DIR: /data/storage
+  CLAMAV_HOST: clamav
+  CLAMAV_PORT: 3310
+  GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+  LOG_LEVEL: info
+
+services:
+  # Dışarıya açılan tek kapı: HTTPS sertifikasını kendisi alır ve yeniler.
+  # /api isteklerini API'ye, gerisini web'e iletir.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+      - api
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gamejam
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: gamejam
+      TZ: UTC
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U gamejam -d gamejam']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # Veritabanı şemasını günceller ve kapanır. API ancak bu başarıyla bitince başlar.
+  migrate:
+    image: gamejam-app
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    command: ['node', 'apps/api/dist/db/migrate.js']
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: gamejam-app
+    pull_policy: never
+    command: ['node', 'apps/api/dist/main.js']
+    environment: *app-env
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Kuyruktaki işler: e-posta, virüs taraması, davet süreleri.
+  worker:
+    image: gamejam-app
+    pull_policy: never
+    command: ['node', 'apps/api/dist/worker.js']
+    environment: *app-env
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    image: gamejam-app
+    pull_policy: never
+    working_dir: /app/apps/web
+    command: ['node_modules/.bin/next', 'start', '-H', '0.0.0.0', '-p', '3000']
+    environment:
+      NODE_ENV: production
+      API_URL: http://api:3001
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.28
+    restart: unless-stopped
+    # Yalnızca sunucunun kendisine açık; dışarıdan görmek için SSH tüneli: ssh -L 8025:localhost:8025 ...
+    ports:
+      - '127.0.0.1:8025:8025'
+
+  # Virüs tarayıcı 1 GB'tan fazla bellek ister; ayrıca açılır:
+  #   docker compose --profile scan up -d
+  # Kapalıyken yüklenen dosyalar karantinada bekler, açılınca taranır.
+  clamav:
+    image: clamav/clamav:stable
+    profiles: [scan]
+    restart: unless-stopped
+    volumes:
+      - clamav-data:/var/lib/clamav
+
+  # Örnek hesaplar ve örnek etkinlik. Bir kez çalıştırılır (kullanıcı varsa hiçbir şey yapmaz):
+  #   docker compose --profile seed run --rm seed
+  seed:
+    image: gamejam-app
+    pull_policy: never
+    profiles: [seed]
+    command: ['node', 'apps/api/dist/db/seed.js']
+    environment:
+      DATABASE_URL: postgres://gamejam:${POSTGRES_PASSWORD}@postgres:5432/gamejam
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
+  storage:
+  caddy-data:
+  caddy-config:
+  clamav-data:
