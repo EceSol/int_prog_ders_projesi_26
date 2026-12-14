@@ -26,17 +26,17 @@ export function SignOutButton({ redirectTo = '/giris' }: { redirectTo?: string }
         type="button"
         onClick={signOut}
         disabled={state === 'pending'}
-        className="min-h-11 font-semibold underline decoration-1 underline-offset-4 outline-offset-4 hover:decoration-2 focus-visible:outline-knot-yellow disabled:opacity-70"
+        className="min-h-11 font-semibold underline decoration-1 underline-offset-4 outline-offset-4 hover:decoration-2 disabled:opacity-70"
       >
         Çıkış yap
       </button>
       {state === 'failed' && (
-        <span role="alert" className="basis-full text-knot-yellow">
+        <span role="alert" className="basis-full text-orange">
           Çıkış yapılamadı, oturumun hâlâ açık. Yeniden dene.
         </span>
       )}
       {state === 'unknown' && (
-        <span role="alert" className="basis-full text-knot-yellow">
+        <span role="alert" className="basis-full text-orange">
           Çıkışın tamamlanıp tamamlanmadığı anlaşılamadı. Bağlantını kontrol edip yeniden dene.
         </span>
       )}

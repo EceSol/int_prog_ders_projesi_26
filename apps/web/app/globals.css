@@ -1,31 +1,52 @@
 @import 'tailwindcss';
 
-/* Renkler BAÜN kurumsal kimliğinden. Görünümün bütün değerleri bu dosyadadır. */
+/*
+ * Dino Koşusu: etkinlik tek bir ufuk çizgisinde koşulan bir parkur. Koyu tema gece, açık tema öğle vakti.
+ * Renkler BAÜN ve Teknokent paletinden. Turkuaz "şimdi", fıstık yeşili "bitti", turuncu "sıradaki engel".
+ * Görünümün bütün değerleri bu dosyadadır.
+ */
 :root {
   color-scheme: light dark;
 
-  --ground: light-dark(#f3f5f9, #14112f);
-  --surface: light-dark(#ffffff, #1d1942);
-  --ink: light-dark(#201a4a, #f0effa);
-  --ink-soft: light-dark(#55597a, #b9b6d6);
-  --line: light-dark(#d5dae5, #37316b);
-  --field: light-dark(#767b99, #8580b5);
+  --ground: light-dark(#eef3f7, #0b0f2a);
+  --ground-deep: light-dark(#dde7ef, #070a1f);
+  --surface: light-dark(#ffffff, #121a3d);
+  --surface-raised: light-dark(#f6f9fb, #18214a);
+  --ink: light-dark(#0d1030, #eef3f7);
+  --ink-soft: light-dark(#475170, #a9b9c3);
+  --line: light-dark(#c3cfda, #2a3566);
+  --field: light-dark(#66718d, #7380a8);
   --action: light-dark(#007a75, #2db6bc);
-  --action-strong: light-dark(#005f5b, #5fd0d4);
-  --on-action: light-dark(#ffffff, #0b1f20);
+  --action-strong: light-dark(#005f5b, #74dade);
+  --on-action: light-dark(#ffffff, #04161a);
+  --done: light-dark(#4b7500, #94c123);
+  --obstacle: light-dark(#a35200, #f28f25);
   --danger: light-dark(#b3261e, #ffb4ab);
-  --danger-ground: light-dark(#fdecea, #43202f);
-  --success-ground: light-dark(#e2f4f2, #12393f);
+  --danger-ground: light-dark(#fdecea, #3d1a2a);
+  --success-ground: light-dark(#e6f2d6, #1b3320);
 
-  --loom: #302768;
-  --loom-deep: #231c4f;
+  /* Gece göğü her temada aynı: kahraman alanları ve panel çubuğu bunun üstünde durur. */
+  --night: #0b0f2a;
+  --night-deep: #070a1f;
+  --petrol: #1c445b;
+  --turquoise: #2db6bc;
+  --pistachio: #94c123;
+  --orange: #f28f25;
+  --mist: #a9b9c3;
+  --snow: #eef3f7;
+
+  /* Piksel birimi: boşluk, kenar ve ikonlar bunun katlarıdır. */
+  --px: 4px;
 }
 
 @theme inline {
   --font-sans: var(--font-sofia), system-ui, sans-serif;
+  --font-pixel: var(--font-pixelify), var(--font-sofia), system-ui, sans-serif;
 
   --color-ground: var(--ground);
+  --color-ground-deep: var(--ground-deep);
   --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
   --color-line: var(--line);
@@ -33,19 +54,22 @@
   --color-action: var(--action);
   --color-action-strong: var(--action-strong);
   --color-on-action: var(--on-action);
+  --color-done: var(--done);
+  --color-obstacle: var(--obstacle);
   --color-danger: var(--danger);
   --color-danger-ground: var(--danger-ground);
   --color-success-ground: var(--success-ground);
 
-  --color-loom: var(--loom);
-  --color-loom-deep: var(--loom-deep);
-  --color-knot-turquoise: #2db6bc;
-  --color-knot-orange: #f28f25;
-  --color-knot-yellow: #eaea92;
-  --color-knot-mist: #a9b9c3;
-  --color-knot-green: #00706b;
+  --color-night: var(--night);
+  --color-night-deep: var(--night-deep);
+  --color-petrol: var(--petrol);
+  --color-turquoise: var(--turquoise);
+  --color-pistachio: var(--pistachio);
+  --color-orange: var(--orange);
+  --color-mist: var(--mist);
+  --color-snow: var(--snow);
 
-  --radius-control: 0.375rem;
+  --radius-control: 0px;
   --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -60,47 +84,148 @@
   }
   body {
     font-size: 1.0625rem;
-    line-height: 1.5;
+    line-height: 1.55;
   }
   h1,
   h2,
   h3 {
     text-wrap: balance;
   }
+  /* Sayfa başlıkları piksel yazıyla: panelde de koşunun dili. Etkinlik sayfası kendi başlık yazısını sınıfla verir. */
+  h1 {
+    font-family: var(--font-pixelify), var(--font-sofia), system-ui, sans-serif;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
   ::selection {
-    background: #2db6bc;
-    color: #0b1f20;
+    background: var(--turquoise);
+    color: var(--night);
   }
   :focus-visible {
     outline: 3px solid var(--action);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
   button:not(:disabled) {
     cursor: pointer;
   }
-  /* Tema renkli sayfalarda odak çizgisi, o bölgenin yazı rengini alır: her zeminde görünür kalır. */
-  [data-site] :focus-visible {
+  /* Tema renkli sayfalarda ve gece alanlarında odak çizgisi o bölgenin yazı rengini alır: her zeminde görünür kalır. */
+  [data-site] :focus-visible,
+  .sky :focus-visible {
     outline-color: currentColor;
   }
-}
-
-/* Dokunmamış kısımda çözgü ipleri görünür. */
-@utility warp {
-  background: repeating-linear-gradient(90deg, #4a4188 0 1px, transparent 1px 8px) var(--loom-deep);
-}
-
-/* Halı tezgâhta aşağıdan yukarı, sıra sıra dokunur. Yalnızca ilk açılışta bir kez. */
-@utility weave-in {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: weave 3.2s steps(111) both;
+  /* Tablolardaki ve sayaçlardaki rakamlar aynı genişlikte: sütunlar kaymaz. */
+  table,
+  time {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-@keyframes weave {
+/*
+ * Gece göğü: seyrek piksel yıldızlar. Desen bir SVG (data: adresi, CSP izin verir), kare ve keskin kenarlı.
+ * Açık temada da gece kalır: kahraman alanı her zaman koşunun gecesidir.
+ */
+@utility sky {
+  color: var(--snow);
+  background-color: var(--night);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='160' shape-rendering='crispEdges'%3E%3Cg fill='%23a9b9c3'%3E%3Crect x='18' y='22' width='3' height='3'/%3E%3Crect x='121' y='9' width='2' height='2'/%3E%3Crect x='201' y='41' width='3' height='3'/%3E%3Crect x='77' y='63' width='2' height='2'/%3E%3Crect x='162' y='97' width='2' height='2'/%3E%3Crect x='36' y='121' width='2' height='2'/%3E%3Crect x='224' y='138' width='3' height='3'/%3E%3C/g%3E%3Cg fill='%232db6bc'%3E%3Crect x='96' y='30' width='3' height='3'/%3E%3Crect x='186' y='76' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(to bottom, var(--night-deep), var(--night) 55%, var(--petrol));
+  background-size:
+    240px 160px,
+    100% 100%;
+}
+
+/* Yalnızca yıldızlar, zeminsiz: etkinlik sayfası kendi tema renginin üstüne koyar. */
+@utility stars {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='160' shape-rendering='crispEdges'%3E%3Cg fill='%23a9b9c3'%3E%3Crect x='18' y='22' width='3' height='3'/%3E%3Crect x='121' y='9' width='2' height='2'/%3E%3Crect x='201' y='41' width='3' height='3'/%3E%3Crect x='77' y='63' width='2' height='2'/%3E%3Crect x='162' y='97' width='2' height='2'/%3E%3Crect x='36' y='121' width='2' height='2'/%3E%3Crect x='224' y='138' width='3' height='3'/%3E%3C/g%3E%3Cg fill='%232db6bc'%3E%3Crect x='96' y='30' width='3' height='3'/%3E%3Crect x='186' y='76' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 240px 160px;
+}
+
+/* Ufuk çizgisi ve altındaki çakıl taşları. */
+@utility horizon {
+  border-bottom: 2px solid currentColor;
+}
+@utility ground-pebbles {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='12' shape-rendering='crispEdges'%3E%3Cg fill='%23a9b9c3' fill-opacity='.55'%3E%3Crect x='6' y='3' width='4' height='2'/%3E%3Crect x='31' y='7' width='2' height='2'/%3E%3Crect x='52' y='2' width='6' height='2'/%3E%3Crect x='77' y='8' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 96px 12px;
+  background-repeat: repeat-x;
+}
+
+/*
+ * Piksel blok: çentikli köşeli düz renk. Kenarlar dört yöne 4 px gölgeyle çizilir (köşeler boş kalır, piksel köşe olur);
+ * içerideki alt gölge tuşun kalınlığıdır. Basınca 2 px iner. --block rengi çağıran sınıf verir. Kenarlar yerleşimi
+ * etkilemez; düğmenin çevresinde en az 4 px boşluk bırakılır.
+ */
+@utility pixel-block {
+  background: var(--block);
+  box-shadow:
+    0 calc(var(--px) * -1) 0 0 var(--block),
+    0 var(--px) 0 0 var(--block),
+    calc(var(--px) * -1) 0 0 0 var(--block),
+    var(--px) 0 0 0 var(--block),
+    inset 0 calc(var(--px) * -1) 0 0 rgb(0 0 0 / 0.28);
+}
+@utility pixel-frame {
+  box-shadow:
+    0 calc(var(--px) * -1) 0 0 var(--frame),
+    0 var(--px) 0 0 var(--frame),
+    calc(var(--px) * -1) 0 0 0 var(--frame),
+    var(--px) 0 0 0 var(--frame);
+}
+
+/* Dinozor yüklemede soldan koşarak yerine gelir; bacaklar iki kareyle koşar; tıklanınca zıplar. */
+@utility dino-arrive {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: dino-arrive 1.4s steps(14) both;
+  }
+}
+@utility dino-legs-a {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: legs-a 0.24s steps(1) 6;
+  }
+}
+@utility dino-legs-b {
+  opacity: 0;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: legs-b 0.24s steps(1) 6;
+  }
+}
+@utility dino-jump {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: dino-jump 0.56s steps(8) both;
+  }
+}
+@utility blink {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: blink 1.1s steps(1) infinite;
+  }
+}
+
+@keyframes dino-arrive {
   from {
-    clip-path: inset(100% 0 0 0);
+    transform: translateX(-70vw);
   }
   to {
-    clip-path: inset(0);
+    transform: translateX(0);
+  }
+}
+@keyframes legs-a {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes legs-b {
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes dino-jump {
+  50% {
+    transform: translateY(-2.75rem);
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
   }
 }

@@ -69,23 +69,27 @@ export function Countdown({
     // elapsed her saniye değişir: yenileme gelmediyse bu etki saniyede bir yeniden bakar, sınırlar yukarıda.
   }, [done, elapsed, target, router]);
 
+  // Skor sayacı: oyunlardaki gibi sabit genişlikte piksel rakamlar, birimler küçük harfle yanında.
   return (
-    <div>
-      <p className="text-lg font-semibold">{label}</p>
+    <div className="font-pixel">
+      <p className="text-sm tracking-wider uppercase opacity-85">{label}</p>
       {done ? (
-        <p className="mt-1 text-2xl font-bold">Süre doldu</p>
+        <p className="mt-1 text-2xl">Süre doldu</p>
       ) : (
         <>
           {/* Ekran okuyucu her saniyeyi okumasın: sabit bir cümle ve sayaç ayrı verilir. */}
           <p className="sr-only">
             {initial.days} gün {initial.hours} saat kaldı
           </p>
-          <p aria-hidden="true" className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-1 tabular-nums">
-            <span className="text-4xl font-bold sm:text-5xl">
-              {left.days}
-              <span className="ml-1.5 text-lg font-semibold">gün</span>
+          <p
+            aria-hidden="true"
+            className="mt-1 flex flex-wrap items-baseline gap-x-3 leading-none tabular-nums"
+          >
+            <span className="text-5xl sm:text-6xl">
+              {pad(left.days)}
+              <span className="ml-1 text-xl">G</span>
             </span>
-            <span className="text-2xl font-semibold">
+            <span className="text-2xl sm:text-3xl">
               {pad(left.hours)}:{pad(left.minutes)}:{pad(left.seconds)}
             </span>
           </p>

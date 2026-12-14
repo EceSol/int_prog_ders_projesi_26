@@ -2,6 +2,7 @@ import { EVENT_ROLE_LABELS } from '@gamejam/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { Run } from '@/components/run';
 import { StageTimeline } from '@/components/stage-timeline';
 import { EmptyState, textLink } from '@/components/ui';
 import { getPanelEvent } from '@/lib/server-api';
@@ -66,6 +67,10 @@ export default async function EventTodayPage({ params }: { params: Promise<{ eve
                 'Bütün aşamalar tamamlandı.'
               )}
             </p>
+            {/* Koşu şeridi göz için: aynı bilgi aşağıdaki tabloda tam tarih ve saatle yazılı. */}
+            <div aria-hidden="true" className="sky mt-5 px-5 pt-2 pb-5 sm:px-6">
+              <Run rows={rows} live tone="sky" toy={false} />
+            </div>
             <div className="mt-4">
               <StageTimeline stages={event.stages} now={event.now} />
             </div>

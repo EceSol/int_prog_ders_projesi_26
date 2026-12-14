@@ -3,6 +3,7 @@ import { Sofia_Sans } from 'next/font/google';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
 import { SITE_NAME } from '@/lib/site';
+import { pixelify } from '@/lib/theme-fonts';
 import './globals.css';
 
 // Kılavuzdaki Bahnschrift yalnızca Windows'ta var; Sofia Sans aynı DIN ailesinden, açık lisanslı ve Türkçe harfleri tam.
@@ -15,14 +16,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#302768',
+  themeColor: '#0b0f2a',
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Her sayfa istek anında üretilir; yoksa CSP nonce'u betiklere işlenemez.
   await connection();
   return (
-    <html lang="tr" className={sofia.variable}>
+    <html lang="tr" className={`${sofia.variable} ${pixelify.variable}`}>
       <body className="min-h-dvh font-sans antialiased">{children}</body>
     </html>
   );
