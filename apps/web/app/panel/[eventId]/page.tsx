@@ -1,15 +1,64 @@
-import { EVENT_ROLE_LABELS } from '@gamejam/shared';
+import { EVENT_ROLE_LABELS, type EventRole, type EventStage } from '@gamejam/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Run } from '@/components/run';
 import { StageTimeline } from '@/components/stage-timeline';
-import { EmptyState, textLink } from '@/components/ui';
+import { buttonClass, EmptyState, textLink } from '@/components/ui';
 import { getPanelEvent } from '@/lib/server-api';
 import { describeStages } from '@/lib/stages';
 import { formatDateTime } from '@/lib/time';
 
 export const metadata: Metadata = { title: 'Bugün' };
+
+interface Task {
+  label: string;
+  segment: string;
+}
+
+/**
+ * Bugün yapılacak iş: göreve ve sürmekte olan (ya da sıradaki) aşamaya göre en fazla iki bağlantı.
+ * Yalnızca yol gösterir; sayfaların kendisi ve API yetkiyi ayrıca denetler.
+ */
+function todayTasks(roles: readonly EventRole[], isAdmin: boolean, stage: EventStage | undefined): Task[] {
+  const tasks: Task[] = [];
+  if (isAdmin || roles.includes('organizer')) {
+    if (!stage) tasks.push({ label: 'Takvimi gir', segment: 'ayarlar/takvim' });
+    else if (stage === 'application') tasks.push({ label: 'Başvuruları incele', segment: 'basvurular' });
+    else if (stage === 'training')
+      tasks.push(
+        { label: 'Eğitimleri yönet', segment: 'egitimler' },
+        { label: 'Devamı izle', segment: 'devam' },
+      );
+    else if (stage === 'jam')
+      tasks.push(
+        { label: 'Takımları gör', segment: 'takimlar' },
+        { label: 'Teslimleri izle', segment: 'jam' },
+      );
+    else tasks.push({ label: 'Teslim edilen oyunlar', segment: 'jam' });
+  }
+  if (roles.includes('participant')) {
+    if (stage === 'training')
+      tasks.push(
+        { label: 'Eğitim takvimi', segment: 'egitimler' },
+        { label: 'Yoklama durumun', segment: 'devam' },
+      );
+    else if (stage === 'jam')
+      tasks.push({ label: 'Oyununu yükle', segment: 'jam' }, { label: 'Takımın', segment: 'takimim' });
+    else if (stage === 'results') tasks.push({ label: 'Teslim ettiğin oyun', segment: 'jam' });
+    else
+      tasks.push(
+        { label: 'Yaratıcı girdilerin', segment: 'girdilerim' },
+        { label: 'Takımın', segment: 'takimim' },
+      );
+  }
+  if (roles.includes('instructor') || roles.includes('assistant'))
+    tasks.push({ label: 'Eğitimlerin', segment: 'egitimler' }, { label: 'Hakediş', segment: 'hakedis' });
+  // Aynı sayfa iki görevden gelirse bir kez gösterilir.
+  return tasks
+    .filter((task, index) => tasks.findIndex((other) => other.segment === task.segment) === index)
+    .slice(0, 3);
+}
 
 export default async function EventTodayPage({ params }: { params: Promise<{ eventId: string }> }) {
   const event = await getPanelEvent((await params).eventId);
@@ -20,6 +69,7 @@ export default async function EventTodayPage({ params }: { params: Promise<{ eve
   const current = rows.find((row) => row.progress === 'current');
   const next = rows.find((row) => row.progress === 'upcoming');
   const canEdit = event.isAdmin || event.roles.includes('organizer');
+  const tasks = todayTasks(event.roles, event.isAdmin, (current ?? next)?.stage);
 
   return (
     <>
@@ -29,6 +79,29 @@ export default async function EventTodayPage({ params }: { params: Promise<{ eve
           ? `Bu etkinlikteki görevin: ${roles.join(', ')}.`
           : 'Sistem yöneticisi olarak bu etkinliği görüyorsun.'}
       </p>
+
+      {tasks.length > 0 && event.status !== 'archived' && (
+        <section
+          aria-labelledby="siradaki-is"
+          className="pixel-frame mt-8 grid max-w-3xl gap-4 bg-surface p-5 [--frame:var(--action)] sm:p-6"
+        >
+          <h2 id="siradaki-is" className="font-pixel text-xl">
+            {current ? `Şu an ${current.label}: sıradaki işin` : 'Sıradaki işin'}
+          </h2>
+          <ul className="flex flex-wrap gap-4">
+            {tasks.map((task, index) => (
+              <li key={task.segment}>
+                <Link
+                  href={`/panel/${event.id}/${task.segment}`}
+                  className={buttonClass(index === 0 ? 'primary' : 'quiet')}
+                >
+                  {task.label} ▸
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section aria-labelledby="asamalar" className="mt-10 max-w-3xl">
         <h2 id="asamalar" className="text-2xl font-bold">

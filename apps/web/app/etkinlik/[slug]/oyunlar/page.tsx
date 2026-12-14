@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { SkyBand } from '@/components/brand';
+import { Gamepad } from '@/components/sprites';
 import { EmptyState, textLink } from '@/components/ui';
 import { getPublicGames } from '@/lib/server-api';
 
@@ -42,7 +43,7 @@ export default async function PublicGamesPage({ params }: { params: Promise<{ sl
             {list.games.map((game) => (
               <li
                 key={game.slug}
-                className="grid content-start gap-3 rounded-control border border-line bg-surface p-4"
+                className="pixel-frame grid content-start gap-3 bg-surface p-4 transition-transform duration-300 ease-calm [--frame:var(--line)] hover:[--frame:var(--action)] motion-safe:hover:-translate-y-1"
               >
                 {game.coverFileId ? (
                   <img
@@ -52,11 +53,8 @@ export default async function PublicGamesPage({ params }: { params: Promise<{ sl
                     className="aspect-video w-full rounded-control bg-ground object-cover"
                   />
                 ) : (
-                  <div
-                    aria-hidden="true"
-                    className="flex aspect-video items-center justify-center rounded-control bg-ground text-ink-soft"
-                  >
-                    Görsel yok
+                  <div aria-hidden="true" className="sky flex aspect-video items-center justify-center">
+                    <Gamepad className="h-14 w-auto text-snow" />
                   </div>
                 )}
                 <h2 className="text-xl font-bold wrap-anywhere">

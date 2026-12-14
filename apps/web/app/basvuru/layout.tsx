@@ -26,7 +26,7 @@ export default async function ApplyLayout({ children }: { children: ReactNode })
           </>
         )}
       </NightBar>
-      <main id="icerik" className="mx-auto max-w-4xl px-5 py-10 sm:px-8">
+      <main id="icerik" tabIndex={-1} className="mx-auto max-w-4xl px-5 py-10 outline-none sm:px-8">
         {children}
       </main>
     </>
