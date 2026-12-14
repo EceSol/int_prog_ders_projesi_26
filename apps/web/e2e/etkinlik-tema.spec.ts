@@ -48,7 +48,9 @@ test('ana sayfadan bağlantıyla geçilince etkinliğin teması uygulanır; tam 
       );
       expect(value.toLowerCase(), variable).toBe(color.toLowerCase());
     }
-    await expect(header).toHaveCSS('background-color', rgb(theme.primary));
+    // Başlık gece göğü gibi etkinliğin zemin renginde; ana renk alt kenarda ve ufuk çizgisinde.
+    await expect(header).toHaveCSS('background-color', rgb(theme.background));
+    await expect(header).toHaveCSS('border-bottom-color', rgb(theme.primary));
     await expect(root).toHaveCSS('background-color', rgb(theme.background));
   }
 

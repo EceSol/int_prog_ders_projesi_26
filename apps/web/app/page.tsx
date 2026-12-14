@@ -48,7 +48,7 @@ export default async function HomePage() {
                 {applying && (
                   <Link
                     href={`/basvuru?etkinlik=${encodeURIComponent(site.slug)}`}
-                    className={`${buttonClass('primary')} min-h-13 px-7 text-xl [--block:var(--turquoise)] text-night hover:[--block:#74dade]`}
+                    className="pixel-block inline-flex min-h-13 items-center justify-center px-7 font-pixel text-xl tracking-wide text-night transition-[translate] duration-150 ease-calm [--block:var(--turquoise)] hover:[--block:#74dade] focus-visible:outline-offset-[6px] active:translate-y-0.5"
                   >
                     Başvur ▸
                   </Link>

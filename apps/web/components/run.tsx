@@ -14,9 +14,9 @@ const short = (iso: string) => SHORT.format(new Date(iso));
  * Metin her iki durumda da zeminin yazı rengidir; renk yalnızca çizimlerde ve küçük işaretlerde durur.
  */
 const TONES = {
-  sky: { next: 'text-orange', later: 'text-mist/55', now: 'text-turquoise' },
+  sky: { next: 'text-orange', later: 'text-mist/55', now: 'text-turquoise', line: '' },
   // Etkinlik renginin her zeminde okunacağı garanti değil: yazılarda değil, yalnızca çizimlerde kullanılır.
-  theme: { next: 'text-(--t-accent)', later: 'opacity-45', now: '' },
+  theme: { next: 'text-(--t-accent)', later: 'opacity-45', now: '', line: '[--horizon:var(--t-primary)]' },
 } as const;
 
 /**
@@ -45,7 +45,7 @@ export function Run({
   const before = currentIndex === -1 && nextIndex === 0;
 
   return (
-    <div className="overflow-x-clip">
+    <div className={`overflow-x-clip ${colors.line}`}>
       <ol className="grid auto-cols-fr grid-flow-col">
         {rows.map((row, index) => {
           const isNow = index === currentIndex;

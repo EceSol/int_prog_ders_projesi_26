@@ -262,7 +262,7 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
         Koşu kahramanı: etkinliğin zemin renginde seyrek piksel yıldızlar, büyük piksel başlık, sağ üstte skor sayacı,
         altta takvimin ufuk çizgisi. Yazı rengi zeminin okunur rengidir; etkinlik renkleri yalnızca düğmede ve çizimlerde.
       */}
-      <header className="stars overflow-x-clip bg-(--t-bg)">
+      <header className="stars overflow-x-clip border-b-4 border-(--t-primary) bg-(--t-bg)">
         <div className={`mx-auto px-5 sm:px-8 ${layout.wrap}`}>
           <div className="flex min-h-11 items-center pt-5">
             <Link
