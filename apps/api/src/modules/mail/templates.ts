@@ -154,6 +154,23 @@ Bir yer açılırsa sana davet e-postası gelecek. Başvurunun durumunu her zama
 
 {{ url }}`,
   },
+  training_changed: {
+    label: 'Eğitim programı değişti',
+    subject: '{{ eventName }}: "{{ title }}" eğitiminde değişiklik',
+    body: `Merhaba {{ name }},
+
+{{ eventName }} etkinliğindeki "{{ title }}" eğitiminde değişiklik var:
+
+{{ change }}
+
+Güncel bilgiler
+Zaman: {{ when }}
+Yer: {{ location }}
+
+Eğitim sayfası:
+
+{{ url }}`,
+  },
 } as const satisfies Record<string, MailTemplate>;
 
 export type MailTemplateKey = keyof typeof MAIL_TEMPLATES;

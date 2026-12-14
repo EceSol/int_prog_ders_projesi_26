@@ -32,6 +32,7 @@ import {
 import { type AcceptedDelivery, MailHooks } from '../mail/mail.hooks.js';
 import { MailService } from '../mail/mail.service.js';
 import type { MailTemplateKey } from '../mail/templates.js';
+import { closeActiveMembership } from '../teams/roster.js';
 import {
   type AdmissionLimits,
   invitationDue,
@@ -869,6 +870,15 @@ export class AdmissionService implements OnModuleInit {
       .set({ status: to, endedAt: sql`now()` })
       .where(eq(participants.id, participant.id));
     await this.transition(tx, actor, application, to, reason);
+    // Takımdaki aktif üyelik de aynı işlemde kapanır: ayrılan kişi takım alanından ve takım listesinden düşer.
+    await closeActiveMembership(
+      tx,
+      actor,
+      participant,
+      to === 'left'
+        ? `Katılımcı etkinlikten ayrıldı.${reason ? ` ${reason}` : ''}`
+        : `Katılım iptal edildi. ${reason ?? ''}`.trim(),
+    );
     await tx
       .delete(eventRoles)
       .where(

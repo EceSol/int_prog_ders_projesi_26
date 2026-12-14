@@ -191,7 +191,11 @@ describe('liste ve detay', () => {
     const base = applicationBase(event.id);
     await me.client.patch(
       base,
-      draftBody(campus, { technologies: 'Unity, C#', extraAnswers: { oyun_motoru: 'Godot' } }),
+      draftBody(campus, {
+        technologies: 'Unity, C#',
+        formVersionId: form.body.id,
+        extraAnswers: { oyun_motoru: 'Godot' },
+      }),
     );
     await me.client.upload(`${base}/transcript`, { name: 'transkript.pdf', content: PDF });
     expect((await submitOf(me.client, base)).status).toBe(200);
@@ -553,7 +557,7 @@ describe('form oluşturucu', () => {
     const path = `/api/events/${event.id}/application-form`;
     const v1 = await staff.client.post(path, { fields: [field] });
     await staff.client.post(`${path}/${v1.body.id}/activate`, {});
-    const me = await apply(event.id, { extraAnswers: { oyun_motoru: 'Unity' } });
+    const me = await apply(event.id, { formVersionId: v1.body.id, extraAnswers: { oyun_motoru: 'Unity' } });
     expect((await applicationOf(t, event.id, me.user.id))?.formVersionId).toBe(v1.body.id);
 
     const v2 = await staff.client.post(path, {

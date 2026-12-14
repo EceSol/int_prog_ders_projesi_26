@@ -12,8 +12,18 @@ import type {
   ThemeTokens,
 } from '@gamejam/shared';
 import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { API_URL } from './config';
+import type {
+  ApplicationEvaluations,
+  AssignmentDetail,
+  CriteriaSetView,
+  ListDetail,
+  ListSummary,
+  MyAssignments,
+  SelectionOverview,
+} from './selection';
 import type { StageWindow } from './stages';
 
 export interface Me {
@@ -88,6 +98,54 @@ export const getPanelEvent = cache(async (eventId: string): Promise<PanelEvent |
   return read<PanelEvent>(response);
 });
 
+/** Arşivdeki etkinlikte seçim ekranları yalnızca okunur; API zaten her yazmayı reddeder, ekran da düğmeyi göstermez. */
+export async function isEventArchived(eventId: string): Promise<boolean> {
+  return (await getPanelEvent(eventId))?.status === 'archived';
+}
+
+/** Yetkisiz, olmayan ya da bozuk kimlikli kayıt "bulunamadı" sayfasına gider; diğer hatalar hata sayfasına düşer. */
+async function getOrNotFound<T>(path: string): Promise<T> {
+  const response = await get(path);
+  if ([400, 401, 403, 404].includes(response.status)) notFound();
+  return read<T>(response);
+}
+
+const selectionPath = (eventId: string, rest: string) => `/events/${encodeURIComponent(eventId)}${rest}`;
+
+export const getSelectionOverview = (eventId: string) =>
+  getOrNotFound<SelectionOverview>(selectionPath(eventId, '/selection/overview'));
+
+export const listCriteriaSets = (eventId: string) =>
+  getOrNotFound<CriteriaSetView[]>(selectionPath(eventId, '/criteria-sets'));
+
+export const listMyAssignments = (eventId: string) =>
+  getOrNotFound<MyAssignments>(selectionPath(eventId, '/assignments/mine'));
+
+export const getAssignment = (eventId: string, assignmentId: string) =>
+  getOrNotFound<AssignmentDetail>(selectionPath(eventId, `/assignments/${encodeURIComponent(assignmentId)}`));
+
+export const listSelectionLists = (eventId: string) =>
+  getOrNotFound<ListSummary[]>(selectionPath(eventId, '/selection-lists'));
+
+export const getSelectionList = (eventId: string, listId: string) =>
+  getOrNotFound<ListDetail>(selectionPath(eventId, `/selection-lists/${encodeURIComponent(listId)}`));
+
+/** Öteki değerlendirmeler yardımcı bilgidir: alınamazsa sayfa açılmaya devam eder, bu yüzden hata fırlatmaz. */
+export async function getApplicationEvaluations(
+  eventId: string,
+  applicationId: string,
+): Promise<ApplicationEvaluations | null> {
+  try {
+    const response = await get(
+      selectionPath(eventId, `/applications/${encodeURIComponent(applicationId)}/evaluations`),
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as ApplicationEvaluations;
+  } catch {
+    // Bağlantı kopması ya da okunamayan cevap da "alınamadı" sayılır; kişinin kendi puanları yine görünür.
+    return null;
+  }
+}
 export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'expired' | 'revoked';
 
 export interface InvitationDetail {
@@ -134,6 +192,20 @@ export async function listMyInvitations(): Promise<MyInvitation[] | null> {
     return await read<MyInvitation[]>(await get('/invitations'));
   } catch {
     return null;
+  }
+}
+
+/** Bir okuma sonucu: veri, "yok ya da yetkin yok" (ikisi ayırt edilmez) ya da beklenmeyen hata. */
+export type ApiRead<T> = { kind: 'ok'; data: T } | { kind: 'missing' } | { kind: 'error' };
+
+/** Sayfa verisi için GET. Hata fırlatmaz: sayfa her sonucu açıkça gösterir. */
+export async function getJson<T>(path: string): Promise<ApiRead<T>> {
+  try {
+    const response = await get(path);
+    if (response.ok) return { kind: 'ok', data: (await response.json()) as T };
+    return [400, 401, 403, 404].includes(response.status) ? { kind: 'missing' } : { kind: 'error' };
+  } catch {
+    return { kind: 'error' };
   }
 }
 
@@ -330,6 +402,169 @@ export async function getPreview(eventId: string): Promise<SiteData | null> {
   const response = await get(`/events/${encodeURIComponent(eventId)}/preview`);
   if (MISSING.includes(response.status)) return null;
   return read<SiteData>(response);
+}
+
+export type CreativeInputKind = 'concept' | 'color' | 'sentence';
+
+export interface CreativeInputTypeItem {
+  id: string;
+  kind: CreativeInputKind;
+  label: string;
+  count: number;
+  maxLength: number;
+  position: number;
+}
+
+export interface CreativeInputValue {
+  typeId: string;
+  slot: number;
+  value: string;
+}
+
+/** Organizatörün girdi ekranı: türler, son tarih, her aktif katılımcının girdileri ve eksikleri. */
+export interface CreativeInputsOverview {
+  now: string;
+  deadline: string | null;
+  types: (CreativeInputTypeItem & { entered: number })[];
+  participants: {
+    participantId: string;
+    fullName: string;
+    category: Category;
+    required: number;
+    filled: number;
+    complete: boolean;
+    missing: { typeId: string; label: string; missing: number }[];
+    values: CreativeInputValue[];
+  }[];
+  incomplete: number;
+}
+
+export async function getCreativeInputsOverview(eventId: string): Promise<CreativeInputsOverview | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/creative-inputs`);
+  if (MISSING.includes(response.status)) return null;
+  return read<CreativeInputsOverview>(response);
+}
+
+/** Katılımcının kendi girdileri. Aktif katılımcı değilse (403) null. */
+export interface MyCreativeInputs {
+  now: string;
+  deadline: string | null;
+  /** Son tarih geçmediyse true. */
+  open: boolean;
+  types: (CreativeInputTypeItem & { values: CreativeInputValue[] })[];
+}
+
+export async function getMyCreativeInputs(eventId: string): Promise<MyCreativeInputs | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/my/creative-inputs`);
+  if (MISSING.includes(response.status)) return null;
+  return read<MyCreativeInputs>(response);
+}
+
+export interface TeamLogo {
+  fileId: string;
+  /** Tarama sonucu: yalnızca 'clean' olan dosya gösterilir. */
+  status: 'quarantined' | 'clean' | 'rejected' | 'scan_failed' | null;
+}
+
+export interface TeamMemberItem {
+  participantId: string;
+  fullName: string;
+  category: Category;
+  duty: string;
+}
+
+export interface TeamsOverview {
+  now: string;
+  rules: { teamCount: number; programmersPerTeam: number; designersPerTeam: number };
+  roster: { total: number; programmers: number; designers: number };
+  feasibility: {
+    feasible: boolean;
+    problems: string[];
+    requiredProgrammers: number;
+    requiredDesigners: number;
+  };
+  approved: boolean;
+  preview: {
+    id: string;
+    version: number;
+    seed: string;
+    createdAt: string;
+    /** Önizleme eskidiyse nedeni; onaylanamaz. */
+    stale: string | null;
+    teams: {
+      number: number;
+      members: { participantId: string; fullName: string; category: Category }[];
+      programmers: number;
+      designers: number;
+    }[];
+  } | null;
+  teams: {
+    id: string;
+    number: number;
+    name: string;
+    bio: string;
+    repositoryUrl: string | null;
+    logo: TeamLogo | null;
+    members: TeamMemberItem[];
+    programmers: number;
+    designers: number;
+    short: { programmers: number; designers: number };
+  }[];
+  unassigned: { participantId: string; fullName: string; category: Category }[];
+  generations: {
+    id: string;
+    version: number;
+    status: 'preview' | 'approved' | 'discarded';
+    seed: string;
+    teamCount: number;
+    createdAt: string;
+    approvedAt: string | null;
+    createdByName: string;
+  }[];
+  changes: {
+    id: string;
+    participantName: string;
+    fromTeam: string | null;
+    toTeam: string | null;
+    reason: string;
+    changedByName: string;
+    createdAt: string;
+  }[];
+}
+
+export async function getTeamsOverview(eventId: string): Promise<TeamsOverview | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/teams`);
+  if (MISSING.includes(response.status)) return null;
+  return read<TeamsOverview>(response);
+}
+
+export interface MyTeam {
+  now: string;
+  me: string;
+  team: {
+    id: string;
+    number: number;
+    name: string;
+    bio: string;
+    repositoryUrl: string | null;
+    logo: TeamLogo | null;
+  };
+  members: TeamMemberItem[];
+  types: { id: string; kind: CreativeInputKind; label: string; count: number }[];
+  inputs: (CreativeInputValue & { participantId: string })[];
+}
+
+/**
+ * Katılımcının takım çalışma alanı. 'none': takımlar henüz kurulmamış ya da kişi bir takıma yerleşmemiş (404);
+ * 'denied': aktif katılımcı değil (403), örneğin etkinlikten ayrılmış.
+ */
+export async function getMyTeam(
+  eventId: string,
+): Promise<{ kind: 'ok'; team: MyTeam } | { kind: 'none' } | { kind: 'denied' }> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/my/team`);
+  if (response.status === 404) return { kind: 'none' };
+  if ([400, 401, 403].includes(response.status)) return { kind: 'denied' };
+  return { kind: 'ok', team: await read<MyTeam>(response) };
 }
 
 // ---------------------------------------------------------------------------------------------

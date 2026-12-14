@@ -114,7 +114,15 @@ export function TranscriptUpload({
             <p className="text-danger" role="alert">
               {transcript.status === 'rejected'
                 ? 'Bu dosya kullanılamaz. Başka bir dosya yükle.'
-                : 'Dosya taranamadı. Biraz sonra yeniden dene ya da yeni bir dosya yükle.'}
+                : 'Dosya taranamadı. Tarama kendiliğinden yeniden denenir; durumu yenileyerek bakabilir ya da yeni bir dosya yükleyebilirsin.'}
+              {transcript.status === 'scan_failed' && (
+                <>
+                  {' '}
+                  <button type="button" className={textLink} onClick={() => router.refresh()}>
+                    Durumu yenile
+                  </button>
+                </>
+              )}
             </p>
           )}
         </div>

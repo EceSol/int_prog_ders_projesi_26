@@ -464,7 +464,10 @@ describe('taslak ve gönderim', () => {
     const me = await applicant(t);
     const base = baseOf(event.id);
 
-    const wrong = await me.client.patch(base, { extraAnswers: { oyun_motoru: 'Unreal' } });
+    const wrong = await me.client.patch(base, {
+      formVersionId: v1.id,
+      extraAnswers: { oyun_motoru: 'Unreal' },
+    });
     expect(wrong.body.error.fields['extraAnswers.oyun_motoru']).toBeTruthy();
     expect((await me.client.patch(base, draftBody(campus))).status).toBe(200);
     await me.client.upload(`${base}/transcript`, { name: 'transkript.pdf', content: PDF });
@@ -473,7 +476,12 @@ describe('taslak ve gönderim', () => {
     expect(unanswered.body.error.fields['extraAnswers.oyun_motoru']).toEqual(['Bu soruyu yanıtla']);
 
     expect(
-      (await me.client.patch(base, { extraAnswers: { oyun_motoru: 'Unity', bilinmeyen: 'x' } })).status,
+      (
+        await me.client.patch(base, {
+          formVersionId: v1.id,
+          extraAnswers: { oyun_motoru: 'Unity', bilinmeyen: 'x' },
+        })
+      ).status,
     ).toBe(200);
     expect((await submitOf(me.client, base)).status).toBe(200);
     expect((await applicationOf(t, event.id, me.user.id))?.extraAnswers).toEqual({ oyun_motoru: 'Unity' });
@@ -488,7 +496,9 @@ describe('taslak ve gönderim', () => {
       'oyun_motoru',
       'not_alani',
     ]);
-    expect((await me.client.patch(base, { extraAnswers: { not_alani: 'Merhaba' } })).status).toBe(200);
+    expect(
+      (await me.client.patch(base, { formVersionId: v1.id, extraAnswers: { not_alani: 'Merhaba' } })).status,
+    ).toBe(200);
     expect((await applicationOf(t, event.id, me.user.id))?.formVersionId).toBe(v1.id);
 
     const fresh = await applicant(t);
@@ -925,6 +935,12 @@ describe('form sürümü değişince', () => {
     const stale = await me.client.patch(base, { formVersionId: v1.id, fullName: 'Yeni Ad' });
     expect([stale.status, stale.body.error.code]).toEqual([409, 'CONFLICT']);
     expect(stale.body.error.fields.formVersionId).toBeTruthy();
+    // Sürüm söylemeden ek soru yanıtı yazmak da reddedilir: eski sayfa yeni sorunun anahtarına yazamaz.
+    const unversioned = await me.client.patch(base, { extraAnswers: { tecrube: '3' } });
+    expect([unversioned.status, unversioned.body.error.code]).toEqual([409, 'CONFLICT']);
+    // "Form yok" gören eski sayfa da (açık null) yalnızca temel alanları kaydetse bile reddedilir.
+    const noForm = await me.client.patch(base, { formVersionId: null, fullName: 'Yeni Ad' });
+    expect([noForm.status, noForm.body.error.code]).toEqual([409, 'CONFLICT']);
     expect((await applicationOf(t, event.id, me.user.id))?.fullName).toBe('Ece Örnek');
     for (const formVersionId of [v1.id, null, v2.id]) {
       // v2.id: ekran yenilenmiş ama taslak hâlâ v1'de kayıtlı; önce yeni sürümde kaydedilmeli.

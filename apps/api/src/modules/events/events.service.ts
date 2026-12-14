@@ -26,6 +26,7 @@ import {
   themeVersions,
   users,
 } from '../../db/schema/index.js';
+import { insertDefaultInputTypes } from '../teams/creative-input-defaults.js';
 
 /** Kopyalanacak etkinlik yoksa yeni etkinliğin başlangıç değerleri; hepsi panelden değiştirilebilir. */
 const DEFAULT_QUOTAS = [
@@ -137,6 +138,7 @@ export class EventsService {
         await tx
           .insert(eventSettings)
           .values({ ...source?.settings, eventId: event.id, activeThemeVersionId: theme?.id });
+        await insertDefaultInputTypes(tx, event.id);
         await tx.insert(categoryQuotas).values(
           (source?.quotas.length ? source.quotas : DEFAULT_QUOTAS).map((quota) => ({
             category: quota.category,
