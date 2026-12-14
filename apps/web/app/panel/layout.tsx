@@ -28,7 +28,7 @@ export default async function PanelLayout({ children }: { children: ReactNode })
         <span className="max-w-56 truncate text-mist">{me.name}</span>
         <SignOutButton />
       </NightBar>
-      <main id="icerik" className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
+      <main id="icerik" tabIndex={-1} className="mx-auto max-w-6xl px-5 py-10 outline-none sm:px-8">
         {children}
       </main>
     </>
