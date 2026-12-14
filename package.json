@@ -20,7 +20,8 @@
     "test": "pnpm --filter @gamejam/shared build && pnpm -r test",
     "db:generate": "pnpm --filter @gamejam/api db:generate",
     "db:migrate": "pnpm --filter @gamejam/api db:migrate",
-    "db:seed": "pnpm --filter @gamejam/api db:seed"
+    "db:seed": "pnpm --filter @gamejam/api db:seed",
+    "db:seed-demo": "pnpm --filter @gamejam/api db:seed-demo"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

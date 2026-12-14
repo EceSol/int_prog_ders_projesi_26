@@ -149,6 +149,21 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Gösterim için iki demo hesap: başvurmamış bir öğrenci ve daveti onaylamış bir katılımcı. Önce seed çalışmış
+  # olmalı. Var olan hesabı atlar, hiçbir kaydı değiştirmez; tekrar çalıştırılabilir:
+  #   docker compose --profile seed-demo run --rm seed-demo
+  seed-demo:
+    image: gamejam-app
+    pull_policy: never
+    profiles: [seed-demo]
+    command: ['node', 'apps/api/dist/db/seed-demo.js']
+    environment:
+      DATABASE_URL: postgres://gamejam:${POSTGRES_PASSWORD}@postgres:5432/gamejam
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
 volumes:
   postgres-data:
   storage:

@@ -12,7 +12,8 @@
     "test": "vitest run",
     "db:generate": "pnpm build && drizzle-kit generate",
     "db:migrate": "pnpm build && node --env-file=../../.env dist/db/migrate.js",
-    "db:seed": "pnpm build && node --env-file=../../.env dist/db/seed.js"
+    "db:seed": "pnpm build && node --env-file=../../.env dist/db/seed.js",
+    "db:seed-demo": "pnpm build && node --env-file=../../.env dist/db/seed-demo.js"
   },
   "dependencies": {
     "@gamejam/shared": "workspace:*",
