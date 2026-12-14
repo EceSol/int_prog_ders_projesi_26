@@ -4,6 +4,7 @@ import { Wordmark } from '@/components/brand';
 import { Countdown } from '@/components/countdown';
 import { DinoGame } from '@/components/dino-game';
 import { Run } from '@/components/run';
+import { Icon } from '@/components/sprites';
 import { buttonClass, textLink } from '@/components/ui';
 import { getPublicSite, listPublicEvents } from '@/lib/server-api';
 import { describeStages, nextMilestone, type StageRow } from '@/lib/stages';
@@ -56,26 +57,23 @@ export default async function HomePage() {
           </Link>
         </header>
 
-        <div className="mx-auto grid max-w-6xl items-center gap-x-14 gap-y-10 px-5 pt-12 sm:px-8 sm:pt-16 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <div className="mx-auto grid max-w-6xl items-center gap-x-14 gap-y-10 px-5 pt-8 sm:px-8 sm:pt-16 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div>
-            <p className="font-pixel text-sm tracking-widest text-turquoise uppercase">
-              Balıkesir Üniversitesi · Teknokent
-            </p>
-            <h1 className="mt-4 font-pixel text-[2.75rem] leading-[0.95] sm:text-7xl">
+            <h1 className="font-pixel text-[2.75rem] leading-[0.95] sm:text-7xl">
               Oyun Geliştirme Kampı ve Game Jam
             </h1>
             <p className="mt-6 max-w-xl text-lg text-snow/85">
-              Kampta oyun geliştirmeyi öğren, takımını kur, Game Jam’de oyununu teslim et. Başvurudan sonuca
-              her adım burada.
+              Balıkesir Üniversitesi ve Teknokent’in kampında oyun geliştirmeyi öğren, takımını kur, Game
+              Jam’de oyununu teslim et. Başvurudan sonuca her adım burada.
             </p>
             {site && (
               <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-4">
                 {applying ? (
                   <Link
                     href={`/basvuru?etkinlik=${slug}`}
-                    className="pixel-block inline-flex min-h-13 items-center justify-center px-7 font-pixel text-xl tracking-wide text-night transition-[translate] duration-150 ease-calm [--block:var(--turquoise)] hover:[--block:#74dade] focus-visible:outline-offset-[6px] motion-safe:active:translate-y-0.5"
+                    className="pixel-block inline-flex min-h-13 items-center justify-center gap-3 px-7 font-pixel text-xl tracking-wide text-night transition-[translate] duration-150 ease-calm [--block:var(--turquoise)] hover:[--block:#74dade] focus-visible:outline-offset-[6px] motion-safe:active:translate-y-0.5"
                   >
-                    Başvur ▸
+                    Başvur <Icon name="arrow" />
                   </Link>
                 ) : (
                   resultsOpen && (
@@ -104,7 +102,10 @@ export default async function HomePage() {
         </div>
 
         {site && rows.length > 0 ? (
-          <section aria-label={`${site.name} takvimi`} className="mx-auto mt-14 max-w-6xl px-5 pb-12 sm:px-8">
+          <section
+            aria-label={`${site.name} takvimi`}
+            className="mx-auto mt-8 max-w-6xl px-5 pb-12 sm:px-8 lg:mt-14"
+          >
             <DinoGame dinoColumn={dinoColumn} columns={rows.length}>
               <Run rows={rows} live={site.status !== 'archived'} tone="sky" toy={false} />
             </DinoGame>

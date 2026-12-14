@@ -14,6 +14,7 @@ import { formatRange } from '@/lib/time';
 import { Countdown } from './countdown';
 import { Run } from './run';
 import { ThemeBox } from './theme-box';
+import { Icon } from '@/components/sprites';
 
 type SectionKey = (typeof HOME_SECTIONS)[number];
 
@@ -276,21 +277,19 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
             className={`grid items-center gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] ${layout.hero}`}
           >
             <div>
-              <p className="font-pixel tracking-wider uppercase">
-                {site.year}
-                {site.status === 'archived' && ' · Arşiv'}
+              <h1 className={`[font-family:var(--t-display)] wrap-anywhere ${layout.title}`}>{site.name}</h1>
+              <p className="mt-3 text-lg wrap-anywhere">
+                {[site.location, String(site.year), site.status === 'archived' ? 'Arşiv' : null]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
-              <h1 className={`mt-2 [font-family:var(--t-display)] wrap-anywhere ${layout.title}`}>
-                {site.name}
-              </h1>
-              {site.location && <p className="mt-3 text-lg wrap-anywhere">{site.location}</p>}
               {applying && (
                 <p className="mt-8">
                   <Link
                     href={`/basvuru?etkinlik=${encodeURIComponent(site.slug)}`}
-                    className="pixel-block inline-flex min-h-13 items-center px-7 font-pixel text-xl tracking-wide text-(--t-on-accent) [--block:var(--t-accent)] focus-visible:outline-offset-[6px] active:translate-y-0.5"
+                    className="pixel-block inline-flex min-h-13 items-center gap-3 px-7 font-pixel text-xl tracking-wide text-(--t-on-accent) [--block:var(--t-accent)] focus-visible:outline-offset-[6px] motion-safe:active:translate-y-0.5"
                   >
-                    Başvur ▸
+                    Başvur <Icon name="arrow" />
                   </Link>
                 </p>
               )}

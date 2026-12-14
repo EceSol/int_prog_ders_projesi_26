@@ -1,6 +1,6 @@
 import type { StageRow } from '@/lib/stages';
 import { RunDino } from './run-dino';
-import { Cactus, Dino, Flag } from './sprites';
+import { Cactus, Dino, Flag, Icon } from './sprites';
 
 const SHORT = new Intl.DateTimeFormat('tr-TR', {
   timeZone: 'Europe/Istanbul',
@@ -74,14 +74,17 @@ export function Run({
                   – <span className="whitespace-nowrap">{short(row.endsAt)}</span>
                 </span>
                 {isNow && (
-                  <span className={`font-pixel text-xs tracking-wider uppercase ${colors.now}`}>▲ Şu an</span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 font-pixel text-sm tracking-wider uppercase ${colors.now}`}
+                  >
+                    <Icon name="up" />
+                    Şu an
+                  </span>
                 )}
-                {!isNow && live && row.progress === 'done' && (
-                  <span className="text-xs opacity-80">Bitti</span>
-                )}
+                {!isNow && live && row.progress === 'done' && <span className="text-sm">Bitti</span>}
                 {isNext && (
                   <span
-                    className={`font-pixel text-xs tracking-wider uppercase ${tone === 'sky' ? colors.next : ''}`}
+                    className={`font-pixel text-sm tracking-wider uppercase ${tone === 'sky' ? colors.next : ''}`}
                   >
                     Sıradaki
                   </span>

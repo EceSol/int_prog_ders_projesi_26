@@ -1,7 +1,7 @@
 'use client';
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { CACTUS, DINO_BODY, DINO_LEGS_A, DINO_LEGS_B } from './sprites';
+import { CACTUS, DINO_BODY, DINO_LEGS_A, DINO_LEGS_B, Icon } from './sprites';
 
 /**
  * Ana sayfadaki koşu oynanabilir: internet yokken açılan dinozor oyunu gibi. Boşluk, ↑ ya da dokunma zıplatır,
@@ -296,21 +296,23 @@ export function DinoGame({
               key="bitir"
               type="button"
               onClick={stop}
-              className="pixel-frame inline-flex min-h-11 items-center px-4 tracking-wide text-snow [--frame:var(--mist)] hover:text-turquoise hover:[--frame:var(--turquoise)]"
+              className="pixel-frame inline-flex min-h-11 items-center gap-2 px-4 tracking-wide text-snow [--frame:var(--mist)] hover:text-turquoise hover:[--frame:var(--turquoise)]"
             >
-              ■ Bitir
+              <Icon name="stop" />
+              Bitir
             </button>
           ) : (
             <button
               key="oyna"
               type="button"
               onClick={start}
-              className="pixel-frame inline-flex min-h-11 items-center px-4 tracking-wide text-snow [--frame:var(--turquoise)] hover:text-turquoise"
+              className="pixel-frame inline-flex min-h-11 items-center gap-2 px-4 tracking-wide text-snow [--frame:var(--turquoise)] hover:text-turquoise"
             >
-              {phase === 'over' ? '↻ Tekrar oyna' : '▶ Dinozorla oyna'}
+              <Icon name={phase === 'over' ? 'retry' : 'arrow'} />
+              {phase === 'over' ? 'Tekrar oyna' : 'Dinozorla oyna'}
             </button>
           )}
-          <span className="text-sm text-mist">
+          <span className="font-sans text-sm text-mist">
             {phase === 'over' && result
               ? result.record
                 ? `Yeni rekor: ${result.score}!`
@@ -318,7 +320,7 @@ export function DinoGame({
               : 'Zıpla: Boşluk, ↑ ya da dokun · Çık: Esc'}
           </span>
         </div>
-        <p aria-hidden="true" className="flex gap-5 text-sm tracking-widest text-mist tabular-nums">
+        <p aria-hidden="true" className="flex gap-5 text-base tracking-widest text-mist tabular-nums">
           <span>
             EN İYİ <span ref={bestRef}>00000</span>
           </span>

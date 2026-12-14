@@ -8,6 +8,7 @@ import { buttonClass, EmptyState, textLink } from '@/components/ui';
 import { getPanelEvent } from '@/lib/server-api';
 import { describeStages } from '@/lib/stages';
 import { formatDateTime } from '@/lib/time';
+import { Icon } from '@/components/sprites';
 
 export const metadata: Metadata = { title: 'Bugün' };
 
@@ -95,7 +96,8 @@ export default async function EventTodayPage({ params }: { params: Promise<{ eve
                   href={`/panel/${event.id}/${task.segment}`}
                   className={buttonClass(index === 0 ? 'primary' : 'quiet')}
                 >
-                  {task.label} ▸
+                  {task.label}
+                  <Icon name="arrow" className="ml-2" />
                 </Link>
               </li>
             ))}
