@@ -43,7 +43,7 @@ function Pixels({ rows, paint, className }: { rows: readonly string[]; paint: Pa
   );
 }
 
-const DINO_BODY = [
+export const DINO_BODY = [
   '...........#######..',
   '..........#o########',
   '..........##########',
@@ -59,13 +59,13 @@ const DINO_BODY = [
   '..#########.........',
   '...#######..........',
 ];
-const DINO_LEGS_A = [
+export const DINO_LEGS_A = [
   '...##..###..........',
   '...#....##..........',
   '...##...#...........',
   '........##..........',
 ];
-const DINO_LEGS_B = [
+export const DINO_LEGS_B = [
   '...###..##..........',
   '...##....#..........',
   '...#.....##.........',
@@ -87,7 +87,7 @@ export function Dino({ className = '', running = false }: { className?: string; 
   );
 }
 
-const CACTUS = [
+export const CACTUS = [
   '...###...',
   '...###...',
   '#..###...',

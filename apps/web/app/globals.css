@@ -173,12 +173,43 @@
     var(--px) 0 0 0 var(--frame);
 }
 
-/* Dinozor yüklemede soldan koşarak yerine gelir; bacaklar iki kareyle koşar; tıklanınca zıplar. */
-@utility dino-arrive {
+/*
+ * Sayfa geçişi: yeni sayfa 8 px aşağıdan, yarım saniyeden kısa bir sürede belirir (app/template.tsx). Yalnızca
+ * başlangıç karesi doldurulur (backwards): animasyon bitince dönüşüm kalmaz, sabit konumlu öğeler etkilenmez.
+ */
+@utility page-enter {
   @media (prefers-reduced-motion: no-preference) {
-    animation: dino-arrive 1.4s steps(14) both;
+    animation: page-enter 0.36s var(--ease-calm) backwards;
   }
 }
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* SSS ve diğer açılır bölümler yumuşak açılır; hareket azaltma tercihinde anında. */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    interpolate-size: allow-keywords;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  details::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 0.32s var(--ease-calm),
+      content-visibility 0.32s allow-discrete;
+  }
+  details[open]::details-content {
+    height: auto;
+  }
+}
+
+/* Dinozorun bacakları iki kareyle koşar; tıklanınca zıplar. Hareket azaltma tercihinde hiçbiri çalışmaz. */
 @utility dino-legs-a {
   @media (prefers-reduced-motion: no-preference) {
     animation: legs-a 0.24s steps(1) 6;
@@ -201,14 +232,6 @@
   }
 }
 
-@keyframes dino-arrive {
-  from {
-    transform: translateX(-70vw);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
 @keyframes legs-a {
   50% {
     opacity: 0;
