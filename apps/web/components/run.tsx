@@ -37,7 +37,7 @@ export function Run({
   toy?: boolean;
 }) {
   const colors = TONES[tone];
-  const dino = toy ? <RunDino /> : <Dino running className="dino-arrive block h-14 w-auto sm:h-[4.5rem]" />;
+  const dino = toy ? <RunDino /> : <Dino className="block h-14 w-auto sm:h-[4.5rem]" />;
   const currentIndex = live ? rows.findIndex((row) => row.progress === 'current') : -1;
   const nextIndex = live ? rows.findIndex((row) => row.progress === 'upcoming') : -1;
   // Sürmekte olan aşama yoksa dinozor ilk engelin önünde (bir önceki sütunun sonunda) bekler.
@@ -53,13 +53,16 @@ export function Run({
           const isNext = index === nextIndex;
           return (
             <li key={row.stage} aria-current={isNow ? 'step' : undefined} className="min-w-0">
-              <div className="horizon ground-pebbles flex h-[4.5rem] items-end gap-3 bg-bottom sm:h-[5.5rem]">
-                {(isNow || (before && index === 0)) && dino}
-                {!isNow && done && <Flag className="mb-0 h-9 w-auto sm:h-11" />}
-                {!isNow && !done && (
-                  <Cactus className={`h-10 w-auto sm:h-12 ${isNext ? colors.next : colors.later}`} />
-                )}
-                {index === waitingAt && <span className="ml-auto pr-2 sm:pr-4">{dino}</span>}
+              {/* Ana sayfada oyun başlayınca çizimler ve çakıllar gizlenir, yerlerine oyunun tuvali geçer (dino-game.tsx). */}
+              <div className="horizon ground-pebbles flex h-[4.5rem] items-end gap-3 bg-bottom group-data-[playing=true]/game:bg-none sm:h-[5.5rem]">
+                <span className="contents group-data-[playing=true]/game:hidden">
+                  {(isNow || (before && index === 0)) && dino}
+                  {!isNow && done && <Flag className="mb-0 h-9 w-auto sm:h-11" />}
+                  {!isNow && !done && (
+                    <Cactus className={`h-10 w-auto sm:h-12 ${isNext ? colors.next : colors.later}`} />
+                  )}
+                  {index === waitingAt && <span className="ml-auto pr-2 sm:pr-4">{dino}</span>}
+                </span>
               </div>
               <div className="grid gap-0.5 pt-3 pr-3">
                 <span className="font-pixel text-sm tracking-wide uppercase sm:text-base">{row.label}</span>

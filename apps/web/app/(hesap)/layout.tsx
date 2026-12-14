@@ -21,7 +21,7 @@ export default function AccountLayout({ children }: { children: ReactNode }) {
           aria-hidden="true"
           className="horizon ground-pebbles mt-12 flex items-end gap-14 bg-bottom px-12 xl:px-16"
         >
-          <Dino running className="dino-arrive h-28 w-auto" />
+          <Dino className="h-28 w-auto" />
           <Cactus className="h-16 w-auto text-orange" />
           <Cactus className="h-12 w-auto text-mist/50" />
         </div>

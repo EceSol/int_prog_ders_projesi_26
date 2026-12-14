@@ -6,15 +6,17 @@ import { type ComponentProps, type ReactNode, useId } from 'react';
  */
 const BUTTON = {
   primary:
-    'pixel-block [--block:var(--action)] text-on-action hover:[--block:var(--action-strong)] active:translate-y-0.5',
-  quiet: 'pixel-frame [--frame:var(--field)] text-ink hover:[--frame:var(--action)] active:translate-y-0.5',
-  danger: 'pixel-block [--block:var(--danger)] text-surface hover:opacity-90 active:translate-y-0.5',
+    'pixel-block [--block:var(--action)] text-on-action hover:[--block:var(--action-strong)] motion-safe:active:translate-y-0.5',
+  quiet:
+    'pixel-frame [--frame:var(--field)] text-ink hover:[--frame:var(--action)] motion-safe:active:translate-y-0.5',
+  danger:
+    'pixel-block [--block:var(--danger)] text-surface hover:opacity-90 motion-safe:active:translate-y-0.5',
   onNight:
-    'pixel-frame [--frame:var(--mist)] text-snow hover:[--frame:var(--turquoise)] hover:text-turquoise active:translate-y-0.5',
+    'pixel-frame [--frame:var(--mist)] text-snow hover:[--frame:var(--turquoise)] hover:text-turquoise motion-safe:active:translate-y-0.5',
 };
 
 export const buttonClass = (variant: keyof typeof BUTTON) =>
-  `inline-flex min-h-11 items-center justify-center px-5 font-pixel text-[1.0625rem] tracking-wide transition-[color,box-shadow,background-color,translate] duration-150 ease-calm focus-visible:outline-offset-[6px] disabled:cursor-progress disabled:opacity-65 disabled:active:translate-y-0 ${BUTTON[variant]}`;
+  `inline-flex min-h-11 items-center justify-center px-5 font-pixel text-[1.0625rem] tracking-wide transition-[color,box-shadow,background-color,translate] duration-150 ease-calm focus-visible:outline-offset-[6px] disabled:cursor-progress disabled:opacity-65 disabled:motion-safe:active:translate-y-0 ${BUTTON[variant]}`;
 
 interface ButtonProps extends ComponentProps<'button'> {
   variant?: Exclude<keyof typeof BUTTON, 'onNight'>;

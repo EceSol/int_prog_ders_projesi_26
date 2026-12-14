@@ -25,7 +25,7 @@ const LAYOUT = {
   classic: {
     hero: 'py-12 sm:py-16',
     title: 'text-4xl leading-none sm:text-6xl',
-    wrap: 'max-w-3xl',
+    wrap: 'max-w-5xl',
     grid: 'grid',
     section: 'py-8',
     heading: '[font-family:var(--t-display)] text-2xl',
@@ -33,7 +33,7 @@ const LAYOUT = {
   poster: {
     hero: 'py-20 sm:py-32',
     title: 'text-5xl leading-[0.95] sm:text-8xl',
-    wrap: 'max-w-4xl',
+    wrap: 'max-w-6xl',
     grid: 'grid',
     section: 'py-12',
     heading: '[font-family:var(--t-display)] text-3xl sm:text-4xl',
@@ -41,7 +41,7 @@ const LAYOUT = {
   compact: {
     hero: 'py-6 sm:py-8',
     title: 'text-3xl leading-none sm:text-4xl',
-    wrap: 'max-w-5xl',
+    wrap: 'max-w-6xl',
     grid: 'grid md:grid-cols-2 md:gap-x-10',
     section: 'py-5',
     heading: '[font-family:var(--t-display)] text-xl',
@@ -272,7 +272,9 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
               {SITE_NAME}
             </Link>
           </div>
-          <div className={`grid gap-x-10 gap-y-8 md:grid-cols-[minmax(0,1fr)_auto] ${layout.hero}`}>
+          <div
+            className={`grid items-center gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] ${layout.hero}`}
+          >
             <div>
               <p className="font-pixel tracking-wider uppercase">
                 {site.year}
@@ -293,7 +295,7 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
                 </p>
               )}
             </div>
-            {heroCountdown && <div className="self-start md:text-right">{heroCountdown}</div>}
+            {heroCountdown && <div className="self-center">{heroCountdown}</div>}
           </div>
           {stageRows.length > 0 && (
             <div className="pb-10">
