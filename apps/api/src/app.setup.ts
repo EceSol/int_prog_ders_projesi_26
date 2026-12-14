@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { isTrustedRequest } from './common/access/origin.guard.js';
 import { ENV, type Env } from './config/env.js';
+import { GAME_PLAY_PATH, gameHeadersMiddleware } from './modules/jam/game-headers.js';
 import {
   ALLOWED_AUTH_PATHS,
   AUTH,
@@ -26,6 +27,10 @@ export function setupApp(app: NestExpressApplication) {
     response.setHeader('Cache-Control', 'no-store'); // Kişiye özel cevaplar hiçbir önbelleğe girmez.
     next();
   });
+
+  // Oyun yolunun her yanıtı (hata dahil) camlı oda başlıklarını taşır. Güvenlik başlıklarından sonra gelir: oyunun
+  // CSP'si (sandbox) helmet'inkinin yerine geçer.
+  app.use(GAME_PLAY_PATH, gameHeadersMiddleware);
 
   // Better Auth gövdeyi sınırsız okur; bu yüzden gövdeyi ondan önce, türü ne olursa olsun, sınırla biz okuruz.
   // Yalnızca JSON kabul edilir: başka sitedeki düz bir HTML formu giriş isteği gönderemez.

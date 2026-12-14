@@ -6,6 +6,7 @@ import { QueueService } from './common/queue/queue.service.js';
 import { loadEnv } from './config/env.js';
 import { AdmissionService } from './modules/admission/admission.service.js';
 import { FilesProcessor } from './modules/files/files.processor.js';
+import { GameBuildService } from './modules/jam/game-build.service.js';
 import { MailProcessor } from './modules/mail/mail.processor.js';
 
 /** API ile aynı kod, ayrı süreç: HTTP dinlemez, yalnızca kuyruktaki işleri yürütür. */
@@ -24,4 +25,6 @@ await queue.schedule('file.retry-failed', '17 * * * *', () => scanner.retryFaile
 const admission = app.get(AdmissionService);
 await queue.schedule('admission.tick', '* * * * *', () => admission.tick());
 await queue.work('invitation.remind', (data) => admission.remind(data));
+const gameBuilds = app.get(GameBuildService);
+await queue.work('game.unpack', (data, attempt) => gameBuilds.unpack(data, attempt));
 logger.log('Worker hazır', 'Worker');

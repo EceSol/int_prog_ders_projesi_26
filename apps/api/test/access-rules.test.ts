@@ -50,7 +50,11 @@ const PUBLIC_ROUTES = [
   'EventSiteController_getPublicTheme',
   'EventsController_listPublic',
   'FilesController_downloadPublic',
+  'GamePlayController_file',
+  'GamePlayController_index',
   'HealthController_check',
+  'PublicGamesController_get',
+  'PublicGamesController_list',
 ];
 
 describe('bütün uçlar', () => {

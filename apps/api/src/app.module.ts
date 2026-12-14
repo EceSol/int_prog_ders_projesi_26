@@ -21,6 +21,7 @@ import { EarningsModule } from './modules/earnings/earnings.module.js';
 import { EventsModule } from './modules/events/events.module.js';
 import { FilesModule } from './modules/files/files.module.js';
 import { HealthController } from './modules/health/health.controller.js';
+import { JamModule } from './modules/jam/jam.module.js';
 import { MailModule } from './modules/mail/mail.module.js';
 import { TrainingModule } from './modules/training/training.module.js';
 import { SelectionModule } from './modules/selection/selection.module.js';
@@ -65,6 +66,7 @@ const core = (env: Env) => [
   MailModule,
   FilesModule,
   AdmissionModule,
+  JamModule,
 ];
 
 @Module({})

@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ClamAvScanner, FileScanner } from './file-scanner.js';
+import { FileHooks } from './file-hooks.js';
 import { FileStorage, LocalFileStorage } from './file-storage.js';
 import { FilesController } from './files.controller.js';
 import { FilesProcessor } from './files.processor.js';
@@ -12,9 +13,10 @@ import { FilesService } from './files.service.js';
   providers: [
     FilesService,
     FilesProcessor,
+    FileHooks,
     { provide: FileStorage, useClass: LocalFileStorage },
     { provide: FileScanner, useClass: ClamAvScanner },
   ],
-  exports: [FilesService, FilesProcessor],
+  exports: [FilesService, FilesProcessor, FileHooks, FileStorage],
 })
 export class FilesModule {}

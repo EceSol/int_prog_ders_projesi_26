@@ -52,10 +52,17 @@ export class FilesService {
    * Dosyayı denetler, diske yazar, kaydını karantinada açar ve taramaya gönderir.
    * attach verilirse dosya kaydıyla AYNI transaction'da çalışır (örn. transkripti başvuruya bağlamak);
    * attach hata verirse kayıt da disk dosyası da kalmaz.
+   * prepare verilirse transaction'ın İLK adımı olarak çalışır (kota satırı kilitlenmeden önce): çağıran kendi
+   * kilit sırasını (örn. önce etkinlik satırı) buradan başlatır. Hata verirse hiçbir şey kalmaz.
    */
   async store<T = undefined>(
     actor: Pick<Actor, 'userId' | 'requestId'>,
-    input: { eventId: string; purpose: UploadPurpose; upload: UploadedFileData | undefined },
+    input: {
+      eventId: string;
+      purpose: UploadPurpose;
+      upload: UploadedFileData | undefined;
+      prepare?: (tx: Tx, receivedAt: Date) => Promise<void>;
+    },
     attach?: (tx: Tx, file: StoredFile) => Promise<T>,
   ): Promise<{ file: StoredFile; attached: T | undefined }> {
     const receivedAt = await this.now();
@@ -77,6 +84,7 @@ export class FilesService {
     await this.storage.write(key, upload.buffer);
     try {
       return await this.db.transaction(async (tx) => {
+        await input.prepare?.(tx, receivedAt);
         await this.reserveSpace(tx, input.eventId, actor.userId, upload.size);
         const [row] = await tx
           .insert(files)

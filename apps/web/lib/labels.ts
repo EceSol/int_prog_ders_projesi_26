@@ -81,6 +81,33 @@ export const FILE_SCAN_LABELS: Record<string, string> = {
   scan_failed: 'Taranamadı',
 };
 
+/** Jam'in o anki durumu. */
+export const JAM_PHASE_LABELS: Record<'unset' | 'upcoming' | 'open' | 'closed', string> = {
+  unset: 'Takvim girilmedi',
+  upcoming: 'Henüz başlamadı',
+  open: 'Teslim açık',
+  closed: 'Süre doldu',
+};
+
+/** Organizatörün teslim takibindeki durum. */
+export const SUBMISSION_STATE_LABELS: Record<'submitted' | 'waiting' | 'late', string> = {
+  submitted: 'Teslim etti',
+  waiting: 'Bekleniyor',
+  late: 'Teslim etmedi, süre doldu',
+};
+
+export const GAME_STATUS_LABELS: Record<'draft' | 'published' | 'unpublished', string> = {
+  draft: 'Yayımlanmadı',
+  published: 'Yayında',
+  unpublished: 'Yayından kaldırıldı',
+};
+
+export const GAME_VERSION_STATUS_LABELS: Record<'processing' | 'ready' | 'invalid', string> = {
+  processing: 'İşleniyor',
+  ready: 'Hazır',
+  invalid: 'Geçersiz',
+};
+
 /** Dosya boyutu: "2,4 MB". */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

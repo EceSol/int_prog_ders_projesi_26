@@ -11,6 +11,7 @@ import {
 } from '@gamejam/shared';
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -354,6 +355,8 @@ export const gameVersions = pgTable(
     gameId: uuid().notNull(),
     version: integer().notNull(),
     status: text({ enum: GAME_VERSION_STATUSES }).notNull().default('processing'),
+    /** Sürümün neden geçersiz olduğu (zip reddedildi, tarama zararlı buldu). Kullanıcıya gösterilir. */
+    statusDetail: text(),
     buildFileId: uuid(),
     downloadUrl: text(),
     isPlayableInBrowser: boolean().notNull().default(false),
@@ -378,6 +381,27 @@ export const gameVersions = pgTable(
       .where(sql`is_published`),
     oneOf('game_versions_status_check', t.status, GAME_VERSION_STATUSES),
     check('game_versions_source_check', sql`num_nonnulls(${t.buildFileId}, ${t.downloadUrl}) >= 1`),
+  ],
+);
+
+/**
+ * Tarayıcıda oynanan sürümün açılmış dosyaları. Her dosya depoda rastgele bir anahtarla durur; oyun adresindeki
+ * yol bu tabloda (sürüm + yol) aranır, diskte bir yola çevrilmez: yol kaçışı bu yüzden mümkün değildir.
+ */
+export const gameVersionFiles = pgTable(
+  'game_version_files',
+  {
+    eventId: uuid().notNull(),
+    versionId: uuid().notNull(),
+    /** Zip içindeki yol, kök klasörü atılmış, "/" ayraçlı ("js/oyun.js"). */
+    path: text().notNull(),
+    storageKey: text().notNull().unique(),
+    sizeBytes: bigint({ mode: 'number' }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.versionId, t.path] }),
+    sameEvent('game_version_files_version_fk', t, t.versionId, gameVersions),
+    check('game_version_files_size_check', sql`${t.sizeBytes} >= 0`),
   ],
 );
 
