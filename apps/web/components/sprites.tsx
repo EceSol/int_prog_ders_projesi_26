@@ -143,3 +143,24 @@ export function PixelMark({ className = '' }: { className?: string }) {
     </svg>
   );
 }
+
+const GAMEPAD = [
+  '..############..',
+  '.##############.',
+  '###.##########t#',
+  '#.....######t.t#',
+  '###.##########t#',
+  '####.########o##',
+  '################',
+  '#####......#####',
+  '.###........###.',
+];
+
+/** Oyun kumandası: kapak görseli olmayan oyun kartında görünür. */
+export function Gamepad({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 9" shapeRendering="crispEdges" aria-hidden="true" className={className}>
+      <Pixels rows={GAMEPAD} paint={{ '#': 'fill-current', t: 'fill-turquoise', o: 'fill-orange' }} />
+    </svg>
+  );
+}
