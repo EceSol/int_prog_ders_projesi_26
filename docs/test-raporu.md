@@ -163,8 +163,9 @@ sonrakiler çalışmaz. CI'ın GitHub üzerindeki geçmiş koşuları bu rapor i
 - **Menüde görünme yetki değildir ve test edilmez.** `apps/web/lib/event-nav.ts` yalnızca kullanıcıya gösterilen menüyü
   belirler; gerçek yetki API'dedir (bkz. `docs/yetki-matrisi.md`). Hangi rolün hangi menüyü gördüğünü sınayan test yok.
 - **Gerçek ClamAV, gerçek SMTP ve gerçek GitHub ile test yok.** Üçü de testlerde sahte sunucu ya da sahte nesneyle
-  değiştirilir. Bu yüzden `docs/varsayimlar-ve-sinirliliklar.md` bölüm 3.1'deki e-posta (`requireTLS` ve Mailpit) bulgusu
-  mevcut testlerle yakalanmaz: SMTP testi hata **sınıflandırmasını** sınar, bir Mailpit'e gerçek bağlantıyı değil.
+  değiştirilir. Bu yüzden üretimde `STARTTLS` zorunluluğu ile Mailpit'in
+  uyuşmaması testlerle yakalanmadı (elle denenerek bulundu, `SMTP_REQUIRE_TLS` ile düzeltildi): SMTP testi hata
+  **sınıflandırmasını** sınar, bir Mailpit'e gerçek bağlantıyı değil.
 - **Şemada olup kodu olmayan tablolar** (jüri değerlendirmesi, ödüller, halk oylaması, duyuru, bildirim, sertifika, takım
   görevi, geliştirme günlüğü, destek talebi) için test yoktur; çünkü özellik yoktur.
 - **"Kabul testi NN" numaraları:** test adlarında şu numaralar geçer: 01, 02, 04, 05, 06, 07, 08, 09, 10, 12, 13, 15, 16,

@@ -16,6 +16,11 @@ const envSchema = z
     SMTP_HOST: z.string().default('localhost'),
     SMTP_PORT: z.coerce.number().int().default(1025),
     SMTP_SECURE: booleanFlag.default(false),
+    /**
+     * STARTTLS zorunlu mu. Verilmezse üretimde (SMTP_SECURE kapalıyken) zorunludur. Aynı Docker ağındaki Mailpit
+     * STARTTLS bilmez ve trafik makineden çıkmaz: yalnızca orada false verilir.
+     */
+    SMTP_REQUIRE_TLS: booleanFlag.optional(),
     SMTP_USER: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
     MAIL_FROM: z.string().default('Game Jam <no-reply@localhost>'),

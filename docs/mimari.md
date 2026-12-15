@@ -213,7 +213,8 @@ transaction); ardından `email.send` işi bu satırı gönderir. `dedupe_key` te
 Gönderim hatası üç sınıfa ayrılır: **geçici** (yeniden denenir), **kalıcı** (denenmez, hata kayda yazılır) ve
 **belirsiz** (içerik aşamasında bağlantı koptu: e-posta gitmiş olabilir, kendiliğinden tekrar gönderilmez, durum
 `uncertain` olur). Bağlantı içeren e-postalarda jeton gönderim anında üretilir, veritabanına yalnızca özeti girer;
-gönderim başarısız olursa jeton iptal edilir. Üretimde (`NODE_ENV=production`) SMTP bağlantısı `requireTLS` ister.
+gönderim başarısız olursa jeton iptal edilir. Üretimde (`NODE_ENV=production`) SMTP bağlantısı varsayılan olarak `STARTTLS` ister; aynı Docker ağındaki Mailpit için
+compose bunu `SMTP_REQUIRE_TLS: 'false'` ile kapatır.
 
 ## 6. Dosya yükleme ve virüs tarama
 

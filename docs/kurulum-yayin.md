@@ -234,14 +234,12 @@ docker compose up -d
   `ssh -L 8025:localhost:8025 <kullanıcı>@<sunucu>`, sonra tarayıcıda `http://localhost:8025`.
 - Etkinleştirme, parola sıfırlama ve başvurucu giriş bağlantıları e-postayla gider; yani **gerçek kullanıcılar bu
   e-postaları almaz**. Kullanıcıya bağlantıyı Mailpit'ten bulup iletmek gerekir.
-- **Olası gönderim hatası (doğrulanması gereken bulgu).** Üretimde (`NODE_ENV=production`) uygulama SMTP bağlantısını
-  `requireTLS` ile açar (`apps/api/src/modules/mail/mail.transport.ts`). Mailpit v1.28 varsayılan ayarlarıyla `STARTTLS`
-  desteklemez. Bu iki ayar aynı seçeneklerle geçici bir Mailpit kapsayıcısına karşı denendi: bağlantı
-  `ETLS ... 502 5.5.1 Command not implemented` hatasıyla reddedildi (`requireTLS` kapalıyken bağlantı başarılı). Kodda bağlantı
-  aşamasındaki hatalar "geçici" sayılır ve altı kez yeniden denenir; sonunda e-posta `failed` olur. Yani **varsayılan üretim
-  yığınında e-postaların Mailpit'e bile ulaşmaması beklenir.** Bu belge yazılırken tam üretim yığını kurulup uçtan uca
-  denenmedi; bulguyu kendi kurulumunuzda `docker compose logs worker` çıktısı ve veritabanındaki `email_deliveries` tablosunun `status` ile `last_error` sütunlarıyla
-  doğrulayın (web arayüzünde e-posta durumunu gösteren genel bir ekran yoktur).
+- **STARTTLS ayarı.** Üretimde (`NODE_ENV=production`) uygulama SMTP bağlantısında varsayılan olarak `STARTTLS` ister
+  (`apps/api/src/modules/mail/mail.transport.ts`). Mailpit v1.28 `STARTTLS` desteklemez ve bu birleşimde bağlantı
+  `502 5.5.1 Command not implemented` ile reddedilir. Bu yüzden compose dosyası Mailpit için `SMTP_REQUIRE_TLS: 'false'` verir;
+  bağlantı aynı Docker ağında kalır, makineden çıkmaz. Gerçek bir SMTP sunucusuna geçerken bu satırı kaldır. Gönderim durumu
+  veritabanındaki `email_deliveries` tablosunun `status` ve `last_error` sütunlarında ve `docker compose logs worker`
+  çıktısında görülür (web arayüzünde e-posta durumunu gösteren genel bir ekran yoktur).
 - Gerçek e-posta için compose dosyasına SMTP ayarlarının (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`,
   `SMTP_PASSWORD`, `MAIL_FROM`) ortam değişkeniyle verilmesi ve Mailpit'in kullanımdan çıkarılması gerekir; bu değişiklik
   depoda yoktur.

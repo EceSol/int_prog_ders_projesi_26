@@ -15,6 +15,8 @@ x-app-env: &app-env
   # E-postalar dışarı gitmez, Mailpit'te birikir (yalnızca SSH tüneliyle görülür).
   SMTP_HOST: mailpit
   SMTP_PORT: 1025
+  # Mailpit STARTTLS bilmez; bağlantı aynı Docker ağında kalır. Gerçek bir SMTP sunucusuna geçince bu satırı kaldır.
+  SMTP_REQUIRE_TLS: 'false'
   MAIL_FROM: Game Jam <no-reply@${DOMAIN}>
   STORAGE_DIR: /data/storage
   CLAMAV_HOST: clamav
