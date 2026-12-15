@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { EventNavItem } from '@/lib/event-nav';
+import { Icon } from '@/components/sprites';
 
 /**
  * Masaüstünde sol sütun. Telefonda bölümler yana kayan sekmeler yerine açılır bir listede: hepsi ekranda görünür,
@@ -25,8 +26,9 @@ export function EventNav({ base, items }: { base: string; items: readonly EventN
           <Link
             href={href}
             aria-current={current ? 'page' : undefined}
-            className="flex min-h-11 items-center border-l-4 border-transparent px-3 py-2 font-semibold text-ink-soft transition-colors duration-200 ease-calm hover:bg-surface hover:text-ink aria-[current=page]:border-action aria-[current=page]:bg-surface aria-[current=page]:text-ink"
+            className="group/link flex min-h-11 items-center gap-3 px-3 py-2 font-semibold text-ink-soft transition-colors duration-200 ease-calm hover:bg-surface hover:text-ink aria-[current=page]:bg-surface aria-[current=page]:text-ink"
           >
+            <span aria-hidden="true" className="size-2 shrink-0 group-aria-[current=page]/link:bg-action" />
             {label}
           </Link>
         </li>
@@ -45,7 +47,7 @@ export function EventNav({ base, items }: { base: string; items: readonly EventN
             aria-hidden="true"
             className="font-pixel transition-transform duration-200 group-open/menu:rotate-180"
           >
-            ▾
+            <Icon name="caret" />
           </span>
         </summary>
         <div className="border-t-2 border-line p-2">{list}</div>

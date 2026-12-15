@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { PixelNumber } from './sprites';
 
 /** Hedef an tam yazılır: "29 Aralık 2026 Salı 01:11". Saat her zaman İstanbul saatidir. */
 const FULL = new Intl.DateTimeFormat('tr-TR', {
@@ -93,8 +94,8 @@ export function Countdown({
   const total = from ? new Date(target).getTime() - new Date(from).getTime() : 0;
   const passed = from && total > 0 ? Math.min(1, Math.max(0, 1 - (remaining - elapsed) / total)) : null;
   return (
-    <div className="pixel-frame grid gap-4 bg-current/[0.06] p-5 [--frame:currentColor] sm:p-6">
-      <p className="font-pixel text-sm tracking-wider uppercase">{label}</p>
+    <div className="pixel-frame grid gap-4 bg-current/[0.06] p-4 [--frame:currentColor] sm:p-6">
+      <p className="font-pixel text-base tracking-wider uppercase">{label}</p>
       {done ? (
         <p className="font-pixel text-3xl">Süre doldu</p>
       ) : (
@@ -105,18 +106,16 @@ export function Countdown({
           </p>
           <ol aria-hidden="true" className="grid grid-cols-4 gap-2 sm:gap-3">
             {units.map(([unit, value]) => (
-              <li key={unit} className="grid justify-items-center gap-1 bg-current/10 px-1 pt-3 pb-2">
-                <span className="font-pixel text-3xl leading-none tabular-nums sm:text-4xl">
-                  {unit === 'gün' ? value : pad(value)}
-                </span>
-                <span className="text-xs opacity-80">{unit}</span>
+              <li key={unit} className="grid justify-items-center gap-2 bg-current/10 px-1 pt-3.5 pb-2">
+                <PixelNumber value={unit === 'gün' ? String(value) : pad(value)} className="h-8 sm:h-10" />
+                <span className="text-sm">{unit}</span>
               </li>
             ))}
           </ol>
         </>
       )}
       {passed !== null && !done && (
-        <div className="grid gap-1.5">
+        <div className="grid gap-1.5 max-lg:hidden">
           <div aria-hidden="true" className="grid h-3 grid-cols-20 gap-0.5">
             {Array.from({ length: 20 }, (_, index) => (
               <span

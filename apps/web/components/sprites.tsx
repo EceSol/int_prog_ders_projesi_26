@@ -164,3 +164,55 @@ export function Gamepad({ className = '' }: { className?: string }) {
     </svg>
   );
 }
+
+const ICONS = {
+  arrow: ['#...', '##..', '###.', '####', '###.', '##..', '#...'],
+  caret: ['#######', '.#####.', '..###..', '...#...'],
+  up: ['...#...', '..###..', '.#####.', '#######'],
+  stop: ['#####', '#####', '#####', '#####', '#####'],
+  retry: ['..####.', '.#..###', '#....#.', '#......', '#.....#', '.#...#.', '..###..'],
+} as const;
+
+/** Düğme ve etiketlerdeki küçük işaretler: sprite'larla aynı piksel ızgarasında, yazı rengiyle çizilir. */
+export function Icon({ name, className = '' }: { name: keyof typeof ICONS; className?: string }) {
+  const rows = ICONS[name];
+  return (
+    <svg
+      viewBox={`0 0 ${rows[0].length} ${rows.length}`}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      className={`inline-block h-[0.75em] w-auto shrink-0 ${className}`}
+    >
+      <Pixels rows={rows} paint={{ '#': 'fill-current' }} />
+    </svg>
+  );
+}
+
+/** 5×7 piksel rakamlar: yazı tipinin 3 ve 5'i S'ye benziyor, sayaç okunur kalsın diye rakamlar çizilir. */
+const DIGITS: Record<string, readonly string[]> = {
+  '0': ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  '1': ['..#..', '.##..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+  '2': ['.###.', '#...#', '....#', '...#.', '..#..', '.#...', '#####'],
+  '3': ['####.', '....#', '....#', '.###.', '....#', '....#', '####.'],
+  '4': ['...#.', '..##.', '.#.#.', '#..#.', '#####', '...#.', '...#.'],
+  '5': ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
+  '6': ['..##.', '.#...', '#....', '####.', '#...#', '#...#', '.###.'],
+  '7': ['#####', '....#', '...#.', '..#..', '.#...', '.#...', '.#...'],
+  '8': ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
+  '9': ['.###.', '#...#', '#...#', '.####', '....#', '...#.', '.##..'],
+};
+
+export function PixelNumber({ value, className = '' }: { value: string; className?: string }) {
+  const glyphs = [...value].map((char) => DIGITS[char] ?? DIGITS['0']!);
+  const rows = Array.from({ length: 7 }, (_, row) => glyphs.map((glyph) => glyph[row]).join('.'));
+  return (
+    <svg
+      viewBox={`0 0 ${glyphs.length * 6 - 1} 7`}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      className={`block w-auto max-w-full ${className}`}
+    >
+      <Pixels rows={rows} paint={{ '#': 'fill-current' }} />
+    </svg>
+  );
+}
