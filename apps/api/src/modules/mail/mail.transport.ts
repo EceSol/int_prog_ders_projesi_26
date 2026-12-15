@@ -44,7 +44,7 @@ export class SmtpTransport extends MailTransport {
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       secure: env.SMTP_SECURE,
-      requireTLS: env.NODE_ENV === 'production' && !env.SMTP_SECURE,
+      requireTLS: env.SMTP_REQUIRE_TLS ?? (env.NODE_ENV === 'production' && !env.SMTP_SECURE),
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,

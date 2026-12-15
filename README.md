@@ -1,21 +1,69 @@
 # Oyun Geliştirme Kampı ve Game Jam Yönetim Platformu
 
-Balıkesir Üniversitesi'ndeki oyun geliştirme kampı ve Game Jam etkinliklerinin başvurudan arşive kadar bütün
-sürecini yöneten web uygulaması. İleri İnternet Programlama dersi dönem projesi.
+Balıkesir Üniversitesi'ndeki oyun geliştirme kampı ve Game Jam etkinliklerinin başvurudan arşive kadar bütün sürecini
+yöneten web uygulaması. İleri İnternet Programlama dersi dönem projesi.
 
-> Geliştirme sürüyor. Şu an hazır olan: veritabanı şeması, giriş ve oturum, etkinlik bazlı yetki, denetim kaydı,
-> e-posta kuyruğu, giriş ve hesap ekranları.
+## Neler yapıyor
+
+Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
+
+1. **Etkinlik kurulumu:** takvim, kontenjan, kurallar, tema, SSS ve sponsorlar; önceki etkinlikten kopyalama.
+2. **Başvuru:** parolasız bağlantıyla giriş, özel sorulu form, taslak, transkript yükleme, son tarih denetimi.
+3. **Seçim:** değerlendirici ataması, ağırlıklı ölçütlerle bağımsız puanlama, GitHub profil özeti, asil/yedek listesi, CSV.
+4. **Kabul:** sonuç açıklama, davet ve yanıt süresi, yedek listesi, katılımdan ayrılma.
+5. **Eğitim:** eğitim programı, eğitmen ataması, materyal, soru-cevap, geri bildirim, QR ve elle yoklama, devam özeti.
+6. **Hakediş:** ücret tarifesi, onay, düzeltme, ödeme işareti, CSV dışa aktarma.
+7. **Jam:** yaratıcı girdilerle takım dağıtımı, takım çalışma alanı, süre uzatma, oyun teslimi, HTML5 oyunun yalıtılmış
+   oynatılması, herkese açık oyun galerisi.
+8. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
+
+**Henüz yok:** jüri değerlendirmesi ve halk oylaması, ödüller, duyurular, bildirimler, katılım belgesi. Bunların tabloları
+şemada var ama kodu yok; `jury` rolü tanımlı ama işlevsizdir. Ayrıntı: [Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md).
+
+## Teknolojiler
+
+| Teknoloji                   | Neden                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **NestJS** (API)            | Alan başına modül; guard ve pipe ile her uç yetki kuralını bildirmek zorunda, doğrulama her istekte aynı yerden geçer   |
+| **Next.js** (arayüz)        | Sunucuda çizilen sayfalar; istek başına nonce'lu sıkı CSP; veriyi yalnızca API'den alır                                 |
+| **PostgreSQL + Drizzle**    | İlişkisel veri, transaction, kısıt ve tetikleyiciler (değişmez kayıtlar); Drizzle şemayı TypeScript'te tutup SQL üretir |
+| **Better Auth**             | E-posta + parola oturumu, `HttpOnly` çerez, sunucuda iptal edilebilir oturum; parolalar argon2id ile saklanır           |
+| **pg-boss**                 | İş kuyruğu aynı PostgreSQL'de durur; iş kaydı veri değişikliğiyle aynı transaction'da yazılır, ayrı bir broker gerekmez |
+| **Zod** (`packages/shared`) | Aynı şema hem API'de hem arayüzde doğrulama yapar                                                                       |
+| **Caddy**                   | Tek giriş noktası; Let's Encrypt ile otomatik HTTPS; `/api` isteklerini API'ye, gerisini web'e yönlendirir              |
+| **Docker + Compose**        | Tüm yığın (veritabanı, API, worker, web, Caddy) tek komutla kalkar; geliştirmede yalnızca PostgreSQL ve Mailpit         |
+| **Vitest, Playwright**      | API'yi gerçek PostgreSQL'e karşı sınar; arayüzü gerçek Chrome'da ve erişilebilirlik taramasıyla sınar                   |
 
 ## Yapı
 
-| Klasör            | Ne yapar                                                                                 |
-| ----------------- | ---------------------------------------------------------------------------------------- |
-| `apps/api`        | NestJS. Bütün iş kuralları ve veri erişimi. `main.ts` HTTP, `worker.ts` arka plan işleri |
-| `apps/web`        | Next.js. Ekranlar; veriyi yalnızca API'den alır                                          |
-| `packages/shared` | Arayüz ve API'nin ortak doğrulama şemaları, rolleri, durumları                           |
-| `infra`           | Docker Compose dosyaları                                                                 |
+```text
+apps/api          NestJS. Bütün iş kuralları ve veri erişimi (main.ts: HTTP, worker.ts: arka plan işleri)
+apps/web          Next.js. Ekranlar; e2e/ altında Playwright testleri
+packages/shared   API ve arayüzün ortak doğrulama şemaları, roller, durumlar, sabitler
+infra             docker-compose.dev.yml (geliştirme) ve prod/ (Compose, Caddyfile, env.example)
+docs              Belge seti (aşağıda)
+```
 
-## Kurulum
+`apps/api/src/modules` altındaki modüller:
+
+| Modül          | Sorumluluk                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `auth`         | Better Auth kurulumu, oturumlar, tek kullanımlık jetonlar, parola özeti                      |
+| `accounts`     | Hesap etkinleştirme, parola sıfırlama, kullanıcı yönetimi (yönetici)                         |
+| `events`       | Etkinlik yaşam döngüsü, takvim, ayarlar, tema, SSS, sponsor, herkese açık sayfa, arşiv, ekip |
+| `applications` | Başvuru formu, başvurucu girişi, başvuru inceleme, form sürümleri                            |
+| `admission`    | Sonuç açıklama, davet, kontenjan, yedek listesi, katılımdan ayrılma                          |
+| `selection`    | Ölçüt setleri, değerlendirici ataması, puanlama, seçim listeleri, GitHub profil özeti        |
+| `training`     | Eğitimler, eğitmen ataması, materyal, soru-cevap, geri bildirim                              |
+| `attendance`   | Yoklama oturumları, QR ve elle yoklama, devam özeti                                          |
+| `earnings`     | Eğitmen hakedişi, tarifeler, düzeltme, ödeme, CSV                                            |
+| `teams`        | Yaratıcı girdiler, takım dağıtımı, takım çalışma alanı                                       |
+| `jam`          | Jam takvimi, süre uzatma, oyun teslimi, HTML5 oyun yayını, herkese açık galeri               |
+| `files`        | Yükleme, karantina, virüs tarama, indirme                                                    |
+| `mail`         | E-posta kutusu (outbox), şablonlar, SMTP gönderimi                                           |
+| `health`       | `GET /api/health`                                                                            |
+
+## Geliştirme ortamı
 
 Gerekenler: Node.js 24+, pnpm 12, Docker.
 
@@ -30,8 +78,14 @@ pnpm dev
 ```
 
 - Uygulama: <http://localhost:3000> (örnek hesap: `yonetici@ornek.test`, parola `.env` içindeki `SEED_PASSWORD`)
-- API dokümanı: <http://localhost:3001/api/docs>
+- API dokümanı (yalnızca geliştirmede): <http://localhost:3001/api/docs>
 - Gönderilen e-postalar: <http://localhost:8025>
+- Örnek öğrenci hesapları için: `pnpm db:seed-demo` (önce `db:seed`)
+- Yüklenen dosyaların virüs taraması için ClamAV isteğe bağlıdır; kapalıyken yüklenen dosyalar karantinada kalır:
+  `docker compose -f infra/docker-compose.dev.yml --profile scan up -d`
+
+Sık kullanılan komutlar: `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm build`, `pnpm db:generate` (şema
+değişince yeni migration üretir).
 
 ## Testler
 
@@ -47,7 +101,25 @@ pnpm --filter @gamejam/web e2e
 ```
 
 Uçtan uca testler derlenmiş uygulamayı gerçek tarayıcıda (Chrome) açar, e-postaları Mailpit'ten okur, her ekranda
-erişilebilirlik taraması (WCAG 2.2 AA) yapar.
+erişilebilirlik taraması (WCAG 2.2 AA) yapar. Çalıştırma, sonuçlar ve kapsam boşlukları: [Test raporu](docs/test-raporu.md).
+
+## Yayına alma
+
+`infra/prod` altındaki Compose yığını tek bir sunucuda çalışır (Caddy, PostgreSQL, API, worker, web). Alan adıyla ya da
+Cloudflare geçici tüneliyle yayınlanabilir. Adım adım anlatım ve dikkat edilecekler (e-posta, ClamAV, yedekleme):
+[Kurulum ve yayın](docs/kurulum-yayin.md).
+
+## Belgeler
+
+| Belge                                                                | İçerik                                                                            |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [Mimari](docs/mimari.md)                                             | Bileşenler, isteğin yolu, oturum ve CSP, arka plan işleri, dosya ve oyun yalıtımı |
+| [ER diyagramı](docs/er-diyagrami.md)                                 | Veritabanı tabloları, ilişkiler, değişmez kayıtlar, kullanılmayan tablolar        |
+| [Yetki matrisi](docs/yetki-matrisi.md)                               | Her uç için hangi rol ne yapabilir                                                |
+| [Tehdit analizi](docs/tehdit-analizi.md)                             | STRIDE ile tehditler, alınan önlemler, kalan riskler                              |
+| [Kurulum ve yayın](docs/kurulum-yayin.md)                            | Üretim kurulumu, güncelleme, ClamAV, yedekleme önerisi                            |
+| [Test raporu](docs/test-raporu.md)                                   | Test kapsamı ve gerçek koşu sonuçları                                             |
+| [Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md) | Yapılmayanlar, varsayımlar, koddaki tutarsızlıklar                                |
 
 ## Lisans
 

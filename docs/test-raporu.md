@@ -1,0 +1,179 @@
+# Test raporu
+
+Bu rapor depodaki testlerin ne kapsadığını ve **15 Aralık 2026'da bu çalışma ağacında gerçekten çalıştırılan** testlerin
+sonucunu verir. Sayılar bir çalıştırmanın çıktısıdır; kodun gelecekteki hali için garanti değildir.
+
+## 1. Sonuç özeti
+
+| Katman                           | Araç                | Dosya | Test | Geçen | Başarısız | Atlanan | Süre   |
+| -------------------------------- | ------------------- | ----: | ---: | ----: | --------: | ------: | ------ |
+| `packages/shared` birim testleri | Vitest              |    10 |   96 |    96 |         0 |       0 | 1,5 sn |
+| `apps/api` entegrasyon testleri  | Vitest + PostgreSQL |    28 |  526 |   526 |         0 |       0 | 147 sn |
+| `apps/web` uçtan uca testleri    | Playwright (Chrome) |     2 |    8 |     8 |         0 |       0 | 44 sn  |
+| **Toplam**                       |                     |    40 |  630 |   630 |         0 |       0 |        |
+
+- `pnpm test` (önce `shared` derlenir, sonra iki paketin Vitest testleri) çıkış kodu 0 ile bitti. Aynı koşu bir kez daha
+  JSON raporlayıcıyla tekrarlandı; sayılar aynı çıktı (96/96 ve 526/526).
+- `apps/web` içinde birim testi yoktur; o paketin tek testi uçtan uca testlerdir.
+- Uçtan uca koşu: `pnpm build`, `pnpm db:migrate`, `pnpm db:seed` ve ardından `pnpm --filter @gamejam/web e2e`; hepsi
+  çıkış kodu 0.
+
+**Ortam:** Windows 11, Node v24.18.0, pnpm 12.26.0, Docker 29.10.1, yerel Chrome. Veritabanı ve Mailpit, bu koşu için
+başlatılıp sonunda silinen geçici kapsayıcılardır (`postgres:18-alpine`, `axllent/mailpit:v1.28`). Uçtan uca koşu için
+`.env`, `.env.example`'dan üretilen rastgele `AUTH_SECRET` ve `SEED_PASSWORD` ile oluşturuldu ve koşudan sonra silindi.
+
+**Bu koşuda çalıştırılmayanlar:** CI iş akışının diğer adımları (`typecheck`, `lint`, `pnpm audit`, `format:check`)
+bu raporun parçası olarak çalıştırılmadı; `format:check` belge işi sırasında ayrıca çalıştırılır. Yük, performans ve
+sızma testi hiç yapılmadı. Üretim yığını (`infra/prod`) bu testlerle sınanmaz.
+
+## 2. Nasıl çalıştırılır
+
+```bash
+pnpm install
+pnpm test                                   # shared + api (Docker gerekir)
+pnpm --filter @gamejam/api test             # yalnızca API
+pnpm --filter @gamejam/api exec vitest run test/teams.test.ts   # tek dosya
+
+# Uçtan uca: .env, çalışan PostgreSQL ve Mailpit gerekir
+cp .env.example .env                        # AUTH_SECRET ve SEED_PASSWORD doldurulur
+pnpm dev:services
+pnpm db:migrate && pnpm db:seed
+pnpm build
+pnpm --filter @gamejam/web e2e
+```
+
+- API testleri her koşuda tek bir `postgres:18-alpine` kapsayıcısı açar (Testcontainers), migration'ları bir kez uygular
+  ve **her test dosyası için bu şablonun ayrı bir kopyasını** (`create database ... template gamejam_template`) alır.
+  Dosyalar bu yüzden birbirinin verisini görmez; en fazla 4 dosya paralel çalışır (`maxWorkers: 4`). Test zaman aşımı 30
+  sn, kurulum zaman aşımı 60 sn.
+- Testler sahte veritabanı kullanmaz: gerçek PostgreSQL, gerçek NestJS uygulaması ve gerçek HTTP istekleriyle çalışır.
+  Sahte olanlar yalnızca dış bağımlılıklardır: e-posta taşıyıcısı (gönderilenleri biriktirir, istenirse hata verir) ve
+  virüs tarayıcısı (sonucu test belirler); GitHub istemcisi için de yerel sahte sunucu kullanılır.
+- Uçtan uca testler derlenmiş uygulamayı çalıştırır (`playwright.config.ts`: api, worker ve `next start`), `workers: 1`
+  ile tek tek koşar (giriş hız sınırı paylaşılıyor). E-postadaki bağlantılar Mailpit'in HTTP arayüzünden okunur.
+
+## 3. `packages/shared` testleri (96 test)
+
+Şemalar ve saf iş kuralları; veritabanı gerekmez.
+
+| Dosya                            | Test | Ne sınar                               |
+| -------------------------------- | ---: | -------------------------------------- |
+| `schemas/event-settings.test.ts` |   25 | Etkinlik ayarı sınırları ve kurallar   |
+| `schemas/application.test.ts`    |   17 | Başvuru, taslak ve form alanı şemaları |
+| `schemas/selection.test.ts`      |   10 | Seçim ölçütü ve puan şemaları          |
+| `schemas/training.test.ts`       |    9 | Eğitim ve materyal şemaları            |
+| `earnings.test.ts`               |    7 | Hakediş süre ve tutar hesabı           |
+| `schemas/team.test.ts`           |    7 | Takım ve kadro şemaları                |
+| `schemas/schemas.test.ts`        |    6 | Ortak şema kuralları                   |
+| `statuses.test.ts`               |    6 | Durum sabitleri ve geçişleri           |
+| `attendance.test.ts`             |    5 | Devam oranı ve geç kalma hesabı        |
+| `schemas/jam.test.ts`            |    4 | Jam takvimi ve oyun şemaları           |
+
+## 4. `apps/api` testleri (526 test)
+
+Dosyalar modüle göre gruplanmıştır. Test adlarında geçen "kabul testi NN" numaraları proje yönergesindeki numaralı kabul
+senaryolarına gönderme yapar (bkz. bölüm 7).
+
+### 4.1 Kimlik, erişim ve altyapı
+
+| Dosya                    | Test | Ne sınar                                                                                                                                              |
+| ------------------------ | ---: | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.test.ts`           |   11 | Giriş, oturum iptali, `Origin` ile CSRF koruması, çerez nitelikleri                                                                                   |
+| `one-time-links.test.ts` |   15 | Tek kullanımlık bağlantılar (etkinleştirme, parola yenileme, başvurucu girişi): yeniden kullanılamaz, süresi dolar                                    |
+| `access-rules.test.ts`   |    8 | **Bütün uçların** kime açık olduğunu bildirmesi (herkese açık uçlar bilinen listedir), oturumsuz isteğin kapalı uca girememesi, hata gövdesi biçimi   |
+| `event-access.test.ts`   |   13 | Etkinlik rolleri: başka etkinliğin yetkilisi giremez, ekip yönetimi, arşivlenmiş etkinlik                                                             |
+| `database-rules.test.ts` |    8 | Veritabanı kuralları uygulama kodundan bağımsız: değişmez tablolar, mükerrer başvuru, kontenjan, başka etkinliğe bağlanamama, onaylı hakediş koruması |
+| `mail.test.ts`           |   10 | E-posta kuyruğu: gönderim hatası işi bozmaz, yeniden deneme, şablon ve bağlantı biçimi                                                                |
+| `smtp.test.ts`           |    5 | SMTP hatalarının geçici / kalıcı / belirsiz olarak sınıflandırılması                                                                                  |
+
+### 4.2 Etkinlik ve başvuru
+
+| Dosya                         | Test | Ne sınar                                                                                                                                         |
+| ----------------------------- | ---: | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `events.test.ts`              |   55 | Etkinlik yaşam döngüsü, tema sürümleri, takvim, kontenjan, kurallar, SSS ve sponsor, önceki etkinlikten kopyalama, arşiv, eşzamanlı yazma sırası |
+| `application-rules.test.ts`   |   11 | Ek soru yanıtları, e-posta alan adı kuralı, form sürümü değişince taslak, başvuru penceresi                                                      |
+| `applications.test.ts`        |   35 | Başvurucu girişi, taslak ve gönderim, mükerrer başvuru, son tarih, sonuç görünürlüğü, geri çekme, form sürümü                                    |
+| `applications-review.test.ts` |   26 | Organizatör incelemesi: liste, doğrulama, "uygun değil", belge yeniden yükleme talebi, form oluşturucu, arşiv yarışı                             |
+| `files.test.ts`               |   13 | Yükleme ve tarama, zararlı içeriğin reddi ve silinmesi, başkasının transkriptine erişimin engellenmesi                                           |
+| `file-scanner.test.ts`        |    8 | ClamAV istemcisi (sahte sunucuyla), dosya adı temizliği                                                                                          |
+
+### 4.3 Seçim ve kabul
+
+| Dosya                                  | Test | Ne sınar                                                                                                                   |
+| -------------------------------------- | ---: | -------------------------------------------------------------------------------------------------------------------------- |
+| `selection-criteria.test.ts`           |   20 | Ölçüt setleri: sürümlü, ağırlık toplamı 100, kilitli set değişmez, yeni sürüm eski puanları sıralamadan çıkarır            |
+| `selection-assignments.test.ts`        |   41 | Değerlendirici ataması (otomatik/elle), puanlama, bağımsızlık (kendi puanını göndermeden başkasınınkini görememe), çekilme |
+| `selection-lists.test.ts`              |   34 | Asil/yedek listesi oluşturma, elle değişiklik, kesinleştirme, CSV dışa aktarma                                             |
+| `selection-github.test.ts`             |   21 | GitHub profil özeti: çalışırken, kesinti/kota/yavaşlıkta, jeton                                                            |
+| `selection-previous-rejection.test.ts` |   15 | Önceki etkinlikte reddedilmiş adaya puan kuralı                                                                            |
+| `selection-unit.test.ts`               |   19 | Puan hesabı, sıralama, CSV, devre kesici (veritabanı gerekmez)                                                             |
+| `admission.test.ts`                    |   24 | Sonuç açıklama, kontenjan aşılmaz, davet e-postası, yanıt süresi, yedek kesimi, ayrılma                                    |
+
+### 4.4 Eğitim, yoklama ve hakediş
+
+| Dosya                | Test | Ne sınar                                                                                                                         |
+| -------------------- | ---: | -------------------------------------------------------------------------------------------------------------------------------- |
+| `training.test.ts`   |   13 | Eğitim ekleme, program değişikliği e-postası, materyal, soru–cevap, değerlendirme                                                |
+| `attendance.test.ts` |   17 | QR jetonu, mükerrer yoklama, geç kalma kuralı, yetki, elle yoklama, devam oranı                                                  |
+| `earnings.test.ts`   |   15 | Tarife önceliği, onaylı hakedişin değişmezliği, düzeltme, ödeme, eğitmenin yalnızca kendi hakedişini görmesi, eşzamanlı istekler |
+
+### 4.5 Takım, jam ve oyun
+
+| Dosya                       | Test | Ne sınar                                                                                                                                 |
+| --------------------------- | ---: | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `team-distribution.test.ts` |   10 | Takım dağıtım algoritması ve kadro özeti (veritabanı gerekmez)                                                                           |
+| `teams.test.ts`             |   23 | Yetersiz kadroda tutarsız takım üretilmez, önizleme/onay, kadro değişince onay reddi, gerekçeli taşıma, takım profili                    |
+| `creative-inputs.test.ts`   |   14 | Yaratıcı girdi türleri (kavram, renk, cümle), katılımcının girdileri ve kimlerin görebildiği                                             |
+| `jam.test.ts`               |   32 | Jam takvimi ve süre uzatma, teslim süresi, yalnızca etkin üyenin yazması, oyun kaydı ve sürümler, yayın onayı, herkese açık oyun sayfası |
+| `game-archive.test.ts`      |   10 | HTML5 oyun zip'i: zip-slip, mutlak yol, sembolik bağ, ZIP64, boyut ve oran sınırları, dosyaları açma                                     |
+
+## 5. Uçtan uca testler (8 test, hepsi geçti)
+
+Dosyalar `apps/web/e2e` altındadır. Her test; konsolda CSP ihlali ya da yakalanmamış hata çıkarsa düşer (`support.ts`
+içindeki otomatik izleyici). Erişilebilirlik taraması, `@axe-core/playwright` ile **açık ve koyu temada**, WCAG 2.0, 2.1
+ve 2.2 A/AA kural etiketleriyle yapılır.
+
+| #   | Test                                                                                        | Süre   |
+| --- | ------------------------------------------------------------------------------------------- | ------ |
+| 1   | Ana sayfadan bağlantıyla geçilince etkinliğin teması uygulanır; tam yüklemede de aynı kalır | 1,8 sn |
+| 2   | Davet edilen kişi hesabını açar, girer, çıkar; bağlantı ikinci kez çalışmaz                 | 8,6 sn |
+| 3   | Parolasını unutan kişi yenisini belirler ve öteki cihazdaki oturumu kapanır                 | 6,9 sn |
+| 4   | Yanlış parola hangi alanın hatalı olduğunu söylemez; eksik bağlantı açıklanır               | 3,7 sn |
+| 5   | Cevap bozuk gelirse form kilitli kalmaz, yeniden denenebilir                                | 0,7 sn |
+| 6   | Cevap okunurken koparsa form kilitli kalmaz, yeniden denenebilir                            | 0,8 sn |
+| 7   | Uzun e-posta adresi telefonda sayfayı genişletmez                                           | 0,6 sn |
+| 8   | Herkese açık ana sayfa yayındaki etkinliği gösterir ve sıkı CSP ile gelir                   | 2,5 sn |
+
+Testler yönetici hesabıyla (`yonetici@ornek.test`, parolası `SEED_PASSWORD`) API'den yeni kişi açar; e-postadaki bağlantıyı
+Mailpit'ten okur. Koşu sırasında sunucu günlüğünde bir `User not found` uyarısı görüldü: 4. testin bilerek yanlış
+girdiği, var olmayan hesap denemesidir.
+
+## 6. Sürekli tümleştirme (CI)
+
+`.github/workflows/ci.yml`, tek iş (`kontrol`) olarak şu adımları sırayla çalıştırır: kilit dosyasıyla kurulum
+(`--frozen-lockfile`), `format:check`, `typecheck`, `lint`, `test`, `build`, uçtan uca testler (kendi geçici `.env`'iyle,
+`dev:services`, `db:migrate`, `db:seed` sonrası), son olarak `pnpm audit --prod --audit-level high`. Bir adım düşerse
+sonrakiler çalışmaz. CI'ın GitHub üzerindeki geçmiş koşuları bu rapor için incelenmedi.
+
+## 7. Kapsam boşlukları ve dikkat edilecekler
+
+- **Web arayüzü için birim ya da bileşen testi yoktur.** Arayüz yalnızca bölüm 5'teki 8 uçtan uca test ile sınanır ve bunlar
+  yalnızca hesap açma/giriş/parola yenileme, ana sayfa ve tema akışlarını kapsar. Panel ekranları (başvuru inceleme, seçim,
+  takım, yoklama, hakediş, oyun yükleme) tarayıcıda otomatik sınanmaz; bunların arkasındaki API uçları ise bölüm 4'te sınanır.
+- **Menüde görünme yetki değildir ve test edilmez.** `apps/web/lib/event-nav.ts` yalnızca kullanıcıya gösterilen menüyü
+  belirler; gerçek yetki API'dedir (bkz. `docs/yetki-matrisi.md`). Hangi rolün hangi menüyü gördüğünü sınayan test yok.
+- **Gerçek ClamAV, gerçek SMTP ve gerçek GitHub ile test yok.** Üçü de testlerde sahte sunucu ya da sahte nesneyle
+  değiştirilir. Bu yüzden üretimde `STARTTLS` zorunluluğu ile Mailpit'in
+  uyuşmaması testlerle yakalanmadı (elle denenerek bulundu, `SMTP_REQUIRE_TLS` ile düzeltildi): SMTP testi hata
+  **sınıflandırmasını** sınar, bir Mailpit'e gerçek bağlantıyı değil.
+- **Şemada olup kodu olmayan tablolar** (jüri değerlendirmesi, ödüller, halk oylaması, duyuru, bildirim, sertifika, takım
+  görevi, geliştirme günlüğü, destek talebi) için test yoktur; çünkü özellik yoktur.
+- **"Kabul testi NN" numaraları:** test adlarında şu numaralar geçer: 01, 02, 04, 05, 06, 07, 08, 09, 10, 12, 13, 15, 16,
+  17, 18, 19, 20, 23 (21 numara yalnızca kod yorumlarında). 03, 11, 14 ve 22 numaralı kabul senaryolarının adı bu testlerde
+  geçmez. Numaraların kaynağı olan proje yönergesi bu depoda bulunmadığı için bu senaryoların başka adlarla sınanıp
+  sınanmadığı buradan doğrulanamaz.
+- **Eşzamanlılık:** kilitlenme ve yarış koşullarını sınayan testler vardır (ör. `earnings.test.ts` "eşzamanlı istekler",
+  `events.test.ts` "aynı etkinlikteki yazmalar sıraya girer", `applications-review.test.ts` "arşiv yarışı"); ancak bunlar
+  tek bir veritabanı sunucusunda, küçük sayıda istekle sınanır, yük altında değil.
+- **Zamanlama:** iki dosyada (`creative-inputs.test.ts`, `jam.test.ts`) gerçek bekleme çağrısı (`sleep`) vardır. Yavaş bir
+  makinede zamanlama kaynaklı düşme olup olmayacağı denenmedi; bu koşuda hiçbir test düşmedi.
