@@ -21,7 +21,7 @@ Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oy
 ### Duyuru ve belge sınırları
 
 - Planlı duyuru yayını için worker çalışmalıdır. Gönderim sırasındaki etkin roller esas alınır.
-  Otomatik hatırlatmalar bütün aşamaları kapsamıyor. Duyuru e-postasının şablonu panelden değiştirilemiyor.
+  Otomatik hatırlatmalar bütün aşamaları kapsamıyor. Duyuru e-postasında gönderim anındaki şablon kullanılır.
 - Belge dağıtımını organizatör başlatır. Sıfır devam eşiğinde aktif katılım yeterlidir.
   Pozitif eşikte tamamlanmış oturumlara ait hesaplanabilir devam oranı gerekir.
   Eğitmen, yardımcı ve jüri için aktif hesap ve ilgili rol aranır. Ödül için sonuç açıklandıktan sonra
@@ -39,7 +39,7 @@ Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oy
 | **Parola değiştirme ekranı**              | `POST /api/auth/change-password` ucu açık; web'de ekran yok. Yalnızca "parolamı unuttum" akışı var                                                                   |
 | **Tema görseli yükleme (logo, kapak)**    | `POST /api/events/:eventId/files/theme-image` var; tema ekranı yalnızca renk ve yazı tipini düzenler ("Logo ve kapak görseli şimdilik eklenemez" yazar)              |
 | **Sponsor logosu yükleme**                | `FILE_PURPOSES` içinde `sponsor_logo` var ama yükleme kuralı (`FILE_RULES`) yok; `sponsors.logo_file_id` hiçbir yerde doldurulmuyor                                  |
-| **E-posta şablonu düzenleme**             | Şablonlar kodda ve `email_templates` tablosunda; düzenleyen bir uç yok                                                                                               |
+| **Diğer e-posta şablonları**              | Panelden yalnızca etkinliğin duyuru e-postası düzenlenebilir. Hesap ve davet e-postaları için düzenleme ekranı yok.                                                  |
 | **E-posta gönderim durumu ekranı**        | Durum yalnızca veritabanında (`email_deliveries`); genel bir liste ekranı yok                                                                                        |
 | **Oturum listesi/uzaktan çıkış ekranı**   | Better Auth uçları (`list-sessions`, `revoke-session`...) izin listesinde; web'de ekran yok                                                                          |
 | **Çok dilli arayüz**                      | Bütün metinler Türkçe; çeviri altyapısı yok                                                                                                                          |

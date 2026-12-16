@@ -1,11 +1,13 @@
 'use client';
-import { EVENT_ROLES, EVENT_ROLE_LABELS } from '@gamejam/shared';
+import { EVENT_ROLES, EVENT_ROLE_LABELS, type EventStatus } from '@gamejam/shared';
 import { ActionForm } from '@/components/action-form';
 import { Checkbox, EmptyState, Field, TextArea } from '@/components/ui';
 import { formatDateTime } from '@/lib/selection';
 import type { Feed } from '@/lib/communication';
+import { EmailTemplateEditor } from './email-template-editor';
 
-export function FeedView({ feed, eventId, published }: { feed: Feed; eventId: string; published: boolean }) {
+export function FeedView({ feed, eventId, status }: { feed: Feed; eventId: string; status: EventStatus }) {
+  const published = status === 'published';
   const path = `/events/${eventId}/announcements`;
   const unread = feed.items.filter((i) => i.notificationId && !i.readAt).length;
   return (
@@ -70,6 +72,9 @@ export function FeedView({ feed, eventId, published }: { feed: Feed; eventId: st
             />
           </ActionForm>
         </details>
+      )}
+      {feed.manage && (
+        <EmailTemplateEditor path={`${path}/email-template`} readOnly={status === 'archived'} />
       )}
       {feed.items.length === 0 && <EmptyState title="Henüz duyuru yok" />}
       {feed.items.map((item) => (

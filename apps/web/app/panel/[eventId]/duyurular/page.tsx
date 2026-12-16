@@ -6,5 +6,5 @@ export default async function Page({ params }: { params: Promise<{ eventId: stri
   const { eventId } = await params;
   const [event, feed] = await Promise.all([getPanelEvent(eventId), getFeed(eventId)]);
   if (!event) notFound();
-  return <FeedView feed={feed} eventId={event.id} published={event.status === 'published'} />;
+  return <FeedView feed={feed} eventId={event.id} status={event.status} />;
 }

@@ -1,17 +1,31 @@
-import type { AnnouncementInput, EventRole } from '@gamejam/shared';
+import type {
+  AnnouncementEmailTemplate,
+  AnnouncementEmailTemplateInput,
+  AnnouncementInput,
+  EventRole,
+} from '@gamejam/shared';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { and, arrayOverlaps, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { invalidState, notFound } from '../../common/errors/app-error.js';
 import { databaseNow } from '../../common/time.js';
 import { ENV, type Env } from '../../config/env.js';
 import { DB, type Db, type DbOrTx, type Tx } from '../../db/client.js';
-import { announcements, eventRoles, events, notifications, users } from '../../db/schema/index.js';
+import {
+  announcements,
+  emailTemplates,
+  eventRoles,
+  events,
+  notifications,
+  users,
+} from '../../db/schema/index.js';
 import { lockEvent, lockEventForWrite } from '../events/event-lock.js';
 import { MailHooks } from '../mail/mail.hooks.js';
 import { MailService } from '../mail/mail.service.js';
+import { MAIL_TEMPLATES } from '../mail/templates.js';
 
+const announcementTemplateKey = 'announcement';
 const key = (id: string) => 'announcement:' + id;
 function audience(db: DbOrTx, eventId: string, roles: EventRole[], userId?: string) {
   return db
@@ -38,7 +52,7 @@ export class AnnouncementsService implements OnModuleInit {
     private readonly audit: AuditService,
   ) {}
   onModuleInit() {
-    this.hooks.onBeforeSend(['announcement'], async (db, delivery) => {
+    this.hooks.onBeforeSend([announcementTemplateKey], async (db, delivery) => {
       const { userId, eventId, data } = delivery;
       const skip = 'Duyuru veya alıcı artık uygun değil.';
       if (!userId || !eventId || typeof data.announcementId !== 'string') return skip;
@@ -57,6 +71,60 @@ export class AnnouncementsService implements OnModuleInit {
       if (!item) return skip;
       const [person] = await audience(db, eventId, item.roles, userId);
       return person?.email === delivery.toEmail ? null : skip;
+    });
+  }
+
+  async getEmailTemplate(eventId: string, db: DbOrTx = this.db): Promise<AnnouncementEmailTemplate> {
+    const [row] = await db
+      .select({ eventId: emailTemplates.eventId, subject: emailTemplates.subject, body: emailTemplates.body })
+      .from(emailTemplates)
+      .where(
+        and(
+          eq(emailTemplates.key, announcementTemplateKey),
+          or(eq(emailTemplates.eventId, eventId), isNull(emailTemplates.eventId)),
+        ),
+      )
+      .orderBy(sql`${emailTemplates.eventId} nulls last`)
+      .limit(1);
+    const { subject, body } = row ?? MAIL_TEMPLATES[announcementTemplateKey];
+    return { subject, body, custom: row?.eventId === eventId };
+  }
+
+  async updateEmailTemplate(actor: Actor, event: EventContext, input: AnnouncementEmailTemplateInput) {
+    return this.db.transaction(async (tx): Promise<AnnouncementEmailTemplate> => {
+      await lockEventForWrite(tx, event.id);
+      const values = { subject: input.subject, body: input.body, updatedBy: actor.userId };
+      const [row] = await tx
+        .insert(emailTemplates)
+        .values({ ...values, eventId: event.id, key: announcementTemplateKey })
+        .onConflictDoUpdate({ target: [emailTemplates.eventId, emailTemplates.key], set: values })
+        .returning({ id: emailTemplates.id });
+      if (!row) throw new Error('Duyuru e-posta şablonu kaydedilemedi');
+      await this.audit.record(tx, actor, {
+        action: 'announcement_email_template.updated',
+        entityType: 'email_template',
+        entityId: row.id,
+        eventId: event.id,
+      });
+      return { subject: input.subject, body: input.body, custom: true };
+    });
+  }
+
+  async resetEmailTemplate(actor: Actor, event: EventContext) {
+    return this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, event.id);
+      const [row] = await tx
+        .delete(emailTemplates)
+        .where(and(eq(emailTemplates.eventId, event.id), eq(emailTemplates.key, announcementTemplateKey)))
+        .returning({ id: emailTemplates.id });
+      if (row)
+        await this.audit.record(tx, actor, {
+          action: 'announcement_email_template.reset',
+          entityType: 'email_template',
+          entityId: row.id,
+          eventId: event.id,
+        });
+      return this.getEmailTemplate(event.id, tx);
     });
   }
 
@@ -101,7 +169,7 @@ export class AnnouncementsService implements OnModuleInit {
       if (item.sendEmail)
         await this.mail.enqueue(tx, {
           dedupeKey: key(item.id) + ':' + to.userId,
-          template: 'announcement',
+          template: announcementTemplateKey,
           to,
           eventId: item.eventId,
           data: {
