@@ -857,6 +857,20 @@ export const getJamOverview = cache(async (eventId: string): Promise<JamOverview
   return read<JamOverview>(response);
 });
 
+export interface JamTheme {
+  now: string;
+  revealAt: string | null;
+  revealed: boolean;
+  themeTitle: string | null;
+  themeDescription: string | null;
+}
+
+export async function getJamTheme(eventId: string): Promise<JamTheme | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/jam/theme`);
+  if (MISSING.includes(response.status)) return null;
+  return read<JamTheme>(response);
+}
+
 export type SubmissionState = 'submitted' | 'waiting' | 'late';
 export type GameStatus = 'draft' | 'published' | 'unpublished';
 export type GameVersionStatus = 'processing' | 'ready' | 'invalid';

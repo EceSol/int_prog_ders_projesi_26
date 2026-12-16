@@ -1,4 +1,8 @@
-import type { CreateDeadlineExtensionInput, UpdateJamScheduleInput } from '@gamejam/shared';
+import type {
+  CreateDeadlineExtensionInput,
+  UpdateJamScheduleInput,
+  UpdateJamThemeInput,
+} from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
@@ -58,6 +62,57 @@ export class JamService {
       extensions,
       canManage: organizer,
     };
+  }
+
+  async theme(actor: Actor, event: EventContext) {
+    const organizer = actor.isAdmin || event.roles.includes('organizer');
+    return this.db.transaction(async (tx) => {
+      // Okuma ve düzenleme aynı jam satırında sıralanır. Saat kilit alındıktan sonra okunur.
+      const [jam] = await tx.select().from(jams).where(eq(jams.eventId, event.id)).for('share');
+      const now = await databaseNow(tx);
+      const revealed = Boolean(jam?.themeTitle && jam.revealAt <= now);
+      const canRead = organizer || revealed;
+      return {
+        now,
+        revealAt: jam && (organizer || jam.themeTitle) ? jam.revealAt : null,
+        revealed,
+        themeTitle: canRead && jam?.themeTitle ? jam.themeTitle : null,
+        themeDescription: canRead && jam?.themeTitle ? jam.themeDescription : null,
+      };
+    });
+  }
+
+  async updateTheme(actor: Actor, eventId: string, input: UpdateJamThemeInput) {
+    return this.db.transaction(async (tx) => {
+      await lockEventForWrite(tx, eventId);
+      const [jam] = await tx.select().from(jams).where(eq(jams.eventId, eventId)).for('no key update');
+      if (!jam) throw invalidState('Önce jam takvimini gir.');
+
+      const now = await databaseNow(tx);
+      const revealed = Boolean(jam.themeTitle && jam.revealAt <= now);
+      if (revealed && input.revealAt.getTime() !== jam.revealAt.getTime()) {
+        throw invalidField('revealAt', 'Açıklanan temanın açıklanma zamanı değiştirilemez.');
+      }
+      if (!revealed && input.revealAt <= now) {
+        throw invalidField('revealAt', 'Açıklanma zamanı gelecekte olmalı.');
+      }
+      if (input.revealAt >= jam.submissionDeadline) {
+        throw invalidField(
+          'revealAt',
+          `Açıklanma zamanı, teslim son tarihinden (${formatIstanbul(jam.submissionDeadline)}) önce olmalı.`,
+        );
+      }
+
+      await tx.update(jams).set(input).where(eq(jams.eventId, eventId));
+      await this.audit.record(tx, actor, {
+        action: 'jam.theme_updated',
+        entityType: 'jam',
+        entityId: eventId,
+        eventId,
+        details: { revealAt: input.revealAt, previousRevealAt: jam.themeTitle ? jam.revealAt : null },
+      });
+      return { now, ...input, revealed };
+    });
   }
 
   private async listExtensions(eventId: string) {

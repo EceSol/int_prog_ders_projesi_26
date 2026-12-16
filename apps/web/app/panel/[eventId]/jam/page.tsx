@@ -4,10 +4,16 @@ import { notFound } from 'next/navigation';
 import { Countdown } from '@/components/countdown';
 import { buttonClass, EmptyState, Notice, textLink } from '@/components/ui';
 import { GAME_STATUS_LABELS, JAM_PHASE_LABELS, SUBMISSION_STATE_LABELS } from '@/lib/labels';
-import { getJamOverview, getJamSubmissions, getPanelEvent, type SubmissionState } from '@/lib/server-api';
+import {
+  getJamOverview,
+  getJamSubmissions,
+  getJamTheme,
+  getPanelEvent,
+  type SubmissionState,
+} from '@/lib/server-api';
 import { formatDateTime } from '@/lib/time';
 import { ArchivedNote, Badge, DataTable, td, th } from '../kabul/_parts';
-import { ExtensionForm, ScheduleForm } from './jam-forms';
+import { ExtensionForm, ScheduleForm, ThemeForm } from './jam-forms';
 
 export const metadata: Metadata = { title: 'Jam ve teslim' };
 
@@ -19,8 +25,12 @@ const STATE_TONE: Record<SubmissionState, 'plain' | 'success' | 'danger'> = {
 
 export default async function JamPage({ params }: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await params;
-  const [event, jam] = await Promise.all([getPanelEvent(eventId), getJamOverview(eventId)]);
-  if (!event || !jam) notFound();
+  const [event, jam, theme] = await Promise.all([
+    getPanelEvent(eventId),
+    getJamOverview(eventId),
+    getJamTheme(eventId),
+  ]);
+  if (!event || !jam || !theme) notFound();
 
   const archived = event.status === 'archived';
   const submissions = jam.canManage ? await getJamSubmissions(eventId) : null;
@@ -36,6 +46,39 @@ export default async function JamPage({ params }: { params: Promise<{ eventId: s
             : 'Jam takvimi, takımının teslim son tarihi ve oyun kaydın.'}
         </p>
       </header>
+
+      <section aria-labelledby="yarisma-temasi" className="grid max-w-2xl gap-4">
+        <h2 id="yarisma-temasi" className="text-xl font-bold">
+          Yarışma teması
+        </h2>
+        {jam.canManage ? (
+          jam.schedule ? (
+            <ThemeForm eventId={eventId} theme={theme} readOnly={archived} />
+          ) : (
+            <EmptyState title="Önce jam takvimini gir">
+              Teslim son tarihini belirledikten sonra temanın açıklanma zamanını planlayabilirsin.
+            </EmptyState>
+          )
+        ) : theme.themeTitle ? (
+          <div className="grid gap-2">
+            <h3 className="text-lg font-bold wrap-break-word">{theme.themeTitle}</h3>
+            {theme.themeDescription && (
+              <p className="whitespace-pre-line wrap-break-word">{theme.themeDescription}</p>
+            )}
+          </div>
+        ) : theme.revealAt ? (
+          <Countdown
+            key={theme.revealAt}
+            label="Temanın açıklanmasına kalan süre"
+            target={theme.revealAt}
+            serverNow={theme.now}
+          />
+        ) : (
+          <EmptyState title="Açıklanma zamanı henüz belirlenmedi">
+            Organizatör açıklanma zamanını planladığında burada görünür.
+          </EmptyState>
+        )}
+      </section>
 
       <section aria-labelledby="takvim" className="grid grid-cols-1 gap-4">
         <h2 id="takvim" className="text-xl font-bold">

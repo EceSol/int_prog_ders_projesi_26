@@ -1,4 +1,8 @@
-import { createDeadlineExtensionSchema, updateJamScheduleSchema } from '@gamejam/shared';
+import {
+  createDeadlineExtensionSchema,
+  updateJamScheduleSchema,
+  updateJamThemeSchema,
+} from '@gamejam/shared';
 import { Body, Controller, Get, Post, Put } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
@@ -12,6 +16,7 @@ import {
 import { JamService } from './jam.service.js';
 
 class UpdateJamScheduleDto extends createZodDto(updateJamScheduleSchema) {}
+class UpdateJamThemeDto extends createZodDto(updateJamThemeSchema) {}
 class CreateDeadlineExtensionDto extends createZodDto(createDeadlineExtensionSchema) {}
 
 /** Jam takvimi, süre uzatma ve teslim takibi. */
@@ -25,6 +30,22 @@ export class JamController {
   @EventAccess('organizer', 'participant')
   overview(@CurrentActor() actor: Actor, @CurrentEvent() event: EventContext) {
     return this.jam.overview(actor, event);
+  }
+
+  @Get('theme')
+  @EventAccess('organizer', 'participant')
+  theme(@CurrentActor() actor: Actor, @CurrentEvent() event: EventContext) {
+    return this.jam.theme(actor, event);
+  }
+
+  @Put('theme')
+  @EventAccess('organizer')
+  updateTheme(
+    @CurrentActor() actor: Actor,
+    @CurrentEvent() event: EventContext,
+    @Body() body: UpdateJamThemeDto,
+  ) {
+    return this.jam.updateTheme(actor, event.id, body);
   }
 
   @Put('schedule')
