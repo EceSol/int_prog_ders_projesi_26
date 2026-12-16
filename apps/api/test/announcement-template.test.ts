@@ -1,5 +1,5 @@
 import { ANNOUNCEMENT_EMAIL_BODY_MAX, ANNOUNCEMENT_EMAIL_SUBJECT_MAX } from '@gamejam/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { auditLogs, emailDeliveries, emailTemplates, events } from '../src/db/schema/index.js';
 import { MailProcessor } from '../src/modules/mail/mail.processor.js';
@@ -139,6 +139,24 @@ it('gönderim etkinliğin şablonunu işler ve sıfırlama genel şablonu geri g
       subject: 'Oyun Atölyesi | Salon değişti',
       text: `Merhaba İpek Demir,\n\n${announcement.body}\n\n${t.env.APP_URL}/panel/${id}/duyurular`,
     });
+
+    expect((await client.put(url, { ...template, subject: '{{ body }}' })).status).toBe(200);
+    const prefix = 'Satır devamı ';
+    const body = 'Satır\u2028devamı\r\n' + '🎮'.repeat(ANNOUNCEMENT_EMAIL_SUBJECT_MAX);
+    const expanded = await client.post(`/api/events/${id}/announcements`, {
+      ...announcement,
+      body,
+    });
+    expect(expanded.status).toBe(201);
+    const [expandedDelivery] = await t.db
+      .select()
+      .from(emailDeliveries)
+      .where(and(eq(emailDeliveries.eventId, id), ne(emailDeliveries.id, delivery!.id)));
+    await t.app.get(MailProcessor).process({ deliveryId: expandedDelivery!.id }, { isLast: true });
+    const subject = t.mail.sent.at(-1)!.subject;
+    expect(subject).toBe(prefix + '🎮'.repeat(ANNOUNCEMENT_EMAIL_SUBJECT_MAX - prefix.length - 1) + '…');
+    expect([...subject]).toHaveLength(ANNOUNCEMENT_EMAIL_SUBJECT_MAX);
+
     expect((await client.delete(url)).body).toEqual({ ...general, custom: false });
   } finally {
     await t.db
