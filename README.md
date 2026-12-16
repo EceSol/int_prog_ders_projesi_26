@@ -15,10 +15,21 @@ Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
 6. **Hakediş:** ücret tarifesi, onay, düzeltme, ödeme işareti, CSV dışa aktarma.
 7. **Jam:** yaratıcı girdilerle takım dağıtımı, takım çalışma alanı, süre uzatma, oyun teslimi, HTML5 oyunun yalıtılmış
    oynatılması, herkese açık oyun galerisi.
-8. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
+8. **Değerlendirme ve ödüller.** Organizatör oyunlara jüri atar, sıralamayı izler ve kazananları açıklar.
+   Jüri üyeleri kesin oyun sürümünü etkin ölçütlerle puanlar. Tam oturum açmış kullanıcılar kategoride bir oy kullanabilir.
+9. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
 
-**Henüz yok:** jüri değerlendirmesi ve halk oylaması, ödüller, duyurular, bildirimler, katılım belgesi. Bunların tabloları
-şemada var ama kodu yok; `jury` rolü tanımlı ama işlevsizdir. Ayrıntı: [Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md).
+Duyurular, bildirimler ve katılım belgeleri henüz uygulanmadı. [Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md)
+
+### Jüri ve oylama nasıl denenir?
+
+1. Örnek etkinlikte `organizator@ornek.test` ile **Değerlendirme → Ölçütler** bölümünden ağırlıkları toplamı 100 olan bir sürümü etkinleştir.
+2. Kesinleşmiş, hazır bir oyun varsa **Atamalar ve sıralama** bölümünden jüri ata. Örnek veride oyun yoksa önce takımın teslim yapması gerekir.
+3. `juri@ornek.test` ile **Değerlendirme → Puanlama** ekranından taslağı kaydet ve tamamladığında gönder.
+4. Organizatör olarak **Ayarlar → Kurallar** bölümünde oylama aralığını belirle. **Ödüller** bölümünden halk kategorisi oluştur.
+   Oy vermek için etkinliğin **Oyunlar ve sonuçlar** bağlantısına git. Yalnızca yayımlanmış oyunlar oylamaya girer.
+5. Halk oylaması kapandıktan sonra kazananları kaydet. Sonuçları hemen açıkla ya da İstanbul saatine göre planla.
+   Açıklama geri alınamaz ve puanlamayı kapatır.
 
 ## Teknolojiler
 

@@ -16,6 +16,14 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { API_URL } from './config';
 import type {
+  AwardsOverview,
+  Ballot,
+  EvaluationDetail,
+  JuryOverview,
+  MyEvaluation,
+  PublicAwards,
+} from './jury';
+import type {
   ApplicationEvaluations,
   AssignmentDetail,
   CriteriaSetView,
@@ -115,8 +123,22 @@ const selectionPath = (eventId: string, rest: string) => `/events/${encodeURICom
 export const getSelectionOverview = (eventId: string) =>
   getOrNotFound<SelectionOverview>(selectionPath(eventId, '/selection/overview'));
 
-export const listCriteriaSets = (eventId: string) =>
-  getOrNotFound<CriteriaSetView[]>(selectionPath(eventId, '/criteria-sets'));
+export const listCriteriaSets = (eventId: string, jury = false) =>
+  getOrNotFound<CriteriaSetView[]>(selectionPath(eventId, jury ? '/jury/criteria-sets' : '/criteria-sets'));
+
+export const getJuryOverview = (id: string) =>
+  getOrNotFound<JuryOverview>(selectionPath(id, '/jury/overview'));
+export const getAwards = (id: string) => getOrNotFound<AwardsOverview>(selectionPath(id, '/awards/overview'));
+export const getMyEvaluations = (id: string) =>
+  getOrNotFound<{ items: (MyEvaluation & { versionNumber: number })[] }>(selectionPath(id, '/jury/mine'));
+export const getEvaluation = (id: string, evaluationId: string) =>
+  getOrNotFound<EvaluationDetail>(selectionPath(id, `/jury/mine/${encodeURIComponent(evaluationId)}`));
+export const getPublicAwards = (slug: string) =>
+  getOrNotFound<PublicAwards>(`/public/events/${encodeURIComponent(slug)}/awards`);
+export async function getBallot(slug: string) {
+  const response = await get(`/voting/${encodeURIComponent(slug)}`);
+  return MISSING.includes(response.status) ? null : read<Ballot>(response);
+}
 
 export const listMyAssignments = (eventId: string) =>
   getOrNotFound<MyAssignments>(selectionPath(eventId, '/assignments/mine'));

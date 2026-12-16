@@ -57,13 +57,15 @@ function validate(rows: readonly Row[]) {
 }
 
 export function CriteriaEditor({
-  eventId,
+  endpoint,
+  jury,
   setId,
   version,
   initial,
   initialRevision,
 }: {
-  eventId: string;
+  endpoint: string;
+  jury: boolean;
   setId: string;
   version: number;
   initial: readonly CriterionView[];
@@ -112,7 +114,7 @@ export function CriteriaEditor({
       return;
     }
     setPending(true);
-    const result = await api<{ revision: string }>(`/events/${eventId}/criteria-sets/${setId}/criteria`, {
+    const result = await api<{ revision: string }>(`${endpoint}/${setId}/criteria`, {
       method: 'PUT',
       body: data,
     });
@@ -246,15 +248,13 @@ export function CriteriaEditor({
           confirmLabel="Etkinleştir"
           pendingLabel="Etkinleştiriliyor"
           disabled={!activatable}
-          onConfirm={() =>
-            api(`/events/${eventId}/criteria-sets/${setId}/activate`, { method: 'POST', body: { revision } })
-          }
+          onConfirm={() => api(`${endpoint}/${setId}/activate`, { method: 'POST', body: { revision } })}
           onDone={() => router.refresh()}
         >
           <p>
             Bu sürüm geçerli olur, önceki etkin sürüm kullanımdan kalkar. Daha önce puanlama yapıldıysa
-            başvurular, aynı değerlendiricilere yeni sürümle yeniden puanlanmak üzere açılır; eski ve yeni
-            sürümün puanları birbirine karıştırılmaz.
+            {jury ? 'oyunlar' : 'başvurular'} aynı değerlendiricilere yeniden açılır. Önceki puanlar yeni
+            sıralamaya girmez.
           </p>
         </ConfirmButton>
       </div>

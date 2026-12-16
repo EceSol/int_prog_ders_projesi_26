@@ -6,11 +6,11 @@ import { Button, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
 
 export function NewVersionButton({
-  eventId,
+  endpoint,
   copyFromActive,
   label,
 }: {
-  eventId: string;
+  endpoint: string;
   copyFromActive: boolean;
   label: string;
 }) {
@@ -21,7 +21,7 @@ export function NewVersionButton({
   async function create() {
     setPending(true);
     setError(undefined);
-    const result = await api(`/events/${eventId}/criteria-sets`, {
+    const result = await api(endpoint, {
       method: 'POST',
       body: { copyFromActive },
     });

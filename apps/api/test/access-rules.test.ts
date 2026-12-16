@@ -46,6 +46,7 @@ const PUBLIC_ROUTES = [
   'AccountsController_resetPassword',
   'ApplicantAccessController_openEvents',
   'ApplicantAccessController_requestLink',
+  'AwardsPublicController_getPublic',
   'EventSiteController_getPublic',
   'EventSiteController_getPublicTheme',
   'EventsController_listPublic',

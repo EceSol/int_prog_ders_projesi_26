@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   applications,
@@ -274,7 +275,7 @@ describe('puanlama', () => {
     const outOfRange = await put({ [first.id]: 11 });
     expect(outOfRange.body.error.fields[`scores.${first.id}`]).toContain('Puan 0 ile 10 arasında olmalı');
     expect((await put({ [first.id]: 5.5 })).status).toBe(400);
-    expect((await put({ [first.id.replace(/.$/, '0')]: 5 })).status).toBe(400);
+    expect((await put({ [randomUUID()]: 5 })).status).toBe(400);
     expect(
       await t.db.select().from(evaluationScores).where(eq(evaluationScores.assignmentId, mine.id)),
     ).toHaveLength(0);

@@ -3,7 +3,21 @@
 Bu rapor depodaki testlerin ne kapsadığını ve **15 Aralık 2026'da bu çalışma ağacında gerçekten çalıştırılan** testlerin
 sonucunu verir. Sayılar bir çalıştırmanın çıktısıdır; kodun gelecekteki hali için garanti değildir.
 
-## 1. Sonuç özeti
+## 16 Aralık 2026 · Jüri ve ödül akışı
+
+Son koşuda 96 ortak paket testi, 580 API testi ve 10 tarayıcı testi geçti. Toplam **686/686**.
+Üretim derlemesi, TypeScript, ESLint ve Prettier kontrolleri de geçti.
+
+Jüri ölçütleri, atamalar, puanlama, sıralama ve ödüller için `apps/api/test/jury-*.test.ts` dosyalarında 54 test var.
+Kabul testi 14, bir jüri üyesinin başka bir üyenin puanına erişemediğini ve gönderilmiş puanların kilitlendiğini denetler.
+Oylama testleri aynı hesaptan eşzamanlı oyları, çıkar çatışmasını, kapanışı ve açıklama öncesi gizliliği de kapsar.
+
+Chrome'da 10 uçtan uca test geçti. Yeni `e2e/juri.spec.ts` testleri jüri üyesinin kendi ekranına yönlendirilmesini,
+360 piksel genişlikte sayfayı ve organizatörün ölçüt, ödül ve galeri bağlantılarını kontrol eder.
+Ek olarak geçici bir yerel veritabanında örnek oyunla ölçüt oluşturma, otomatik atama, taslak kaydetme,
+puan gönderme, halk oyu kullanma ve kazananı açıklama akışı denendi. Bu deneme 10 teste dahil değildir.
+
+## 1. 15 Aralık 2026 koşusunun özeti
 
 | Katman                           | Araç                | Dosya | Test | Geçen | Başarısız | Atlanan | Süre   |
 | -------------------------------- | ------------------- | ----: | ---: | ----: | --------: | ------: | ------ |
@@ -166,9 +180,9 @@ sonrakiler çalışmaz. CI'ın GitHub üzerindeki geçmiş koşuları bu rapor i
   değiştirilir. Bu yüzden üretimde `STARTTLS` zorunluluğu ile Mailpit'in
   uyuşmaması testlerle yakalanmadı (elle denenerek bulundu, `SMTP_REQUIRE_TLS` ile düzeltildi): SMTP testi hata
   **sınıflandırmasını** sınar, bir Mailpit'e gerçek bağlantıyı değil.
-- **Şemada olup kodu olmayan tablolar** (jüri değerlendirmesi, ödüller, halk oylaması, duyuru, bildirim, sertifika, takım
+- **Şemada olup kodu olmayan tablolar** (duyuru, bildirim, sertifika, takım
   görevi, geliştirme günlüğü, destek talebi) için test yoktur; çünkü özellik yoktur.
-- **"Kabul testi NN" numaraları:** test adlarında şu numaralar geçer: 01, 02, 04, 05, 06, 07, 08, 09, 10, 12, 13, 15, 16,
+- **15 Aralık koşusundaki "Kabul testi NN" numaraları:** test adlarında şu numaralar geçer: 01, 02, 04, 05, 06, 07, 08, 09, 10, 12, 13, 15, 16,
   17, 18, 19, 20, 23 (21 numara yalnızca kod yorumlarında). 03, 11, 14 ve 22 numaralı kabul senaryolarının adı bu testlerde
   geçmez. Numaraların kaynağı olan proje yönergesi bu depoda bulunmadığı için bu senaryoların başka adlarla sınanıp
   sınanmadığı buradan doğrulanamaz.

@@ -2,7 +2,7 @@
 
 Bu belge `apps/api/src/db/schema/*.ts` dosyalarından çıkarıldı. Veritabanı PostgreSQL, şema Drizzle ile tanımlı ve
 `apps/api/drizzle/0000` ile `0006` arasındaki yedi migration dosyasıyla kuruluyor. Şemada **71 tablo** var; bunların
-**59'u kodda kullanılıyor**, 12'si şemada tanımlı ama hiçbir kod yolu tarafından okunmuyor ya da yazılmıyor (son
+**64'ü kodda kullanılıyor**, 7'si şemada tanımlı ama hiçbir kod yolu tarafından okunmuyor ya da yazılmıyor (son
 bölümde ayrı listelendi).
 
 Tek bir diyagram 71 tabloyla okunmaz hale geldiği için tablolar konu gruplarına bölündü. Her diyagramda grubun
@@ -208,7 +208,7 @@ role)`); bir kişi aynı etkinlikte birden çok rol taşıyabilir. Sistem yönet
   `event_settings` satırı kilitlenerek kota ayrılır.
 - **Ayarlar.** `event_settings` etkinlik başına tek satırdır (birincil anahtar aynı zamanda yabancı anahtar). Seçim
   puanlaması, davet süreleri, devam eşiği, takım dağıtım kuralları ve kota sınırları burada durur. `jury_results_at`,
-  `voting_starts_at`, `voting_ends_at` sütunları var ama bunları okuyan bir özellik yok (bkz. son bölüm).
+  `voting_starts_at`, `voting_ends_at` sütunları sonuç açıklama zamanını ve halk oylamasının aralığını belirler.
 
 ## 3. Başvuru, davet ve katılım
 
@@ -419,7 +419,7 @@ erDiagram
   değişiklik gerekçe ister (`is_manual` ise `manual_reason` boş olamaz).
 - `github_profiles` etkinlikten bağımsız bir önbellektir (kullanıcı adı birincil anahtar). GitHub API'sine ulaşılamazsa
   son hata ve deneme zamanı burada tutulur.
-- `criteria_sets.kind` sütununda `jury` değeri tanımlı, ama kodda yalnızca `selection` türünde set oluşturuluyor.
+- `criteria_sets.kind` ile aday seçimi (`selection`) ve oyun değerlendirmesi (`jury`) birbirinden ayrılır.
 
 ## 5. Eğitim, yoklama ve hakediş
 
@@ -802,24 +802,21 @@ doğrular.
 | `event_archives`             | Arşiv anlık görüntüsü                              |
 | `earnings` (onaydan sonra)   | Tutar ve onay bilgisi sabit; `TRUNCATE` de engelli |
 
-## 9. Şemada olup kodda kullanılmayan tablolar
+## 9. Jüri, ödüller ve planlanan özellikler
 
-Aşağıdaki 12 tablo migration ile oluşturuluyor ama `apps/api/src` ve `apps/web` içinde bunlara başvuran hiçbir kod
-yolu yok (arama ile doğrulandı). Yani **ilgili özellikler uygulanmış değil**; tablolar sonraki aşama için ayrılmış.
-Bu özelliklerin API ucu ve ekranı da yok.
+`jury_evaluations` jüri üyesini kesin oyun sürümü ve ölçüt kümesiyle ilişkilendirir. Her ölçütün puanı
+`jury_scores` içinde tutulur. `award_categories` jüri ve halk kategorilerini ayırır. Kategorideki dereceler
+`awards` tablosuna, her hesabın tek oyu `public_votes` tablosuna yazılır.
+
+Aşağıdaki yedi tablo sonraki aşama için ayrılmıştır.
 
 | Tablo                                      | Planlanan özellik                                  |
 | ------------------------------------------ | -------------------------------------------------- |
-| `jury_evaluations`, `jury_scores`          | Jüri değerlendirmesi                               |
-| `award_categories`, `awards`               | Ödüller                                            |
-| `public_votes`                             | Halk oylaması                                      |
 | `announcements`, `notifications`           | Duyuru ve uygulama içi bildirim                    |
 | `certificate_templates`, `certificates`    | Katılım belgesi                                    |
 | `team_tasks`, `devlogs`, `support_tickets` | Takım görevleri, geliştirme günlüğü, destek talebi |
 
-Bu tablolara ait paylaşılan sabitler (`JURY_EVALUATION_STATUSES`, `AWARD_KINDS`, `CERTIFICATE_KINDS`, `TASK_STATUSES`,
-`TICKET_STATUSES` vb.) ve `event_settings` içindeki üç sütun (`jury_results_at`, `voting_starts_at`, `voting_ends_at`)
-da aynı nedenle kullanılmıyor. Ayrıntı: `docs/varsayimlar-ve-sinirliliklar.md`.
+Uygulanmamış özellikler `docs/varsayimlar-ve-sinirliliklar.md` içinde açıklanır.
 
 ```mermaid
 erDiagram

@@ -272,6 +272,14 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
             >
               {SITE_NAME}
             </Link>
+            {mode === 'public' && (
+              <Link
+                href={`/etkinlik/${site.slug}/oyunlar`}
+                className="ml-auto font-semibold underline underline-offset-4"
+              >
+                Oyunlar ve sonuçlar
+              </Link>
+            )}
           </div>
           <div
             className={`grid items-center gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] ${layout.hero}`}

@@ -245,6 +245,15 @@ export class EventScheduleService {
         .where(eq(eventSettings.eventId, event.id))
         .for('update');
       if (!current) throw notFound('Etkinlik ayarları');
+      // Açıklanmış jüri sonuçları geri çekilemez: zaman, veritabanı saatiyle geçtiyse artık değişmez.
+      if (
+        current.juryResultsAt &&
+        patch.juryResultsAt !== undefined &&
+        patch.juryResultsAt?.getTime() !== current.juryResultsAt.getTime() &&
+        current.juryResultsAt <= (await databaseNow(tx))
+      ) {
+        throw invalidState('Jüri sonuçları açıklandı; açıklanma zamanı değiştirilemez.');
+      }
 
       // Şema yalnızca gelen alanlara bakar; tek bir tarih değişse de diğerleriyle birlikte tutarlı kalmalı.
       const problems = settingsProblems({ ...settingsView(current), ...patch }).map(({ paths, message }) => ({

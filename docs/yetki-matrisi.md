@@ -115,8 +115,12 @@ Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumlar�
   "başka etkinliğin organizatörü bu etkinliğin ayarlarına dokunamaz".
 - Etkinlik yayımlanıp arşivlenince geri alınmaz; arşivdeki etkinlik okunur ama kimse değiştiremez
   (`event-access.test.ts`: "arşivlenen etkinlik okunur ama yönetici dahil kimse değiştiremez").
-- Jüri rolü bugün yalnızca `GET E` (panel çerçevesi) ucuna sahiptir; jüriye özel bir uç yoktur
-  (bkz. `docs/varsayimlar-ve-sinirliliklar.md`).
+- Jüri üyesi `E/jury/mine` altında yalnızca kendi atamalarını okur, taslak puan kaydeder ve değerlendirme gönderir.
+  Kendi takımını puanlayamaz. Gönderilmiş puanlar ancak gerekçeli yeniden açma işleminden sonra düzenlenebilir.
+- Organizatör ve sistem yöneticisi `E/jury` altında ölçütleri, atamaları ve sıralamayı yönetir.
+  Genel bakışta geri bildirim metni gizlidir. Ödül işlemleri `E/award-categories` ve `E/awards` altındadır.
+- `/api/voting/:slug` tam oturum gerektirir. Kategori başına tek oy verilir ve kullanıcı kendi takımına oy veremez.
+  `GET /api/public/events/:slug/awards` herkese açıktır. Açıklama zamanına kadar kazananlar gizlidir.
 
 ### 3.3 Başvuru ve davet
 
