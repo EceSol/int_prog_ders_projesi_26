@@ -22,9 +22,10 @@ Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
 ### Yarışma teması
 
 Organizatör **Jam ve teslim** bölümünde takvimi girdikten sonra tema başlığını, açıklamasını ve
-İstanbul saatiyle açıklanma zamanını kaydeder. Katılımcıya yalnızca geri sayım gösterilir.
-Veritabanının saati belirlenen ana ulaştığında sayfa yenilenir ve tema görünür. Açıklanan temanın
-metni düzeltilebilir, açıklanma zamanı sabit kalır.
+İstanbul saatiyle açıklanma zamanını kaydeder. Katılımcıya önce geri sayım gösterilir.
+Sayaç bittiğinde sayfa temayı sunucudan alır. Sunucu açıklanma anını veritabanı saatine göre denetler.
+Henüz açıklanmamış temanın saati değişirse açık katılımcı ekranı bunu dakikada bir ve sekmeye geri
+dönüldüğünde kontrol eder. Açıklanan temanın metni düzeltilebilir, açıklanma zamanı sabit kalır.
 
 ### Duyuru ve belge işlemleri
 
@@ -33,6 +34,7 @@ metni düzeltilebilir, açıklanma zamanı sabit kalır.
   sayfasında gösterim ayrı seçeneklerdir. Okundu bilgisi her alıcı için ayrı saklanır.
 - **Duyuru e-posta şablonu** bölümünde konu ve metin etkinliğe özel kaydedilebilir. Gönderim anında
   `{{ name }}`, `{{ eventName }}`, `{{ title }}`, `{{ body }}` ve `{{ url }}` alanları doldurulur.
+  Değişkenler doldurulduktan sonra konu 200 karakteri aşarsa sonuna üç nokta eklenerek kısaltılır.
   **Varsayılana dön** yalnızca bu etkinliğin duyuru şablonunu siler.
 - **Etkinlik → Belge yönetimi** bölümünde katılım, eğitmen, yardımcı eğitmen, jüri ve ödül için sürümlü şablonlar
   oluşturulur. Organizatör **Uygun kişilere belge ver** düğmesiyle dağıtımı başlatır. Sistem uygun kişileri seçer.

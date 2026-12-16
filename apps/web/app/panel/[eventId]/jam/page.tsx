@@ -14,6 +14,7 @@ import {
 import { formatDateTime } from '@/lib/time';
 import { ArchivedNote, Badge, DataTable, td, th } from '../kabul/_parts';
 import { ExtensionForm, ScheduleForm, ThemeForm } from './jam-forms';
+import { ThemeRefresh } from './theme-refresh';
 
 export const metadata: Metadata = { title: 'Jam ve teslim' };
 
@@ -51,6 +52,9 @@ export default async function JamPage({ params }: { params: Promise<{ eventId: s
         <h2 id="yarisma-temasi" className="text-xl font-bold">
           Yarışma teması
         </h2>
+        {!jam.canManage && !archived && !theme.revealed && (
+          <ThemeRefresh eventId={eventId} revealAt={theme.revealAt} />
+        )}
         {jam.canManage ? (
           jam.schedule ? (
             <ThemeForm eventId={eventId} theme={theme} readOnly={archived} />

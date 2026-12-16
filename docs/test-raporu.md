@@ -15,6 +15,12 @@ Bu rapor yerel testlerin kapsamını ve her çalıştırmanın tarihli sonuçlar
   metni denetler. `duyuru.spec.ts` organizatörün kaydettiği değişikliklerin kalıcı olduğunu,
   varsayılana dönüşü ve jüriye düzenleyicinin gösterilmediğini doğrular.
 
+Son incelemede e-posta konusunun değişkenler yerleştirildikten sonra da kısaltılması ve açık sekmenin
+tema takvimindeki değişiklikleri algılaması sağlandı. Üretim derlemesi, etkilenen 20 API testi ve iki
+kalıcı Chrome testi tekrar geçti. Ek bir yerel Chrome denemesinde katılımcı ekranı açıkken tema
+planlandı ve saati öne çekildi. Sekmeye dönüşü taklit eden olayın ardından geri sayım güncellendi.
+Tema, sayaç bittikten sonra elle yenileme gerektirmeden göründü. Ek deneme 698 teste dahil değildir.
+
 ### Kabul senaryoları
 
 Tablodaki adlar `apps/api/test/` altındaki `.test.ts` dosyalarına karşılık gelir.
