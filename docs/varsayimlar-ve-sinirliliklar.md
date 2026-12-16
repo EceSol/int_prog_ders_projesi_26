@@ -12,14 +12,23 @@ Aşağıdaki özelliklerin tabloları veritabanında oluşturuluyor (`docs/er-di
 `packages/shared` içinde tanımlı; ancak **ne API ucu, ne iş mantığı, ne de ekranı var.** `apps/api/src` ve `apps/web`
 içinde bu tablolara başvuran hiçbir satır bulunmuyor (arama ile doğrulandı). Yani bunlar **uygulanmadı**:
 
-| Özellik                                                   | Şemada ne var                                                                 |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| **Duyurular**                                             | `announcements`                                                               |
-| **Uygulama içi bildirimler**                              | `notifications`                                                               |
-| **Katılım belgesi / sertifika**                           | `certificate_templates`, `certificates`; `FILE_PURPOSES` içinde `certificate` |
-| **Takım görev panosu, geliştirme günlüğü, destek talebi** | `team_tasks`, `devlogs`, `support_tickets`                                    |
+| Özellik                                                   | Şemada ne var                              |
+| --------------------------------------------------------- | ------------------------------------------ |
+| **Takım görev panosu, geliştirme günlüğü, destek talebi** | `team_tasks`, `devlogs`, `support_tickets` |
 
 Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oynatma yalnızca organizatörün yayımladığı sürüm için açıktır. Halk oylamasında tam oturum gerekir. Her hesap kategori başına bir oy kullanabilir. IP başına istek sınırı vardır, Turnstile doğrulaması yoktur.
+
+### Duyuru ve belge sınırları
+
+- Planlı duyuru yayını için worker çalışmalıdır. Gönderim sırasındaki etkin roller esas alınır.
+  Otomatik hatırlatmalar bütün aşamaları kapsamıyor. Duyuru e-postasının şablonu panelden değiştirilemiyor.
+- Belge dağıtımını organizatör başlatır. Sıfır devam eşiğinde aktif katılım yeterlidir.
+  Pozitif eşikte tamamlanmış oturumlara ait hesaplanabilir devam oranı gerekir.
+  Eğitmen, yardımcı ve jüri için aktif hesap ve ilgili rol aranır. Ödül için sonuç açıklandıktan sonra
+  kazanan takımın halen aktif üyeleri seçilir.
+- PDF her indirmede kişinin kayıtlı adı, ilgili şablon sürümü ve güncel etkinlik adıyla hazırlanır.
+  İptal, önceden indirilmiş kopyaları geri alamaz. Güncel durum belgedeki bağlantıdan kontrol edilir.
+  Arşivde yeni belge düzenlenemez ve belge iptal edilemez.
 
 ### 1.2 Arayüzü ya da ucu eksik olanlar
 
@@ -107,7 +116,7 @@ düzeltilmedi (yalnızca belge yazıldı); kod sahibi karar vermeli.
 | 6   | `apps/api/src/modules/files/file-storage.ts`: Windows ayarı için "README, kurulum"                                                | Eski README'de böyle bir bölüm yoktu                                                                                                                              |
 | 7   | Eski README: "Geliştirme sürüyor. Şu an hazır olan: veritabanı şeması, giriş ve oturum, ..."                                      | Kod bu listenin çok ilerisinde (başvuru, seçim, kabul, eğitim, yoklama, hakediş, takım, jam, oyun yayını); yeni README'de düzeltildi                              |
 | 8   | `FILE_PURPOSES` içinde `sponsor_logo` ve `certificate`                                                                            | Yükleme kuralı yok; bu amaçlarla dosya yüklenemez                                                                                                                 |
-| 9   | Şemada 7 tablo ve bazı sabitler (bölüm 1.1)                                                                                       | Hiçbir kod kullanmıyor                                                                                                                                            |
+| 9   | Şemada 3 tablo ve bazı sabitler (bölüm 1.1)                                                                                       | Hiçbir kod kullanmıyor                                                                                                                                            |
 
 ## 5. Bu belge setinde doğrulanmayanlar
 

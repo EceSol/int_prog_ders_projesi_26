@@ -11,6 +11,11 @@ export interface MailTemplate {
 
 /** Varsayılan şablonlar. Konu ve metin panelden değiştirilebilir (email_templates), bağlantı türü değiştirilemez. */
 export const MAIL_TEMPLATES = {
+  announcement: {
+    label: 'Etkinlik duyurusu',
+    subject: '{{ eventName }} · {{ title }}',
+    body: '{{ body }}\n\nDuyurulara git\n{{ url }}',
+  },
   account_activation: {
     label: 'Hesap aktivasyonu',
     subject: 'Game Jam hesabını etkinleştir',

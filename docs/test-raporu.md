@@ -3,6 +3,19 @@
 Bu rapor depodaki testlerin ne kapsadığını ve **15 Aralık 2026'da bu çalışma ağacında gerçekten çalıştırılan** testlerin
 sonucunu verir. Sayılar bir çalıştırmanın çıktısıdır; kodun gelecekteki hali için garanti değildir.
 
+## 17 Aralık 2026 · Duyurular ve belgeler
+
+96 ortak paket ve 585 API testi geçti. `apps/api/test/communication.test.ts` içindeki beş test duyuru
+hedeflerini, zamanlamayı, kişisel okunma durumunu, gönderim öncesi rol kontrolünü ve belge koşullarını kapsar.
+Kabul testi 22'de belge iptal edilince herkese açık doğrulama geçersiz durumu döndürür. Belge sahibinin
+geçmişi korunur, yeni PDF indirilemez ve aynı kişi için otomatik üretim tekrarlanamaz.
+
+11 Chrome testi geçti. Yeni `e2e/duyuru.spec.ts` testi özel duyurunun herkese açık sayfada görünmediğini,
+jürinin duyuruyu okuyabildiğini ve 360 piksel genişlikte yatay taşma olmadığını kontrol eder.
+Kalıcı testlerin toplamı **692/692**. Ek yerel belge denemesinde giriş hız sınırına ulaşıldı.
+Bekleme süresinden sonra ayrı çalıştırılan denemede mükerrer belge oluşmadı. PDF indirildi, Türkçe karakterler ve
+tek sayfalık görünüm kontrol edildi. İptalden sonra aynı doğrulama bağlantısı geçersiz durumunu gösterdi.
+
 ## 16 Aralık 2026 · Jüri ve ödül akışı
 
 Son koşuda 96 ortak paket testi, 580 API testi ve 10 tarayıcı testi geçti. Toplam **686/686**.
@@ -180,7 +193,7 @@ sonrakiler çalışmaz. CI'ın GitHub üzerindeki geçmiş koşuları bu rapor i
   değiştirilir. Bu yüzden üretimde `STARTTLS` zorunluluğu ile Mailpit'in
   uyuşmaması testlerle yakalanmadı (elle denenerek bulundu, `SMTP_REQUIRE_TLS` ile düzeltildi): SMTP testi hata
   **sınıflandırmasını** sınar, bir Mailpit'e gerçek bağlantıyı değil.
-- **Şemada olup kodu olmayan tablolar** (duyuru, bildirim, sertifika, takım
+- **Şemada olup kodu olmayan tablolar** (takım
   görevi, geliştirme günlüğü, destek talebi) için test yoktur; çünkü özellik yoktur.
 - **15 Aralık koşusundaki "Kabul testi NN" numaraları:** test adlarında şu numaralar geçer: 01, 02, 04, 05, 06, 07, 08, 09, 10, 12, 13, 15, 16,
   17, 18, 19, 20, 23 (21 numara yalnızca kod yorumlarında). 03, 11, 14 ve 22 numaralı kabul senaryolarının adı bu testlerde

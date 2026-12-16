@@ -2,7 +2,7 @@
 
 Bu belge `apps/api/src/db/schema/*.ts` dosyalarından çıkarıldı. Veritabanı PostgreSQL, şema Drizzle ile tanımlı ve
 `apps/api/drizzle/0000` ile `0006` arasındaki yedi migration dosyasıyla kuruluyor. Şemada **71 tablo** var; bunların
-**64'ü kodda kullanılıyor**, 7'si şemada tanımlı ama hiçbir kod yolu tarafından okunmuyor ya da yazılmıyor (son
+**68'i kodda kullanılıyor**, 3'ü şemada tanımlı ama hiçbir kod yolu tarafından okunmuyor ya da yazılmıyor (son
 bölümde ayrı listelendi).
 
 Tek bir diyagram 71 tabloyla okunmaz hale geldiği için tablolar konu gruplarına bölündü. Her diyagramda grubun
@@ -808,12 +808,16 @@ doğrular.
 `jury_scores` içinde tutulur. `award_categories` jüri ve halk kategorilerini ayırır. Kategorideki dereceler
 `awards` tablosuna, her hesabın tek oyu `public_votes` tablosuna yazılır.
 
-Aşağıdaki yedi tablo sonraki aşama için ayrılmıştır.
+`announcements` yayın planını ve hedef rolleri tutar. Her alıcı için `notifications` tablosundaki tekil kayıt
+okunma zamanını saklar. İsteğe bağlı e-posta aynı işlemde gönderim kuyruğuna girer.
+
+`certificate_templates` her etkinlik ve tür için sürümleri saklar. `certificates` belge sahibi, veriliş anındaki
+ad, şablon sürümü, benzersiz doğrulama numarası ve varsa ödül kaydını bağlar. İptal, durum ve gerekçeyle kaydedilir.
+
+Aşağıdaki üç tablo sonraki aşama için ayrılmıştır.
 
 | Tablo                                      | Planlanan özellik                                  |
 | ------------------------------------------ | -------------------------------------------------- |
-| `announcements`, `notifications`           | Duyuru ve uygulama içi bildirim                    |
-| `certificate_templates`, `certificates`    | Katılım belgesi                                    |
 | `team_tasks`, `devlogs`, `support_tickets` | Takım görevleri, geliştirme günlüğü, destek talebi |
 
 Uygulanmamış özellikler `docs/varsayimlar-ve-sinirliliklar.md` içinde açıklanır.
@@ -837,4 +841,7 @@ erDiagram
     teams ||--o{ support_tickets : "talepler"
     events ||--o{ announcements : "duyurular"
     users ||--o{ notifications : "user_id"
+    events ||--o{ notifications : "event_id"
+    users ||--o{ certificates : "user_id"
+    events ||--o{ certificate_templates : "event_id"
 ```

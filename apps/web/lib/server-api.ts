@@ -15,6 +15,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { API_URL } from './config';
+import type { Certificate, Feed, Registry, Verification, PublicNotice } from './communication';
 import type {
   AwardsOverview,
   Ballot,
@@ -119,6 +120,15 @@ async function getOrNotFound<T>(path: string): Promise<T> {
 }
 
 const selectionPath = (eventId: string, rest: string) => `/events/${encodeURIComponent(eventId)}${rest}`;
+export const getFeed = (id: string) => getOrNotFound<Feed>(selectionPath(id, '/announcements'));
+export const getNotices = (slug: string) =>
+  getOrNotFound<PublicNotice[]>(`/public/events/${encodeURIComponent(slug)}/announcements`);
+export const getRegistry = (id: string) => getOrNotFound<Registry>(selectionPath(id, '/certificates'));
+export const getMyCertificates = () => getOrNotFound<Certificate[]>('/certificates/mine');
+export async function verifyCertificate(serial: string) {
+  const response = await get(`/certificates/verify/${encodeURIComponent(serial)}`);
+  return response.status === 404 ? null : read<Verification>(response);
+}
 
 export const getSelectionOverview = (eventId: string) =>
   getOrNotFound<SelectionOverview>(selectionPath(eventId, '/selection/overview'));

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { SiteView } from '@/components/site-view';
-import { getPublicSite } from '@/lib/server-api';
+import { getPublicSite, getNotices } from '@/lib/server-api';
 import { safeTokens } from '@/lib/theme';
 import { themeStylesheet } from '@/lib/theme-stylesheet';
 import { THEME_FONT_CLASSES } from '@/lib/theme-fonts';
@@ -19,6 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function PublicEventPage({ params }: { params: Promise<{ slug: string }> }) {
   const site = await getPublicSite((await params).slug);
   if (!site) notFound();
+  const notices = await getNotices(site.slug);
 
   // Tema veritabanından gelir: bozuksa varsayılana düşülür, CSS'e ham değer girmez.
   const theme = safeTokens(site.theme);
@@ -30,7 +31,7 @@ export default async function PublicEventPage({ params }: { params: Promise<{ sl
   return (
     <div className={THEME_FONT_CLASSES}>
       <link rel="stylesheet" href={href} precedence="theme" />
-      <SiteView site={{ ...site, theme }} />
+      <SiteView site={{ ...site, theme }} notices={notices} />
     </div>
   );
 }

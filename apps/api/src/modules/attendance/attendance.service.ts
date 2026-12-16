@@ -419,17 +419,17 @@ export class AttendanceService {
   // ---------------------------------------------------------------- devam oranı
 
   /** Organizatör: bütün aktif katılımcıların oranı. Eşiğin altındakiler `below` ile işaretlenir. */
-  async summary(event: EventContext) {
-    const rules = await this.rules(this.db, event.id);
-    const finished = await this.finishedSessions(this.db, event.id);
-    const people = await this.db
+  async summary(event: EventContext, db: DbOrTx = this.db) {
+    const rules = await this.rules(db, event.id);
+    const finished = await this.finishedSessions(db, event.id);
+    const people = await db
       .select({ participantId: participants.id, name: users.name, email: users.email })
       .from(participants)
       .innerJoin(users, eq(users.id, participants.userId))
       .where(and(eq(participants.eventId, event.id), eq(participants.status, 'active')))
       .orderBy(asc(users.name), asc(participants.id));
     const records = await this.recordsOf(
-      this.db,
+      db,
       finished.map((session) => session.id),
     );
     const items = people.map((person) => {

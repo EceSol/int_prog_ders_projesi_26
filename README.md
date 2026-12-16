@@ -19,7 +19,19 @@ Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
    Jüri üyeleri kesin oyun sürümünü etkin ölçütlerle puanlar. Tam oturum açmış kullanıcılar kategoride bir oy kullanabilir.
 9. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
 
-Duyurular, bildirimler ve katılım belgeleri henüz uygulanmadı. [Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md)
+### Duyuru ve belge işlemleri
+
+- **Etkinlik → Duyurular** bölümünde organizatör hedef rolleri seçer. Metin hemen yayımlanabilir veya
+  İstanbul saatiyle planlanabilir. Planlı duyuruları worker her dakika denetler. E-posta ve etkinliğin herkese açık
+  sayfasında gösterim ayrı seçeneklerdir. Okundu bilgisi her alıcı için ayrı saklanır.
+- **Etkinlik → Belge yönetimi** bölümünde katılım, eğitmen, yardımcı eğitmen, jüri ve ödül için sürümlü şablonlar
+  oluşturulur. Organizatör **Uygun kişilere belge ver** düğmesiyle dağıtımı başlatır. Sistem uygun kişileri seçer.
+  Aynı işlem tekrarlandığında daha önce verilen veya iptal edilen belge çoğalmaz.
+- **Panel → Belgelerim** bölümünde kişi geçerli PDF'lerini indirebilir ve iptal edilenleri geçmişte görebilir.
+  Belgedeki bağlantı `/belge/[kod]` üzerinden oturumsuz doğrulama yapar. Doğrulama ekranı yalnızca adın baş
+  harflerini, etkinliği, belge türünü, tarihleri ve durumu gösterir.
+
+[Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md)
 
 ### Jüri ve oylama nasıl denenir?
 

@@ -8,6 +8,8 @@ import {
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { SiteData } from '@/lib/server-api';
+import type { PublicNotice } from '@/lib/communication';
+import { formatDateTime } from '@/lib/selection';
 import { SITE_NAME } from '@/lib/site';
 import { describeStages, nextMilestone } from '@/lib/stages';
 import { formatRange } from '@/lib/time';
@@ -241,7 +243,15 @@ function sectionBody(key: SectionKey, site: SiteData): ReactNode {
  * Herkese açık etkinlik sayfası ve organizatörün ön izlemesi aynı görünümü kullanır.
  * Boş bölüm herkese açık sayfada hiç görünmez; ön izlemede organizatör neden görünmediğini okur.
  */
-export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'public' | 'preview' }) {
+export function SiteView({
+  site,
+  mode = 'public',
+  notices = [],
+}: {
+  site: SiteData;
+  mode?: 'public' | 'preview';
+  notices?: PublicNotice[];
+}) {
   const layout = LAYOUT[site.theme.layout];
   // Başvuru bağlantısı yalnızca başvuru sürerken ve etkinlik yayındayken görünür (saat sunucununkidir).
   // Bu ölçüt API'nin giriş listesiyle (/applicant/open-events) aynıdır; boş e-posta alan adı listesi kısıtlama yok demektir.
@@ -313,6 +323,20 @@ export function SiteView({ site, mode = 'public' }: { site: SiteData; mode?: 'pu
       </header>
 
       <main className={`mx-auto px-5 pb-10 sm:px-8 ${layout.wrap} ${layout.grid}`}>
+        {notices.length > 0 && (
+          <section aria-labelledby="duyurular" className={`border-b border-current/25 ${layout.section}`}>
+            <h2 id="duyurular" className={layout.heading}>
+              Duyurular
+            </h2>
+            {notices.map((item, i) => (
+              <article key={i} className="mt-5 grid gap-2 wrap-anywhere">
+                <time dateTime={item.publishAt}>{formatDateTime(item.publishAt)}</time>
+                <h3 className="text-xl font-bold">{item.title}</h3>
+                <p className="whitespace-pre-wrap">{item.body}</p>
+              </article>
+            ))}
+          </section>
+        )}
         {site.theme.sections.map((key) => {
           if (key === 'countdown') return null;
           const body = sectionBody(key, site);

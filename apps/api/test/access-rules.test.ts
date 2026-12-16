@@ -44,6 +44,7 @@ const PUBLIC_ROUTES = [
   'AccountsController_activate',
   'AccountsController_requestPasswordReset',
   'AccountsController_resetPassword',
+  'AnnouncementsPublicController_list',
   'ApplicantAccessController_openEvents',
   'ApplicantAccessController_requestLink',
   'AwardsPublicController_getPublic',
@@ -54,6 +55,7 @@ const PUBLIC_ROUTES = [
   'GamePlayController_file',
   'GamePlayController_index',
   'HealthController_check',
+  'PersonalCertificatesController_verify',
   'PublicGamesController_get',
   'PublicGamesController_list',
 ];

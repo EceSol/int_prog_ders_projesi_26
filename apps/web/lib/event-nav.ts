@@ -11,6 +11,7 @@ export interface EventNavItem {
 /** Sayfası yazılmamış bölüm menüye girmez (site haritası §2). Her modül kendi satırını ekler. */
 export const EVENT_NAV: readonly EventNavItem[] = [
   { segment: '', label: 'Bugün', roles: 'all' },
+  { segment: 'duyurular', label: 'Duyurular', roles: 'all' },
   { segment: 'basvurular', label: 'Başvurular', roles: ['organizer'] },
   { segment: 'secim', label: 'Seçim', roles: ['organizer'] },
   { segment: 'ayarlar', label: 'Ayarlar', roles: ['organizer'] },
@@ -28,6 +29,7 @@ export const EVENT_NAV: readonly EventNavItem[] = [
   { segment: 'takimim', label: 'Takımım', roles: ['participant'] },
   { segment: 'jam', label: 'Jam ve teslim', roles: ['organizer', 'participant'] },
   { segment: 'degerlendirme', label: 'Değerlendirme', roles: ['organizer', 'jury'] },
+  { segment: 'belgeler', label: 'Belge yönetimi', roles: ['organizer'] },
 ];
 
 export function visibleNav(roles: readonly EventRole[], isAdmin: boolean) {

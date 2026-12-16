@@ -122,6 +122,15 @@ Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumlar�
 - `/api/voting/:slug` tam oturum gerektirir. Kategori başına tek oy verilir ve kullanıcı kendi takımına oy veremez.
   `GET /api/public/events/:slug/awards` herkese açıktır. Açıklama zamanına kadar kazananlar gizlidir.
 
+#### Duyurular ve belgeler
+
+- Organizatör ve sistem yöneticisi `E/announcements` üzerinden duyuru oluşturabilir ve henüz dağıtılmayan
+  yayını iptal edebilir. Diğer roller yalnızca kendilerine dağıtılmış ve halen rolleriyle eşleşen duyuruları görür.
+  Okundu işlemi kişinin kendi bildirimine özeldir. Herkese açık listede yalnızca dağıtılmış ve açık işaretlenmiş metinler bulunur.
+- `E/certificates` altında şablon, toplu belge verme ve gerekçeli iptal yetkisi organizatörde ve sistem yöneticisindedir.
+  Tam oturumla `/api/certificates/mine` yalnızca kişisel geçmişi döndürür. PDF'yi yalnızca belge sahibi ve belge
+  geçerliyken indirebilir. `/api/certificates/verify/:serial` herkese açıktır ve iptal gerekçesini göstermez.
+
 ### 3.3 Başvuru ve davet
 
 | Uç                                                                                                 | Anon. |    Başv.    |    Kat.     |    Eğt.     |    Yrd.     |    Jüri     |    Org.     |    Yön.     |

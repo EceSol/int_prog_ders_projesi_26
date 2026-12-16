@@ -10,6 +10,7 @@ export * from './schemas/admission.js';
 export * from './schemas/application.js';
 export * from './schemas/selection.js';
 export * from './schemas/jury.js';
+export * from './schemas/communication.js';
 export * from './earnings.js';
 export * from './attendance.js';
 export * from './schemas/training.js';
