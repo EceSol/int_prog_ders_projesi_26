@@ -13,17 +13,27 @@ Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
 4. **Kabul:** sonuç açıklama, davet ve yanıt süresi, yedek listesi, katılımdan ayrılma.
 5. **Eğitim:** eğitim programı, eğitmen ataması, materyal, soru-cevap, geri bildirim, QR ve elle yoklama, devam özeti.
 6. **Hakediş:** ücret tarifesi, onay, düzeltme, ödeme işareti, CSV dışa aktarma.
-7. **Jam:** yaratıcı girdilerle takım dağıtımı, takım çalışma alanı, süre uzatma, oyun teslimi, HTML5 oyunun yalıtılmış
+7. **Jam:** zamanlı yarışma teması, yaratıcı girdilerle takım dağıtımı, takım çalışma alanı, süre uzatma, oyun teslimi, HTML5 oyunun yalıtılmış
    oynatılması, herkese açık oyun galerisi.
 8. **Değerlendirme ve ödüller.** Organizatör oyunlara jüri atar, sıralamayı izler ve kazananları açıklar.
    Jüri üyeleri kesin oyun sürümünü etkin ölçütlerle puanlar. Tam oturum açmış kullanıcılar kategoride bir oy kullanabilir.
 9. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
+
+### Yarışma teması
+
+Organizatör **Jam ve teslim** bölümünde takvimi girdikten sonra tema başlığını, açıklamasını ve
+İstanbul saatiyle açıklanma zamanını kaydeder. Katılımcıya yalnızca geri sayım gösterilir.
+Veritabanının saati belirlenen ana ulaştığında sayfa yenilenir ve tema görünür. Açıklanan temanın
+metni düzeltilebilir, açıklanma zamanı sabit kalır.
 
 ### Duyuru ve belge işlemleri
 
 - **Etkinlik → Duyurular** bölümünde organizatör hedef rolleri seçer. Metin hemen yayımlanabilir veya
   İstanbul saatiyle planlanabilir. Planlı duyuruları worker her dakika denetler. E-posta ve etkinliğin herkese açık
   sayfasında gösterim ayrı seçeneklerdir. Okundu bilgisi her alıcı için ayrı saklanır.
+- **Duyuru e-posta şablonu** bölümünde konu ve metin etkinliğe özel kaydedilebilir. Gönderim anında
+  `{{ name }}`, `{{ eventName }}`, `{{ title }}`, `{{ body }}` ve `{{ url }}` alanları doldurulur.
+  **Varsayılana dön** yalnızca bu etkinliğin duyuru şablonunu siler.
 - **Etkinlik → Belge yönetimi** bölümünde katılım, eğitmen, yardımcı eğitmen, jüri ve ödül için sürümlü şablonlar
   oluşturulur. Organizatör **Uygun kişilere belge ver** düğmesiyle dağıtımı başlatır. Sistem uygun kişileri seçer.
   Aynı işlem tekrarlandığında daha önce verilen veya iptal edilen belge çoğalmaz.
@@ -123,8 +133,8 @@ pnpm build
 pnpm --filter @gamejam/web e2e
 ```
 
-Uçtan uca testler derlenmiş uygulamayı gerçek tarayıcıda (Chrome) açar, e-postaları Mailpit'ten okur, her ekranda
-erişilebilirlik taraması (WCAG 2.2 AA) yapar. Çalıştırma, sonuçlar ve kapsam boşlukları: [Test raporu](docs/test-raporu.md).
+Uçtan uca testler derlenmiş uygulamayı Chrome'da açar, e-postaları Mailpit'ten okur ve belirli ekranlarda
+erişilebilirlik taraması (WCAG 2.2 AA) yapar. Ayrıntılar [test raporunda](docs/test-raporu.md) yer alır.
 
 ## Yayına alma
 

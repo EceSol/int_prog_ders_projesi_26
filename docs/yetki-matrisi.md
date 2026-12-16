@@ -127,6 +127,8 @@ Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumlar�
 - Organizatör ve sistem yöneticisi `E/announcements` üzerinden duyuru oluşturabilir ve henüz dağıtılmayan
   yayını iptal edebilir. Diğer roller yalnızca kendilerine dağıtılmış ve halen rolleriyle eşleşen duyuruları görür.
   Okundu işlemi kişinin kendi bildirimine özeldir. Herkese açık listede yalnızca dağıtılmış ve açık işaretlenmiş metinler bulunur.
+- `E/announcements/email-template` üzerinde organizatör ve sistem yöneticisi şablonu okuyabilir (GET),
+  düzenleyebilir (PUT) ve varsayılana dönebilir (DELETE). Arşivde yalnızca okuma açıktır.
 - `E/certificates` altında şablon, toplu belge verme ve gerekçeli iptal yetkisi organizatörde ve sistem yöneticisindedir.
   Tam oturumla `/api/certificates/mine` yalnızca kişisel geçmişi döndürür. PDF'yi yalnızca belge sahibi ve belge
   geçerliyken indirebilir. `/api/certificates/verify/:serial` herkese açıktır ve iptal gerekçesini göstermez.
@@ -230,6 +232,10 @@ Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumlar�
 
 ### 3.9 Takım, yaratıcı girdi, jam ve oyun
 
+`GET E/jam/theme` ile organizatör ve sistem yöneticisi yarışma temasını önceden görebilir.
+Katılımcı açıklanma anına kadar yalnızca planlanan zamanı görür. `PUT E/jam/theme` yetkisi
+organizatörde ve sistem yöneticisindedir. Arşivde değişiklik yapılamaz.
+
 | Uç                                                                                                                                                 | Anon. | Başv. |    Kat.     | Eğt. | Yrd. | Jüri | Org. | Yön. |
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | :---: | :---: | :---------: | :--: | :--: | :--: | :--: | :--: |
 | `E/creative-inputs*` (tür yönetimi, genel bakış)                                                                                                   |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |  ✓   |  ✓   |
@@ -285,6 +291,6 @@ Bir yetki kuralı unutulursa üç yerde yakalanır: erişim bildirimi olmayan u�
 çalışma zamanında bildirimsiz uç 403 verir, serviste de kayıt sahibi kontrolü yapılır.
 
 **Sınanmayanlar.** Webde menü görünürlüğünü (`apps/web/lib/event-nav.ts`) sınayan bir test yoktur; menü yetki sayılmadığı
-için kurallar API tarafında sınanır. Uçtan uca tarayıcı testleri yalnızca hesap etkinleştirme, parola sıfırlama ve etkinlik
-temasını kapsar (bkz. `docs/test-raporu.md`). Her uç ve rol kombinasyonu ayrı bir testle sınanmış değildir; bu matris
-koddan çıkarılmıştır, tablodaki her hücrenin kendi testi yoktur.
+için kurallar API tarafında sınanır. Tarayıcı testleri hesap ve etkinlik akışlarının yanında jüri ve duyuru ekranlarında
+belirli yetki farklarını da kontrol eder (bkz. `docs/test-raporu.md`). Matris koddan çıkarılmıştır.
+Her uç ve rol eşleşmesi ayrı ayrı sınanmadı.

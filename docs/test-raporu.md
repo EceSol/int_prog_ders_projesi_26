@@ -1,7 +1,44 @@
 # Test raporu
 
-Bu rapor depodaki testlerin ne kapsadığını ve **15 Aralık 2026'da bu çalışma ağacında gerçekten çalıştırılan** testlerin
-sonucunu verir. Sayılar bir çalıştırmanın çıktısıdır; kodun gelecekteki hali için garanti değildir.
+Bu rapor yerel testlerin kapsamını ve her çalıştırmanın tarihli sonuçlarını gösterir.
+15 Aralık tarihli ayrıntılı döküm, sonraki eklemelerden önceki sürüme aittir.
+
+## 17 Aralık 2026 · Yarışma teması ve duyuru e-postası
+
+**698/698 test geçti.** Ortak pakette 96, API'de 590 ve Chrome'da 12 test çalıştı.
+Üretim derlemesi, tip kontrolü ve ESLint geçti. Üretim bağımlılıklarında `pnpm audit` bilinen açık bildirmedi.
+
+- `jam-theme.test.ts` aynı katılımcının açıklanma anından önceki ve sonraki yanıtlarını gerçek PostgreSQL
+  saatine göre kontrol eder. Başlık ve açıklama denetim kaydında yer almaz. `jam-tema.spec.ts` yeni bir
+  taslak etkinlikte temayı panelden kaydeder ve sayfa yenilendikten sonra üç alanı yeniden okur.
+- `announcement-template.test.ts` rol ve etkinlik sınırlarını, şablon kurallarını ve gönderimde kullanılan
+  metni denetler. `duyuru.spec.ts` organizatörün kaydettiği değişikliklerin kalıcı olduğunu,
+  varsayılana dönüşü ve jüriye düzenleyicinin gösterilmediğini doğrular.
+
+### Kabul senaryoları
+
+Tablodaki adlar `apps/api/test/` altındaki `.test.ts` dosyalarına karşılık gelir.
+Bir senaryo birden fazla test içerebilir. Bu kontroller canlı ortamın kurulumunu veya yük altında çalışmasını kapsamaz.
+
+| No    | Denetlenen davranış                                                                                              | Test dosyaları                                            |
+| ----- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 01    | Aynı etkinliğe mükerrer başvuru engellenir.                                                                      | `applications`                                            |
+| 02    | Son yer için eşzamanlı iki davetten yalnızca biri kontenjan ayırır.                                              | `admission`                                               |
+| 03    | Önceki yıldan gelen ret, başvuru geçmişine göre tanınır.                                                         | `selection-previous-rejection`                            |
+| 04–05 | E-posta hatasında kayıt korunur. Gönderim yeniden denenebilir ve tek kullanımlık bağlantı ikinci kez çalışmaz.   | `admission`, `mail`, `one-time-links`                     |
+| 06–07 | Başkasının transkripti ve yetkisiz etkinlik verileri korunur.                                                    | `files`, `event-access`, `applications-review`            |
+| 08–09 | Süresi geçmiş QR kodu ve mükerrer yoklama reddedilir.                                                            | `attendance`                                              |
+| 10    | Yetersiz kadroda tutarsız takım dağıtımı yapılmaz.                                                               | `teams`                                                   |
+| 11    | Katılımcı yarışma temasını açıklanma anından önce okuyamaz.                                                      | `jam-theme`                                               |
+| 12–13 | Ayrılan üyenin yazma yetkisi kalkar ve süre dolunca teslim kapanır.                                              | `teams`, `jam`                                            |
+| 14–15 | Jüri başka üyenin puanını değiştiremez. Geçersiz ölçüt ağırlıkları reddedilir.                                   | `jury-evaluations`, `jury-criteria`, `selection-criteria` |
+| 16–18 | Onaylı hakediş korunur, düzeltme kayda girer ve eğitmen yalnızca kendi tutarını görür.                           | `earnings`                                                |
+| 19    | İzinsiz dosyalar ve tarayıcının zararlı olarak işaretlediği içerikler reddedilir. Tarayıcı testte taklit edilir. | `files`                                                   |
+| 20    | Görsel temanın yeni sürümü önceki sürümü değiştirmez.                                                            | `events`                                                  |
+| 21    | GitHub kesintisi benzetiminde değerlendirme sürdürülebilir.                                                      | `selection-github`                                        |
+| 22    | İptal edilen belge geçersiz görünür.                                                                             | `communication`                                           |
+| 23    | HTML5 oyun arşivleri ve oyunun yalıtılmış sunumu kontrol edilir.                                                 | `game-archive`, `jam`                                     |
+| 24    | Aynı hesaptan eşzamanlı iki oydan yalnızca biri sayılır.                                                         | `jury-awards`                                             |
 
 ## 17 Aralık 2026 · Duyurular ve belgeler
 
@@ -184,9 +221,9 @@ sonrakiler çalışmaz. CI'ın GitHub üzerindeki geçmiş koşuları bu rapor i
 
 ## 7. Kapsam boşlukları ve dikkat edilecekler
 
-- **Web arayüzü için birim ya da bileşen testi yoktur.** Arayüz yalnızca bölüm 5'teki 8 uçtan uca test ile sınanır ve bunlar
-  yalnızca hesap açma/giriş/parola yenileme, ana sayfa ve tema akışlarını kapsar. Panel ekranları (başvuru inceleme, seçim,
-  takım, yoklama, hakediş, oyun yükleme) tarayıcıda otomatik sınanmaz; bunların arkasındaki API uçları ise bölüm 4'te sınanır.
+- **Web arayüzü için birim ya da bileşen testi yoktur.** Bölüm 5'teki ilk sekiz tarayıcı testine sonraki
+  çalıştırmalarda panel testleri eklendi. Başvuru inceleme, seçim, takım, yoklama, hakediş ve oyun yükleme
+  ekranları için tarayıcı testleri hâlâ eksik.
 - **Menüde görünme yetki değildir ve test edilmez.** `apps/web/lib/event-nav.ts` yalnızca kullanıcıya gösterilen menüyü
   belirler; gerçek yetki API'dedir (bkz. `docs/yetki-matrisi.md`). Hangi rolün hangi menüyü gördüğünü sınayan test yok.
 - **Gerçek ClamAV, gerçek SMTP ve gerçek GitHub ile test yok.** Üçü de testlerde sahte sunucu ya da sahte nesneyle
