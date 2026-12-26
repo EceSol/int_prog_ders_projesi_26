@@ -18,6 +18,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "pnpm --filter @gamejam/shared build && pnpm -r test",
+    "perf": "pnpm --filter @gamejam/shared build && pnpm --filter @gamejam/api perf",
     "db:generate": "pnpm --filter @gamejam/api db:generate",
     "db:migrate": "pnpm --filter @gamejam/api db:migrate",
     "db:seed": "pnpm --filter @gamejam/api db:seed",

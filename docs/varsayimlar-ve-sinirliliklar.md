@@ -43,7 +43,7 @@ Ekip, kullanıcı yönetimi ve Hesabım ekranları panelde yer alır. Oturum lis
 - Herkese açık kayıt: `signup` kapalıdır. Hesapları yönetici açar, başvurucular parolasız bağlantıyla girer.
 - Üçüncü taraf girişi (Google, GitHub vb.): yok. Kimlik doğrulama yalnızca e-posta ve parola ya da başvurucu bağlantısıdır.
 - Çevrimiçi ödeme: hakediş yalnızca hesaplanır ve "ödendi" diye işaretlenir; para transferi yapılmaz.
-- Zamanlanmış otomatik yedekleme: yoktur (bkz. `docs/kurulum-yayin.md`, bölüm 7: öneri).
+- Yedeklemenin zamanlanması: betikler hazırdır, günlük çalıştırma sunucuda elle kurulur (`docs/kurulum-yayin.md`, bölüm 7).
 
 ## 2. Varsayımlar
 
@@ -72,7 +72,7 @@ Ekip, kullanıcı yönetimi ve Hesabım ekranları panelde yer alır. Oturum lis
 | **Üretim e-postası gerçek kullanıcılara gitmiyor** | `compose.yaml` SMTP'yi `mailpit:1025`'e sabitler; e-postalar yalnızca sunucudaki Mailpit'te birikir. Üretimde `STARTTLS` varsayılan olarak zorunludur ve Mailpit bunu desteklemez; compose bu yüzden Mailpit için `SMTP_REQUIRE_TLS: 'false'` verir (bağlantı Docker ağında kalır). Tam üretim yığınında uçtan uca gönderim bu belge yazılırken denenmedi                                               |
 | **Tünel adresi geçicidir**                         | Cloudflare Quick Tunnel adresi (`trycloudflare.com`) tünel her yeniden başladığında değişir. `.env`'deki `DOMAIN` güncellenip yığın yeniden başlatılmadıkça `APP_URL` yeni adresle uyuşmaz ve bütün yazma istekleri (giriş dahil) `Origin` denetimine takılır. Eski adresle gönderilmiş e-posta bağlantıları geçersiz kalır. TLS Cloudflare'da biter (`docs/tehdit-analizi.md`, I10)                    |
 | **Tünelde gerçek istemci IP'si doğrulanmadı**      | Hız sınırı IP'ye göre çalışır. Tünel modunda Cloudflare'ın ilettiği istemci IP'sinin uygulamaya ulaşıp ulaşmadığı bu depoda sınanmadı; ulaşmıyorsa istekler tek IP gibi görünür ve hız sınırı herkes için ortak sayılır                                                                                                                                                                                 |
-| **Yedekleme yok**                                  | Betik ya da zamanlanmış iş yok; `docs/kurulum-yayin.md` bölüm 7 yalnızca öneridir ve denenmemiştir                                                                                                                                                                                                                                                                                                      |
+| **Yedek sunucunun kendisinde kalır**               | `infra/prod/yedekle.sh` yedeği aynı makineye yazar ve şifrelemez; dışarıya kopyalama ve günlük çalıştırma kurulum yapanın işidir                                                                                                                                                                                                                                                                        |
 | **Migration geri alma yok**                        | `apps/api/drizzle/*.sql` yalnızca ileri yönlüdür                                                                                                                                                                                                                                                                                                                                                        |
 | **İmajlar sürüme sabit değil**                     | `cloudflare/cloudflared:latest` ve `clamav/clamav:stable` etiketleri zamanla değişir; `postgres:18-alpine`, `caddy:2`, `mailpit:v1.28` büyük/küçük sürüm düzeyinde sabit                                                                                                                                                                                                                                |
 | **Swagger yalnızca geliştirmede**                  | `NODE_ENV=development` dışında `/api/docs` yoktur; üretimde API'yi keşfetmek için bu depodaki belgeler kullanılmalı                                                                                                                                                                                                                                                                                     |
@@ -133,7 +133,7 @@ Okuma sırasında bulunan, koddaki açıklamayla davranışın uyuşmadığı ya
   denendiği doğrulandı. `Dockerfile` bu çalışmada yeniden derlenmedi.
 - ClamAV ile gerçek tarama bu çalışmada yapılmadı; ClamAV protokolü ve davranışları sahte bir sunucuyla testlerde
   (`file-scanner.test.ts`) sınanıyor.
-- Performans, yük ve penetrasyon testi yapılmadı. Güvenlik denetimi olarak yalnızca CI'daki `pnpm audit` var.
+- Performans ölçümü tek bilgisayarda, kısa süreli yükle yapılır (`docs/test-raporu.md`); üretim sunucusunda yük testi ve penetrasyon testi yapılmadı. Güvenlik denetimi olarak yalnızca CI'daki `pnpm audit` var.
 - Erişilebilirlik (WCAG 2.2 AA) denetimi yalnızca uçtan uca testlerde, açılan ekranlarda otomatik tarayıcıyla yapılıyor;
   elle ya da ekran okuyucuyla denenmedi.
 - Hocanın ya da kurumun kişisel veri (KVKK) değerlendirmesi bu depoda yok.

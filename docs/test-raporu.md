@@ -3,6 +3,27 @@
 Bu rapor yerel testlerin kapsamını ve her çalıştırmanın tarihli sonuçlarını gösterir.
 15 Aralık tarihli ayrıntılı döküm, sonraki eklemelerden önceki sürüme aittir.
 
+## 27 Aralık 2026 · Performans ölçümü ve yedek provası
+
+Yerelde ortak pakette 96, API'de 600 test ve 18 tarayıcı testi geçti.
+
+`pnpm perf` komutu geçici bir PostgreSQL açar, 5.000 başvuruluk bir etkinlik kurar ve gerçek HTTP istekleriyle ölçer.
+Hız sınırı kapatılmaz; her istek ayrı bir ziyaretçi adresinden gelir. Sonuç, 16 GB bellekli Windows 11 dizüstü bilgisayarda:
+
+| Senaryo                                                 | İstek | İstek/sn | p50 (ms) | p95 (ms) | En uzun (ms) |
+| ------------------------------------------------------- | ----: | -------: | -------: | -------: | -----------: |
+| Etkinlik sayfası verisi, 20 eşzamanlı okuyucu           |   623 |      154 |      122 |      191 |          296 |
+| Başvuru listesi, ilk sayfa, 20 eşzamanlı okuyucu        |   577 |      141 |      138 |      166 |          238 |
+| Başvuru listesi, son sayfa, 20 eşzamanlı okuyucu        |   626 |      153 |      129 |      147 |          160 |
+| Başvuru listesinde ad arama, 20 eşzamanlı okuyucu       |   598 |      146 |      131 |      178 |          230 |
+| 60 adayın aynı anda ikişer kez başvuru göndermesi       |   120 |      128 |      806 |      917 |          925 |
+| 20 takımın ikişer üyesinin aynı anda oyun teslim etmesi |    40 |       36 |      746 |     1086 |         1122 |
+
+- 120 gönderme isteğinden tam 60 başvuru ve 60 durum kaydı oluştu. 40 teslimin hepsi kaydedildi, sürüm numarası çakışmadı.
+- İstekleri üreten kod ile API aynı süreçte çalışır, ağ süresi yoktur. Sayılar üretim sunucusunun kapasitesi değildir;
+  sürümleri aynı bilgisayarda karşılaştırmak içindir. Süreler makineye bağlı olduğu için ölçüm CI'da çalışmaz.
+- Yedek alma, bozuk yedeği reddetme ve geri yükleme ayrı bir Docker projesinde denendi (`docs/kurulum-yayin.md`, bölüm 7).
+
 ## 17 Aralık 2026 · Yarışma teması ve duyuru e-postası
 
 **698/698 test geçti.** Ortak pakette 96, API'de 590 ve Chrome'da 12 test çalıştı.
@@ -236,14 +257,12 @@ sonrakiler çalışmaz. CI'ın GitHub üzerindeki geçmiş koşuları bu rapor i
   değiştirilir. Bu yüzden üretimde `STARTTLS` zorunluluğu ile Mailpit'in
   uyuşmaması testlerle yakalanmadı (elle denenerek bulundu, `SMTP_REQUIRE_TLS` ile düzeltildi): SMTP testi hata
   **sınıflandırmasını** sınar, bir Mailpit'e gerçek bağlantıyı değil.
-- **Şemada olup kodu olmayan tablolar** (takım
-  görevi, geliştirme günlüğü, destek talebi) için test yoktur; çünkü özellik yoktur.
 - **15 Aralık koşusundaki "Kabul testi NN" numaraları:** test adlarında şu numaralar geçer: 01, 02, 04, 05, 06, 07, 08, 09, 10, 12, 13, 15, 16,
   17, 18, 19, 20, 23 (21 numara yalnızca kod yorumlarında). 03, 11, 14 ve 22 numaralı kabul senaryolarının adı bu testlerde
   geçmez. Numaraların kaynağı olan proje yönergesi bu depoda bulunmadığı için bu senaryoların başka adlarla sınanıp
   sınanmadığı buradan doğrulanamaz.
 - **Eşzamanlılık:** kilitlenme ve yarış koşullarını sınayan testler vardır (ör. `earnings.test.ts` "eşzamanlı istekler",
   `events.test.ts` "aynı etkinlikteki yazmalar sıraya girer", `applications-review.test.ts` "arşiv yarışı"); ancak bunlar
-  tek bir veritabanı sunucusunda, küçük sayıda istekle sınanır, yük altında değil.
+  tek bir veritabanı sunucusunda, küçük sayıda istekle sınanır. Yük altındaki ölçüm raporun başındadır (`pnpm perf`).
 - **Zamanlama:** iki dosyada (`creative-inputs.test.ts`, `jam.test.ts`) gerçek bekleme çağrısı (`sleep`) vardır. Yavaş bir
   makinede zamanlama kaynaklı düşme olup olmayacağı denenmedi; bu koşuda hiçbir test düşmedi.

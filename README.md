@@ -159,6 +159,13 @@ pnpm --filter @gamejam/web e2e
 Uçtan uca testler derlenmiş uygulamayı Chrome'da açar, e-postaları Mailpit'ten okur ve belirli ekranlarda
 erişilebilirlik taraması (WCAG 2.2 AA) yapar. Ayrıntılar [test raporunda](docs/test-raporu.md) yer alır.
 
+```bash
+pnpm perf
+```
+
+Performans ölçümü 5.000 başvuruluk geçici bir veritabanında okuma, eşzamanlı başvuru ve eşzamanlı teslim sürelerini
+tablo olarak yazar. Yaklaşık bir dakika sürer.
+
 ## Yayına alma
 
 `infra/prod` altındaki Compose yığını tek bir sunucuda çalışır (Caddy, PostgreSQL, API, worker, web). Alan adıyla ya da
@@ -173,7 +180,7 @@ Cloudflare geçici tüneliyle yayınlanabilir. Adım adım anlatım ve dikkat ed
 | [ER diyagramı](docs/er-diyagrami.md)                                 | Veritabanı tabloları, ilişkiler, değişmez kayıtlar, kullanılmayan tablolar        |
 | [Yetki matrisi](docs/yetki-matrisi.md)                               | Her uç için hangi rol ne yapabilir                                                |
 | [Tehdit analizi](docs/tehdit-analizi.md)                             | STRIDE ile tehditler, alınan önlemler, kalan riskler                              |
-| [Kurulum ve yayın](docs/kurulum-yayin.md)                            | Üretim kurulumu, güncelleme, ClamAV, yedekleme önerisi                            |
+| [Kurulum ve yayın](docs/kurulum-yayin.md)                            | Üretim kurulumu, güncelleme, ClamAV, yedekleme ve geri yükleme                    |
 | [Test raporu](docs/test-raporu.md)                                   | Test kapsamı ve gerçek koşu sonuçları                                             |
 | [Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md) | Yapılmayanlar, varsayımlar, koddaki tutarsızlıklar                                |
 
