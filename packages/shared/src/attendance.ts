@@ -25,6 +25,19 @@ export interface AttendanceRateResult {
   rate: number | null;
 }
 
+type AttendanceCounts = Pick<AttendanceRateResult, 'present' | 'late' | 'excused' | 'absent' | 'missing'>;
+type AttendanceRules = Omit<AttendanceRateInput, 'sessions'>;
+
+export function attendanceRateFromCounts(
+  counts: AttendanceCounts,
+  rules: AttendanceRules,
+): AttendanceRateResult {
+  const { present, late, excused, absent, missing } = counts;
+  const denominator = present + late + absent + missing + (rules.excusedLeavesDenominator ? 0 : excused);
+  const rate = denominator > 0 ? (present * 100 + late * rules.lateCountsAsPercent) / denominator : null;
+  return { ...counts, denominator, rate };
+}
+
 /**
  * payda = bitmiş oturumlar − mazeretliler · geldi = 1 · geç = lateCountsAsPercent/100 · mazeretsiz ya da kayıtsız = 0.
  * Oran, bölme tek seferde yapılarak hesaplanır: (geldi×100 + geç×yüzde) ÷ payda.
@@ -42,9 +55,7 @@ export function attendanceRate(input: AttendanceRateInput): AttendanceRateResult
     else if (status === 'absent') absent++;
     else missing++;
   }
-  const denominator = input.sessions.length - (input.excusedLeavesDenominator ? excused : 0);
-  const rate = denominator > 0 ? (present * 100 + late * input.lateCountsAsPercent) / denominator : null;
-  return { present, late, excused, absent, missing, denominator, rate };
+  return attendanceRateFromCounts({ present, late, excused, absent, missing }, input);
 }
 
 /** Eşiğin altında mı? Oran hesaplanamıyorsa (henüz oturum yok) uyarı verilmez. */
