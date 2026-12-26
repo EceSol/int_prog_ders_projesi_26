@@ -1,3 +1,4 @@
+import { csvDocument, textCell } from '../../common/csv.js';
 import { formatIstanbul } from '../../common/time.js';
 import type { LedgerEntry } from './earnings.service.js';
 
@@ -7,15 +8,6 @@ const STATUS_TEXT = { pending: 'Bekliyor', approved: 'Onaylandı', paid: 'Ödend
 /** 123450 → "1234,50" (Excel'in Türkçe ayarında sayı olarak okunur; binlik ayracı yok). */
 export const decimalKurus = (kurus: number) =>
   `${kurus < 0 ? '-' : ''}${Math.floor(Math.abs(kurus) / 100)},${String(Math.abs(kurus) % 100).padStart(2, '0')}`;
-
-/**
- * Hücre metni. Başında = + - @ olan metin Excel'de formül sayılır; kişinin adı gibi dışarıdan gelen değer
- * formül çalıştıramasın diye başına ' konur. Sayılar (tutarlar) bu işleme girmez.
- */
-export function textCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return `"${safe.replaceAll('"', '""')}"`;
-}
 
 const HEADER = [
   'Kişi',
@@ -42,7 +34,7 @@ const HEADER = [
 export function buildCsv(entries: readonly LedgerEntry[], eventCostKurus: number): string {
   const number = (value: number | null) => (value === null ? '' : String(value));
   const money = (value: number | null) => (value === null ? '' : decimalKurus(value));
-  const lines = [HEADER.map(textCell).join(';')];
+  const lines = [HEADER.map((label) => textCell(label)).join(';')];
   for (const entry of entries) {
     lines.push(
       [
@@ -67,5 +59,5 @@ export function buildCsv(entries: readonly LedgerEntry[], eventCostKurus: number
   lines.push(
     [textCell('TOPLAM'), ...Array<string>(10).fill(''), decimalKurus(eventCostKurus), '', '', ''].join(';'),
   );
-  return `\uFEFF${lines.join('\r\n')}\r\n`;
+  return csvDocument(lines);
 }

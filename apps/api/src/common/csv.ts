@@ -8,17 +8,25 @@ export type CsvCell = string | number | null;
  * (CSV formül enjeksiyonu). Başa `'` konunca düz metne döner. Sayıları biz üretiriz, bu yüzden yalnızca metne uygulanır.
  */
 export function neutralizeFormula(text: string): string {
-  return /^[\t\r]|^\s*[=+\-@]/.test(text) ? `'${text}` : text;
+  return /^[\t\r\n]|^\s*[=+\-@]/.test(text) ? `'${text}` : text;
+}
+
+export function textCell(value: string, alwaysQuote = true): string {
+  const safe = neutralizeFormula(value);
+  return alwaysQuote || /[;"\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
 export function csvCell(value: CsvCell): string {
   if (value === null) return '';
   // Türkçe Excel ondalık ayırıcıyı virgül bekler.
-  const text = typeof value === 'number' ? String(value).replace('.', ',') : neutralizeFormula(value);
-  return /[;"\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  return typeof value === 'number' ? String(value).replace('.', ',') : textCell(value, false);
 }
 
 /** Ayraç `;`, satır sonu CRLF. */
 export function toCsv(rows: readonly (readonly CsvCell[])[]): string {
-  return BOM + rows.map((row) => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+  return csvDocument(rows.map((row) => row.map(csvCell).join(';')));
+}
+
+export function csvDocument(lines: readonly string[]): string {
+  return BOM + lines.join('\r\n') + '\r\n';
 }

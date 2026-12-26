@@ -1,10 +1,7 @@
-import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
+import { pdfBoldFont, pdfFont } from '../../common/pdf-fonts.js';
 import { formatIstanbul } from '../../common/time.js';
 
-const resolve = createRequire(import.meta.url).resolve;
-const normal = resolve('dejavu-fonts-ttf/ttf/DejaVuSans.ttf');
-const bold = resolve('dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf');
 interface DocumentData {
   title: string;
   holderName: string;
@@ -39,7 +36,7 @@ export function certificatePdf(data: DocumentData, origin: string) {
     const text = value.replace(/\s+/g, ' ').trim();
     const options = { width: width - 146, align: 'center' as const };
     doc
-      .font(strong ? bold : normal)
+      .font(strong ? pdfBoldFont : pdfFont)
       .fillColor(color)
       .fontSize(size);
     while (doc.heightOfString(text, options) > space && size > 6) doc.fontSize(--size);

@@ -2,7 +2,7 @@ import type { ApplicationStatus } from '@gamejam/shared';
 import { and, eq, exists, inArray, isNotNull, ne, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbOrTx } from '../../db/client.js';
-import { applications, invitations } from '../../db/schema/index.js';
+import { applications, events, invitations } from '../../db/schema/index.js';
 
 /**
  * "Önceki yıl reddedildi" kuralının TEK kaynağı. Sıralama, liste ekranı, başvuru modülü ve testler bunu kullanır.
@@ -18,6 +18,37 @@ export const PREVIOUS_REJECTION_STATUSES = [
   'quota_filled',
 ] as const satisfies readonly ApplicationStatus[];
 
+/** Dış sorgudaki başvurunun önceki ret kaydı. Rapor bunu etkinlik yılıyla sınırlar. */
+export function hadPreviousRejection(db: DbOrTx, eventId: string, year?: number) {
+  const past = alias(applications, 'past_application');
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(past)
+      .where(
+        and(
+          eq(past.studentNo, applications.studentNo),
+          ne(past.eventId, eventId),
+          year === undefined
+            ? undefined
+            : inArray(past.eventId, db.select({ id: events.id }).from(events).where(eq(events.year, year))),
+          or(
+            inArray(past.status, [...PREVIOUS_REJECTION_STATUSES]),
+            and(
+              eq(past.status, 'expired'),
+              notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(invitations)
+                  .where(and(eq(invitations.applicationId, past.id), isNotNull(invitations.sentAt))),
+              ),
+            ),
+          ),
+        ),
+      ),
+  );
+}
+
 /** Verilen başvurulardan hangilerinin sahibi önceki bir etkinlikte reddedilmiş: başvuru kimlikleri döner. */
 export async function findPreviousRejections(
   db: DbOrTx,
@@ -25,7 +56,6 @@ export async function findPreviousRejections(
   applicationIds?: readonly string[],
 ): Promise<Set<string>> {
   if (applicationIds?.length === 0) return new Set();
-  const past = alias(applications, 'past_application');
   const rows = await db
     .select({ id: applications.id })
     .from(applications)
@@ -34,29 +64,7 @@ export async function findPreviousRejections(
         eq(applications.eventId, eventId),
         isNotNull(applications.studentNo),
         applicationIds ? inArray(applications.id, [...applicationIds]) : undefined,
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(past)
-            .where(
-              and(
-                eq(past.studentNo, applications.studentNo),
-                ne(past.eventId, applications.eventId),
-                or(
-                  inArray(past.status, [...PREVIOUS_REJECTION_STATUSES]),
-                  and(
-                    eq(past.status, 'expired'),
-                    notExists(
-                      db
-                        .select({ one: sql`1` })
-                        .from(invitations)
-                        .where(and(eq(invitations.applicationId, past.id), isNotNull(invitations.sentAt))),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ),
+        hadPreviousRejection(db, eventId),
       ),
     );
   return new Set(rows.map((row) => row.id));
