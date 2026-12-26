@@ -16,6 +16,15 @@ export const MAIL_TEMPLATES = {
     subject: '{{ eventName }} · {{ title }}',
     body: '{{ body }}\n\nDuyurulara git\n{{ url }}',
   },
+  event_reminder: {
+    label: 'Etkinlik hatırlatması',
+    subject: '{{ eventName }}: {{ title }}',
+    body: `Merhaba,
+
+{{ message }}
+
+{{ url }}`,
+  },
   account_activation: {
     label: 'Hesap aktivasyonu',
     subject: 'Game Jam hesabını etkinleştir',

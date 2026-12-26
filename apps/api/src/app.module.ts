@@ -27,6 +27,7 @@ import { AnnouncementsModule, CertificatesModule } from './modules/communication
 import { MailModule } from './modules/mail/mail.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { TrainingModule } from './modules/training/training.module.js';
+import { RetentionModule } from './modules/retention/retention.module.js';
 import { SelectionModule } from './modules/selection/selection.module.js';
 import { TeamsModule } from './modules/teams/teams.module.js';
 
@@ -71,6 +72,7 @@ const core = (env: Env) => [
   AdmissionModule,
   AnnouncementsModule,
   JamModule,
+  RetentionModule,
 ];
 
 @Module({})

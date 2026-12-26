@@ -11,12 +11,12 @@ yapılandırmaya dayanır; kodla doğrulanamayan bir şey varsa "doğrulanmadı"
 Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oynatma yalnızca organizatörün yayımladığı sürüm için açıktır. Halk oylamasında tam oturum gerekir. Her hesap kategori başına bir oy kullanabilir. IP başına istek sınırı vardır, Turnstile doğrulaması yoktur.
 
 - Takım başına en fazla 100 görev, 200 günlük kaydı ve 50 destek talebi saklanır. Çözülmüş talepler de sınıra dahildir.
-  Geri çekilen talep listeden silinir. Destek bildirimleri Duyurular ekranında görünür.
+  Geri çekilen talep listeden silinir. Destek bildirimleri ve hatırlatmalar Duyurular ekranında görünür.
 
 ### Duyuru ve belge sınırları
 
 - Planlı duyuru yayını için worker çalışmalıdır. Gönderim sırasındaki etkin roller esas alınır.
-  Otomatik hatırlatmalar bütün aşamaları kapsamıyor. Duyuru e-postasında gönderim anındaki şablon kullanılır.
+  Hatırlatmalar son tarihten 24 saat önce gider: gönderilmemiş başvuru, davet yanıtı, yaklaşan eğitim, kesinleşmemiş teslim ve eksik jüri değerlendirmesi. Süre ayarlanamaz; tarih değişirse yeni tarih için bir kez daha hatırlatılır. Duyuru e-postasında gönderim anındaki şablon kullanılır.
 - Belge dağıtımını organizatör başlatır. Sıfır devam eşiğinde aktif katılım yeterlidir.
   Pozitif eşikte tamamlanmış oturumlara ait hesaplanabilir devam oranı gerekir.
   Eğitmen, yardımcı ve jüri için aktif hesap ve ilgili rol aranır. Ödül için sonuç açıklandıktan sonra
@@ -81,16 +81,16 @@ Ekip, kullanıcı yönetimi ve Hesabım ekranları panelde yer alır. Oturum lis
 
 ### 3.2 Uygulama davranışı
 
-| Konu                                       | Ayrıntı                                                                                                                                                                                              |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Başarısız taramada kullanıcı beklemesi** | ClamAV kapalı ya da imzalar 48 saatten eskiyse dosyalar `quarantined`/`scan_failed`'te kalır; kullanıcıya "Dosya henüz güvenlik taramasından geçmedi" hatası gösterilir                              |
-| **QR yoklaması aktarılabilir**             | QR jetonu imzalıdır ve kısa ömürlüdür (en çok bir pencere eski olan kabul edilir), ama ekran görüntüsüyle uzaktaki bir arkadaşa iletilirse yoklama verilebilir; konum ya da cihaz doğrulaması yoktur |
-| **Hesap kilitleme kötüye kullanılabilir**  | Bir e-posta için 15 dakikada 10 hatalı giriş, o e-postanın girişini bekletir; saldırgan bilinen bir kişinin girişini geçici olarak engelleyebilir                                                    |
-| **Oyun önbelleği 2 dakika**                | Yayından kaldırılan oyunun dosyaları tarayıcı önbelleğinde en çok 2 dakika görünebilir (`Cache-Control: public, max-age=120`)                                                                        |
-| **Yükleme belleğe alınır**                 | `multer` bellek depolaması; boyut sınırı (en çok 50 MB) dosya başına ama eşzamanlı çok sayıda büyük yükleme belleği şişirebilir                                                                      |
-| **GitHub bağımlılığı**                     | Adayın GitHub profil özeti dış API'ye bağlıdır (zaman aşımı 3 sn, art arda 3 hatadan sonra 60 sn devre kesici). Kesintide özet gelmez; seçim süreci durmaz                                           |
-| **Zip kısıtları**                          | HTML5 oyun zip'i: en çok 1500 dosya, 250 MB açılmış boyut, ZIP64 desteklenmez, kökte `index.html` şart. Büyük Unity/Godot çıktıları bu sınırlara takılabilir                                         |
-| **Veri saklama ve silme**                  | Kişisel veri için silme ya da anonimleştirme akışı kodda bulunamadı; pasifleştirme hesabı kapatır ama kayıtlar kalır. Denetim kaydı bilerek silinemez                                                |
+| Konu                                       | Ayrıntı                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Başarısız taramada kullanıcı beklemesi** | ClamAV kapalı ya da imzalar 48 saatten eskiyse dosyalar `quarantined`/`scan_failed`'te kalır; kullanıcıya "Dosya henüz güvenlik taramasından geçmedi" hatası gösterilir                                                                                                                           |
+| **QR yoklaması aktarılabilir**             | QR jetonu imzalıdır ve kısa ömürlüdür (en çok bir pencere eski olan kabul edilir), ama ekran görüntüsüyle uzaktaki bir arkadaşa iletilirse yoklama verilebilir; konum ya da cihaz doğrulaması yoktur                                                                                              |
+| **Hesap kilitleme kötüye kullanılabilir**  | Bir e-posta için 15 dakikada 10 hatalı giriş, o e-postanın girişini bekletir; saldırgan bilinen bir kişinin girişini geçici olarak engelleyebilir                                                                                                                                                 |
+| **Oyun önbelleği 2 dakika**                | Yayından kaldırılan oyunun dosyaları tarayıcı önbelleğinde en çok 2 dakika görünebilir (`Cache-Control: public, max-age=120`)                                                                                                                                                                     |
+| **Yükleme belleğe alınır**                 | `multer` bellek depolaması; boyut sınırı (en çok 50 MB) dosya başına ama eşzamanlı çok sayıda büyük yükleme belleği şişirebilir                                                                                                                                                                   |
+| **GitHub bağımlılığı**                     | Adayın GitHub profil özeti dış API'ye bağlıdır (zaman aşımı 3 sn, art arda 3 hatadan sonra 60 sn devre kesici). Kesintide özet gelmez; seçim süreci durmaz                                                                                                                                        |
+| **Zip kısıtları**                          | HTML5 oyun zip'i: en çok 1500 dosya, 250 MB açılmış boyut, ZIP64 desteklenmez, kökte `index.html` şart. Büyük Unity/Godot çıktıları bu sınırlara takılabilir                                                                                                                                      |
+| **Veri saklama ve silme**                  | Arşivden 365 gün sonra transkript, telefon ve serbest yanıtlar silinir. Ad, öğrenci numarası ve sonuç; belge doğrulama ve önceki yıl reddini tanımak için kalır. Kişinin kendi verisini sildirme akışı yok, denetim kaydı bilerek silinemez. Yedeklerdeki kopya, yedek döngüsü dolana kadar durur |
 
 Oyun paketi sınırı etkinlik ayarı ile kodun 50 MB üst sınırından küçük olanıdır. Eski ayarlar 50 MB ile sınırlanarak okunur. Herkese açık etkinlik arşivi, arşiv anındaki tema sürümünü ve görsel kimliklerini saklar. Yeni tema sürümünden görsel kaldırıldığında eski sürüm dosyayı kullanmaya devam eder.
 

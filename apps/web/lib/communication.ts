@@ -6,7 +6,15 @@ export interface PublicNotice {
 }
 export interface Feed {
   manage: boolean;
-  support: { id: string; title: string; link: string | null; createdAt: string; readAt: string | null }[];
+  /** Yalnızca bu kişiye giden bildirimler: hatırlatmalar ve destek talepleri. */
+  personal: {
+    id: string;
+    title: string;
+    body: string;
+    link: string | null;
+    createdAt: string;
+    readAt: string | null;
+  }[];
   items: (PublicNotice & {
     id: string;
     targetRoles: EventRole[];
