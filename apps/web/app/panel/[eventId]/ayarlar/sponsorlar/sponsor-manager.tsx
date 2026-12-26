@@ -1,6 +1,6 @@
 'use client';
 
-import { SPONSOR_SUPPORT_KINDS, sponsorSchema } from '@gamejam/shared';
+import { formatKurus, SPONSOR_SUPPORT_KINDS, sponsorSchema } from '@gamejam/shared';
 import { useState } from 'react';
 import { ActionForm } from '@/components/action-form';
 import { EventImageField, type ImageState } from '@/components/event-image-field';
@@ -8,7 +8,7 @@ import { RowActions } from '@/components/row-actions';
 import { SaveForm } from '@/components/save-form';
 import { Button, EmptyState, Field, Notice, Select, TextArea } from '@/components/ui';
 import { api } from '@/lib/api';
-import { formatKurus, kurusToInput } from '@/lib/money';
+import { kurusToInput } from '@/lib/money';
 import type { SponsorItem } from '@/lib/server-api';
 import { useReorder } from '@/lib/use-reorder';
 

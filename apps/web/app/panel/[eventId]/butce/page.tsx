@@ -1,8 +1,7 @@
-import { budgetMetrics, formatReportMetric } from '@gamejam/shared';
+import { budgetMetrics, formatKurus, formatReportMetric } from '@gamejam/shared';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { buttonClass, EmptyState } from '@/components/ui';
-import { formatKurus } from '@/lib/money';
 import { budgetKindLabels, type BudgetView } from '@/lib/resources';
 import { getJson, getPanelEvent } from '@/lib/server-api';
 import { formatDate } from '@/lib/time';
