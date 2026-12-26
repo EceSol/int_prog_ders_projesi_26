@@ -20,3 +20,5 @@ export * from './schemas/attendance.js';
 export * from './schemas/team.js';
 export * from './schemas/jam.js';
 export * from './schemas/team-workspace.js';
+export * from './schemas/report.js';
+export * from './reports.js';

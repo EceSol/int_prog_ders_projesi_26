@@ -12,13 +12,7 @@ import {
 import { FileStorage } from '../src/modules/files/file-storage.js';
 import { RetentionService } from '../src/modules/retention/retention.service.js';
 import { createTestApp, type TestApp } from './support/app.js';
-import {
-  applicant,
-  applicationOf,
-  createCampus,
-  openEvent,
-  submitApplication,
-} from './support/applicants.js';
+import { applicationOf, createCampus, openEvent, submitApplication } from './support/applicants.js';
 
 let t: TestApp;
 let retention: RetentionService;

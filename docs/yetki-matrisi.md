@@ -230,7 +230,7 @@ Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumlar�
   (`earnings.test.ts`: "eğitmen listesinde yalnızca kendi satırı vardır; başkasınınki 404 döner").
 - Onaylanan hakediş değiştirilemez; düzeltme ayrı, değişmez bir satır olarak eklenir (veritabanı tetikleyicisi).
 - CSV dışa aktarımında hücre `=`, `+`, `-`, `@`, sekme ya da satır başı karakteriyle başlıyorsa başına `'` eklenir
-  (CSV/formül enjeksiyonuna karşı, `earnings/csv.ts`; `earnings.test.ts` sınar).
+  (CSV/formül enjeksiyonuna karşı, `common/csv.ts`; `earnings.test.ts` sınar).
 
 ### 3.9 Takım, yaratıcı girdi, jam ve oyun
 
@@ -287,6 +287,17 @@ organizatörde ve sistem yöneticisindedir. Arşivde değişiklik yapılamaz.
 - Yükleme yetkisi, dosyanın amacına bağlı ucun yetkisidir: transkript (başvurucu), tema görseli (organizatör), takım logosu ve
   oyun görselleri/zip'i (takım üyesi), eğitim materyali (eğitimin ekibi).
 
+### 3.11 Raporlar
+
+| Uç                                                | Anon. | Başv. | Kat. | Eğt. | Yrd. | Jüri | Org. | Yön. |
+| ------------------------------------------------- | :---: | :---: | :--: | :--: | :--: | :--: | :--: | :--: |
+| `GET E/reports`, `E/reports.csv`, `E/reports.pdf` |   ✗   |   ✗   |  ✗   |  ✗   |  ✗   |  ✗   |  ✓   |  ✓   |
+| `GET /admin/reports`                              |   ✗   |   ✗   |  ✗   |  ✗   |  ✗   |  ✗   |  ✗   |  ✓   |
+
+- Organizatör kendi etkinliğinin, sistem yöneticisi bütün etkinliklerin toplu raporunu arşivde de açabilir.
+- `reports.test.ts` başka etkinliğin organizatörünün ve diğer rollerin etkinlik raporuna erişemediğini sınar.
+- CSV ve PDF indirmeleri `report.exported` denetim kaydına yazılır.
+
 ## 4. Yetkiyi sınayan testler
 
 | Test dosyası                                                            | Neyi sınar                                                                                                                                                                                        |
@@ -308,7 +319,7 @@ organizatörde ve sistem yöneticisindedir. Arşivde değişiklik yapılamaz.
 Bir yetki kuralı unutulursa üç yerde yakalanır: erişim bildirimi olmayan uç `access-rules.test.ts` içinde test olarak kırılır,
 çalışma zamanında bildirimsiz uç 403 verir, serviste de kayıt sahibi kontrolü yapılır.
 
-**Sınanmayanlar.** Webde menü görünürlüğünü (`apps/web/lib/event-nav.ts`) sınayan bir test yoktur; menü yetki sayılmadığı
-için kurallar API tarafında sınanır. Tarayıcı testleri hesap ve etkinlik akışlarının yanında jüri ve duyuru ekranlarında
-belirli yetki farklarını da kontrol eder (bkz. `docs/test-raporu.md`). Matris koddan çıkarılmıştır.
-Her uç ve rol eşleşmesi ayrı ayrı sınanmadı.
+Yetki kuralları API testlerinde sınanır. Tarayıcı testleri hesap ve etkinlik akışlarının yanında jüri ve duyuru
+ekranlarındaki belirli yetki farklarını da kontrol eder (bkz. `docs/test-raporu.md`). `raporlar.spec.ts` yönetici
+oturumuyla arşiv etkinliğinin menüsünden raporu açar. Matris koddan çıkarılmıştır. Her uç ve rol eşleşmesi ayrı
+ayrı sınanmadı.

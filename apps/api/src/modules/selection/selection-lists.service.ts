@@ -12,6 +12,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
+import { toCsv } from '../../common/csv.js';
 import { AppError, conflict, invalidState, notFound } from '../../common/errors/app-error.js';
 import { DB, type Db, type DbOrTx, type Tx } from '../../db/client.js';
 import {
@@ -26,7 +27,6 @@ import {
   selectionLists,
   users,
 } from '../../db/schema/index.js';
-import { toCsv } from './csv.js';
 import { findPreviousRejections } from './previous-rejection.js';
 import { type RankedEntry, type RankingCandidate, type RankingQuota, rankCandidates } from './ranking.js';
 import { type CandidateProgress, loadProgress } from './selection.queries.js';
