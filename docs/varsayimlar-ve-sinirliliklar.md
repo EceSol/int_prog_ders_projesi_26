@@ -6,17 +6,12 @@ yapılandırmaya dayanır; kodla doğrulanamayan bir şey varsa "doğrulanmadı"
 
 ## 1. Uygulanmamış özellikler
 
-### 1.1 Şemada tablosu olan ama hiç kodu olmayanlar
-
-Aşağıdaki özelliklerin tabloları veritabanında oluşturuluyor (`docs/er-diyagrami.md`, son bölüm), ortak sabitleri
-`packages/shared` içinde tanımlı; ancak **ne API ucu, ne iş mantığı, ne de ekranı var.** `apps/api/src` ve `apps/web`
-içinde bu tablolara başvuran hiçbir satır bulunmuyor (arama ile doğrulandı). Yani bunlar **uygulanmadı**:
-
-| Özellik                                                   | Şemada ne var                              |
-| --------------------------------------------------------- | ------------------------------------------ |
-| **Takım görev panosu, geliştirme günlüğü, destek talebi** | `team_tasks`, `devlogs`, `support_tickets` |
+### 1.1 Yarışma ve takım çalışma alanı sınırları
 
 Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oynatma yalnızca organizatörün yayımladığı sürüm için açıktır. Halk oylamasında tam oturum gerekir. Her hesap kategori başına bir oy kullanabilir. IP başına istek sınırı vardır, Turnstile doğrulaması yoktur.
+
+- Takım başına en fazla 100 görev, 200 günlük kaydı ve 50 destek talebi saklanır. Çözülmüş talepler de sınıra dahildir.
+  Geri çekilen talep listeden silinir. Destek bildirimleri Duyurular ekranında görünür.
 
 ### Duyuru ve belge sınırları
 

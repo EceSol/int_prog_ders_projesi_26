@@ -259,6 +259,21 @@ organizatörde ve sistem yöneticisindedir. Arşivde değişiklik yapılamaz.
 - Teslim süresi dolunca takım oyunu değiştiremez; organizatör takıma özel süre uzatabilir.
 - Oyunu herkese açık galeriye koymak (yayımlamak) yalnızca organizatörün işidir; takım yalnızca sürümü "final" yapar.
 
+| Uç                                                                | Anon. | Başv. |           Kat.           | Eğt. | Yrd. | Jüri | Org. | Yön. |
+| ----------------------------------------------------------------- | :---: | :---: | :----------------------: | :--: | :--: | :--: | :--: | :--: |
+| `GET/POST E/my/team/tasks`, `PATCH/DELETE …/tasks/:id`            |   ✗   |   ✗   |       takım üyesi        |  ✗   |  ✗   |  ✗   |  ✗   |  ✗   |
+| `GET/POST E/my/team/devlogs`                                      |   ✗   |   ✗   |       takım üyesi        |  ✗   |  ✗   |  ✗   |  ✗   |  ✗   |
+| `PATCH/DELETE E/my/team/devlogs/:id`                              |   ✗   |   ✗   |    etkin üye ve yazar    |  ✗   |  ✗   |  ✗   |  ✗   |  ✗   |
+| `GET E/teams/:teamId/devlogs`                                     |   ✗   |   ✗   |            ✗             |  ✗   |  ✗   |  ✗   |  ✓   |  ✓   |
+| `GET/POST E/my/team/support-tickets`                              |   ✗   |   ✗   |       takım üyesi        |  ✗   |  ✗   |  ✗   |  ✗   |  ✗   |
+| `DELETE E/my/team/support-tickets/:id`                            |   ✗   |   ✗   | etkin üye ve talebi açan |  ✗   |  ✗   |  ✗   |  ✗   |  ✗   |
+| `GET E/support-tickets`, `POST …/:id/claim`, `POST …/:id/resolve` |   ✗   |   ✗   |            ✗             |  ✓   |  ✓   |  ✗   |  ✓   |  ✓   |
+
+- Destek görevlisi üstlendiği talebi cevaplayarak çözer. Üstlenilmiş talebi yalnız organizatör veya sistem yöneticisi devralabilir.
+  Açan kişi talebi çözülene kadar geri çekebilir. Kendi kapsamı dışındaki kayıt kimliği, bulunmayan kayıt gibi cevaplanır.
+- `GET E/jam/submissions` ayrıca bitmiş ve toplam görev sayısını, son günlük tarihini, açık ve üstlenilmiş destek talebi sayısını
+  ve varsa takımın GitHub deposunu döndürür. Organizatör ve yönetici günlükleri bu ekrandan açar.
+
 ### 3.10 Dosyalar
 
 | Uç                   | Anon. |    Başv.    |    Kat.     |    Eğt.     |    Yrd.     |    Jüri     |                Org.                 | Yön. |
@@ -286,6 +301,7 @@ organizatörde ve sistem yöneticisindedir. Arşivde değişiklik yapılamaz.
 | `apps/api/test/training.test.ts`, `attendance.test.ts`                  | Eğitim ve yoklama yetkileri, "atandığı eğitim" kuralı, QR jetonunun geçerlilik ve etkinlik denetimi                                                                                               |
 | `apps/api/test/earnings.test.ts`                                        | Eğitmenin yalnızca kendi hakedişi, onay sonrası değişmezlik                                                                                                                                       |
 | `apps/api/test/teams.test.ts`, `creative-inputs.test.ts`, `jam.test.ts` | Takım üyeliğine bağlı erişim, görünürlük, takımdan ayrılınca yetki kaybı                                                                                                                          |
+| `apps/api/test/team-workspace.test.ts`                                  | Görev ataması, günlük sahipliği ve sayfalama, destek talebi erişimi, eşzamanlı üstlenme ve bildirim alıcıları                                                                                     |
 | `apps/api/test/files.test.ts`                                           | Dosya okuma yetkisi, tema görseli yükleme yetkisi                                                                                                                                                 |
 | `apps/api/test/database-rules.test.ts`                                  | Etkinlikler arası kayıt bağlanamaması, değişmez tablolar (veritabanı seviyesi)                                                                                                                    |
 
