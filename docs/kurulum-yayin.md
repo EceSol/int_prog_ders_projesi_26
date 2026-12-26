@@ -12,7 +12,7 @@ Bu belge uygulamanın tek bir sunucuda **Docker Compose** ile nasıl yayına al�
 
 > Bu belgedeki komutlar `compose.yaml` ve `env.example` dosyalarına dayanır. Üretim yığını bu belge yazılırken sıfırdan
 > kurulmadı; yalnızca `docker compose config` ile yapılandırmanın geçerli olduğu ve profillerin beklenen servisleri
-> açtığı doğrulandı. Yedekleme bölümü bir **öneridir**, depoda böyle bir betik ya da zamanlanmış iş yoktur.
+> açtığı doğrulandı. Yedek alma ve geri yükleme betikleri ayrı bir Docker projesinde denendi (bölüm 7).
 
 ## 1. Gereksinimler
 
@@ -191,39 +191,35 @@ docker compose up -d
   tarayıcının imzaları güncel tutabilmesi (dışarıya çıkış) gerekir.
 - Durumu görmek: `docker compose logs worker` (tarama işleri), `docker compose ps`.
 
-## 7. Yedekleme ve geri yükleme (ÖNERİ)
+## 7. Yedekleme ve geri yükleme
 
-> Bu bölüm **bir öneridir**: depoda yedekleme betiği, zamanlanmış iş ya da bu komutların denendiğine dair kanıt yoktur.
-> Komutları kendi ortamınızda deneyin; üretimde geri yüklemeyi bir kez prova edin. Yedek dosyaları kişisel veri içerir:
-> depoya koymayın, erişimini kısıtlayın.
-
-İki şeyin yedeği gerekir: **veritabanı** (başvurular, hesaplar, denetim kaydı, iş kuyruğu) ve **`storage` hacmi**
-(transkript, görsel, oyun dosyaları).
+İki şeyin yedeği alınır: **veritabanı** (başvurular, hesaplar, denetim kaydı, iş kuyruğu) ve **`storage` hacmi**
+(transkript, görsel, oyun dosyaları). Betikler `infra/prod` klasöründedir.
 
 ```bash
-# Veritabanı yedeği (infra/prod klasöründe)
-docker compose exec -T postgres pg_dump -U gamejam -d gamejam | gzip > gamejam-$(date +%F).sql.gz
-
-# Dosya hacmi yedeği (hacim adı: <proje adı>_storage = gamejam_storage)
-docker run --rm -v gamejam_storage:/data:ro -v "$PWD":/yedek alpine \
-  tar czf /yedek/storage-$(date +%F).tgz -C /data .
+cd ~/gamejam/infra/prod
+./yedekle.sh                                   # ~/gamejam-yedek/yedek-<zaman>/ oluşur, site açık kalır
+SAKLA=14 ./yedekle.sh /mnt/yedek               # başka klasör, son 14 yedek (varsayılan 7)
+./geri-yukle.sh ~/gamejam-yedek/yedek-<zaman>  # onay ister, site kısa süre kapanır
 ```
 
-Geri yükleme (boş bir veritabanına):
+Her gece 03.00'te kendiliğinden çalışması için `crontab -e` ile şu satır eklenir. Betik zamanlamayı kendisi kurmaz.
 
-```bash
-# Servisleri durdurun, yalnızca postgres açıkken boş veritabanını yeniden oluşturup içeri aktarın
-docker compose stop api worker web
-docker compose exec -T postgres psql -U gamejam -d postgres -c "DROP DATABASE gamejam;" -c "CREATE DATABASE gamejam;"
-gunzip -c gamejam-<tarih>.sql.gz | docker compose exec -T postgres psql -U gamejam -d gamejam
-docker compose up -d
+```
+0 3 * * * $HOME/gamejam/infra/prod/yedekle.sh >> $HOME/gamejam-yedek.log 2>&1
 ```
 
-- Yedek alınan veritabanında `audit_logs` ve diğer değişmez tabloların tetikleyicileri de yedeklenir (dökümde yer alır).
-- Veritabanı yedeği ile `storage` yedeği **aynı anda** alınmalıdır; yoksa veritabanındaki dosya kayıtları ile diskteki
-  içerik uyuşmaz.
-- Yedekleri sunucunun dışında saklayın: sunucu ya da disk kaybında hem uygulama hem yedek gider.
-- Geri yüklemeden sonra `docker compose logs migrate` ile şemanın güncel olduğunu doğrulayın.
+- Önce veritabanı, sonra dosyalar kopyalanır. Arada yüklenen bir dosya yedekte fazladan durabilir, veritabanında kaydı
+  olan dosya eksik kalmaz.
+- Yedek okunabildiği denetlendikten sonra yerine konur, yanına SHA-256 özeti yazılır. Özeti tutmayan yedek geri yüklenmez.
+- Geri yükleme yedeği önce ayrı bir veritabanına açar. Hata olursa çalışan veritabanına dokunulmaz. Eski veritabanı
+  silinmez, `gamejam_onceki_<zaman>` adıyla durur; betik silme komutunu sonunda yazar.
+- Geri yüklenen dosyalar var olanların yanına eklenir. Yedekten sonra yüklenmiş dosyalar diskte kalır, kaydı olmadığı için
+  uygulamada görünmez.
+- Yedek klasörü kişisel veri içerir ve yalnızca sahibine açılır. **Bir kopyasını sunucunun dışında saklayın:** sunucu ya da
+  disk kaybında hem uygulama hem yedek gider. Yedek ayrıca şifrelenmez.
+- Prova 27 Aralık 2026'da örnek veriyle yapıldı: kayıtlar ve bir dosya bozuldu, geri yükleme yaklaşık 10 saniyede ikisini de
+  geri getirdi, API sağlık denetimi geçti. Süre veri büyüdükçe artar.
 
 ## 8. E-posta: üretimde bilinmesi gerekenler
 

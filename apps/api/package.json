@@ -10,6 +10,7 @@
     "start:worker": "node dist/worker.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "perf": "vitest run --config vitest.perf.config.ts",
     "db:generate": "pnpm build && drizzle-kit generate",
     "db:migrate": "pnpm build && node --env-file=../../.env dist/db/migrate.js",
     "db:seed": "pnpm build && node --env-file=../../.env dist/db/seed.js",
