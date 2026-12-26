@@ -1,4 +1,5 @@
 import type { ApplicationStatus, EventStatus, UserStatus } from '@gamejam/shared';
+export { APPLICATION_STATUS_LABELS } from '@gamejam/shared';
 
 export const USER_STATUS_LABELS: Record<UserStatus, string> = {
   pending: 'Etkinleştirme bekliyor',
@@ -10,26 +11,6 @@ export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   draft: 'Taslak',
   published: 'Yayında',
   archived: 'Arşivde',
-};
-
-/** Organizatörün gördüğü durumlar: kısa ve gerçektir. */
-export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
-  draft: 'Taslak',
-  submitted: 'Gönderildi',
-  ineligible: 'Uygun değil',
-  verified: 'Doğrulandı',
-  in_review: 'Değerlendirmede',
-  selected: 'Asil',
-  waitlisted: 'Yedek',
-  rejected: 'Seçilmedi',
-  invited: 'Davet edildi',
-  confirmed: 'Katılım onaylandı',
-  declined: 'Daveti reddetti',
-  expired: 'Davet süresi doldu',
-  quota_filled: 'Kontenjan doldu',
-  withdrawn: 'Geri çekildi',
-  left: 'Ayrıldı',
-  cancelled: 'İptal edildi',
 };
 
 /**
