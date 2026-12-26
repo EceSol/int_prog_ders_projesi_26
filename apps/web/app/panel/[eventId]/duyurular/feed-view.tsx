@@ -1,7 +1,8 @@
 'use client';
 import { EVENT_ROLES, EVENT_ROLE_LABELS, type EventStatus } from '@gamejam/shared';
+import Link from 'next/link';
 import { ActionForm } from '@/components/action-form';
-import { Checkbox, EmptyState, Field, TextArea } from '@/components/ui';
+import { Checkbox, EmptyState, Field, TextArea, textLink } from '@/components/ui';
 import { formatDateTime } from '@/lib/selection';
 import type { Feed } from '@/lib/communication';
 import { EmailTemplateEditor } from './email-template-editor';
@@ -20,6 +21,36 @@ export function FeedView({ feed, eventId, status }: { feed: Feed; eventId: strin
           </p>
         )}
       </div>
+      {feed.support.length > 0 && (
+        <section aria-labelledby="destek-bildirimleri" className="grid gap-3">
+          <h2 id="destek-bildirimleri" className="text-xl font-bold">
+            Destek bildirimleri
+          </h2>
+          {feed.support.map((item) => (
+            <article key={item.id} className="grid gap-2 rounded-control border border-line bg-surface p-4">
+              <h3 className="font-bold">
+                {item.link ? (
+                  <Link href={item.link} className={textLink}>
+                    {item.title}
+                  </Link>
+                ) : (
+                  item.title
+                )}
+              </h3>
+              <p className="text-ink-soft">
+                {formatDateTime(item.createdAt)}
+                {item.readAt && ' · Okundu'}
+              </p>
+              {published && !item.readAt && (
+                <ActionForm
+                  label="Okundu işaretle"
+                  request={() => ({ path: `${path}/notifications/${item.id}/read`, method: 'POST' })}
+                />
+              )}
+            </article>
+          ))}
+        </section>
+      )}
       {feed.manage && published && (
         <details className="pixel-frame bg-surface p-5 [--frame:var(--line)]">
           <summary className="cursor-pointer font-pixel text-xl">Yeni duyuru</summary>
