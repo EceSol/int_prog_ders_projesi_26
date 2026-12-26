@@ -209,6 +209,7 @@ taşır, kişisel veri taşımaz. Yalnızca worker süreci işleri yürütür.
 | `admission.tick`        | Açıklama zamanı gelen sonuçları yayımlar, süresi dolan davetleri kapatır, kesimi geçen yedekleri işler                                    | yok                        | her dakika                  |
 | `invitation.remind`     | Davet süresi dolmadan hatırlatma e-postası (süre uzatıldıysa eski iş etkisiz kalır)                                                       | 3, üstel artan (60 sn'den) | iş başına, ileri tarihli    |
 | `reminders.tick`        | 10 dakikada bir: başvuru, eğitim, teslim ve jüri son tarihinden 24 saat önce bildirim ve e-posta; anahtarlar tekil olduğu için yinelenmez | yok                        |
+| `retention.tick`        | Her gece 04.30: arşivlendikten `RETENTION_DAYS` (365) gün sonra transkript, telefon, serbest yanıtlar ve e-posta kayıtları silinir        | yok                        |
 
 **E-posta kutusu (transactional outbox).** E-postayı doğuran iş kuralı, `email_deliveries` tablosuna bir satır yazar (aynı
 transaction); ardından `email.send` işi bu satırı gönderir. `dedupe_key` tekil olduğundan aynı olay iki e-posta üretmez.

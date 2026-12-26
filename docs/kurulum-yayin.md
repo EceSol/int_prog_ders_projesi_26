@@ -58,7 +58,7 @@ dosyası düzenlenir:
 | `LOG_LEVEL`                   | `info`                                                                    |
 
 Uygulamanın tanıdığı ama compose'un **geçirmediği** değişkenler de vardır: `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
-`GITHUB_API_URL`, `CLAMAV_MAX_SIGNATURE_AGE_HOURS` (varsayılan 48). Bunlar yalnızca `x-app-env` bloğuna eklenirse etkili
+`GITHUB_API_URL`, `RETENTION_DAYS` (varsayılan 365), `CLAMAV_MAX_SIGNATURE_AGE_HOURS` (varsayılan 48). Bunlar yalnızca `x-app-env` bloğuna eklenirse etkili
 olur (`apps/api/src/config/env.ts`).
 
 ## 3. İki yayın modu

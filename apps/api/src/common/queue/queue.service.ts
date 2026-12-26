@@ -8,6 +8,7 @@ import type { Tx } from '../../db/client.js';
 export interface Jobs {
   'announcements.tick': Record<string, never>;
   'reminders.tick': Record<string, never>;
+  'retention.tick': Record<string, never>;
   'email.send': { deliveryId: string };
   'email.close-abandoned': Record<string, never>;
   'file.scan': { fileId: string };
@@ -22,6 +23,7 @@ export type JobName = keyof Jobs;
 const QUEUES: Record<JobName, { retryLimit: number; retryDelay: number; retryBackoff: boolean }> = {
   'announcements.tick': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
   'reminders.tick': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
+  'retention.tick': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
   'email.send': { retryLimit: 6, retryDelay: 30, retryBackoff: true },
   'email.close-abandoned': { retryLimit: 0, retryDelay: 0, retryBackoff: false },
   // Tarayıcı geçici olarak kapalıysa (imza güncellemesi, yeniden başlatma) dosya karantinada bekler, iş yeniden denenir.
