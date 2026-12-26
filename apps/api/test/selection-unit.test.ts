@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CircuitBreaker } from '../src/modules/selection/circuit-breaker.js';
-import { csvCell, neutralizeFormula, toCsv } from '../src/modules/selection/csv.js';
+import { csvCell, neutralizeFormula, toCsv } from '../src/common/csv.js';
 import {
   criterionKey,
   type RankingCandidate,

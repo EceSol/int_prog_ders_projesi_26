@@ -1,12 +1,13 @@
 import {
   attendanceRate,
+  attendanceRateFromCounts,
   type AttendanceSessionInput,
   belowThreshold,
   type ManualAttendanceInput,
   type ScanAttendanceInput,
 } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { AppError, conflict, forbidden, invalidState, notFound } from '../../common/errors/app-error.js';
@@ -33,6 +34,9 @@ import {
 import { QrTokenService } from './qr-token.service.js';
 
 const INVALID_QR = 'Bu QR kodu geçerli değil. Ekrandaki QR kodunu yeniden okut.';
+const finishedAttendance = (now: Date) =>
+  and(ne(trainings.status, 'cancelled'), lte(attendanceSessions.endsAt, now));
+const emptyCounts = () => ({ present: 0, late: 0, excused: 0, absent: 0, missing: 0 });
 
 /**
  * Yoklama (yönerge §08). Oturumlar eğitime bağlıdır. İki yol var ve ikisi aynı tabloya yazar:
@@ -418,6 +422,103 @@ export class AttendanceService {
 
   // ---------------------------------------------------------------- devam oranı
 
+  /** Raporlar için aktif katılımcıların devam özeti. Kişisel alanlar sorgudan dönmez. */
+  async statistics(db: DbOrTx, eventIds: string[], now: Date) {
+    const finished = db.$with('finished_attendance').as(
+      db
+        .select({ id: attendanceSessions.id, eventId: attendanceSessions.eventId })
+        .from(attendanceSessions)
+        .innerJoin(trainings, eq(trainings.id, attendanceSessions.trainingId))
+        .where(and(inArray(attendanceSessions.eventId, eventIds), finishedAttendance(now))),
+    );
+    const sessions = db.$with('finished_counts').as(
+      db
+        .select({ eventId: finished.eventId, total: count().as('session_count') })
+        .from(finished)
+        .groupBy(finished.eventId),
+    );
+    const countStatus = (status: typeof attendanceRecords.$inferSelect.status) =>
+      sql<number>`count(*) filter (where ${attendanceRecords.status} = ${status})::int`.as(status);
+    const records = db.$with('attendance_counts').as(
+      db
+        .select({
+          participantId: attendanceRecords.participantId,
+          present: countStatus('present'),
+          late: countStatus('late'),
+          excused: countStatus('excused'),
+          absent: countStatus('absent'),
+        })
+        .from(attendanceRecords)
+        .innerJoin(finished, eq(finished.id, attendanceRecords.sessionId))
+        .groupBy(attendanceRecords.participantId),
+    );
+    const rows = await db
+      .with(finished, sessions, records)
+      .select({
+        eventId: participants.eventId,
+        threshold: eventSettings.attendanceThreshold,
+        lateCountsAsPercent: eventSettings.lateCountsAsPercent,
+        excusedLeavesDenominator: eventSettings.excusedLeavesDenominator,
+        sessions: sessions.total,
+        present: records.present,
+        late: records.late,
+        excused: records.excused,
+        absent: records.absent,
+      })
+      .from(participants)
+      .innerJoin(eventSettings, eq(eventSettings.eventId, participants.eventId))
+      .leftJoin(sessions, eq(sessions.eventId, participants.eventId))
+      .leftJoin(records, eq(records.participantId, participants.id))
+      .where(and(inArray(participants.eventId, eventIds), eq(participants.status, 'active')));
+
+    const totals = new Map<
+      string,
+      {
+        counts: ReturnType<typeof emptyCounts>;
+        rules: (typeof rows)[number];
+        below: number;
+        participants: number;
+      }
+    >();
+    for (const row of rows) {
+      const present = row.present ?? 0;
+      const late = row.late ?? 0;
+      const excused = row.excused ?? 0;
+      const absent = row.absent ?? 0;
+      const counts = {
+        present,
+        late,
+        excused,
+        absent,
+        missing: (row.sessions ?? 0) - present - late - excused - absent,
+      };
+      const total = totals.get(row.eventId) ?? {
+        counts: emptyCounts(),
+        rules: row,
+        below: 0,
+        participants: 0,
+      };
+      total.participants++;
+      if (belowThreshold(attendanceRateFromCounts(counts, row).rate, row.threshold)) total.below++;
+      total.counts.present += counts.present;
+      total.counts.late += counts.late;
+      total.counts.excused += counts.excused;
+      total.counts.absent += counts.absent;
+      total.counts.missing += counts.missing;
+      totals.set(row.eventId, total);
+    }
+    return new Map(
+      [...totals].map(([id, total]) => [
+        id,
+        {
+          rate: attendanceRateFromCounts(total.counts, total.rules).rate,
+          below: total.below,
+          participants: total.participants,
+        },
+      ]),
+    );
+  }
+
   /** Organizatör: bütün aktif katılımcıların oranı. Eşiğin altındakiler `below` ile işaretlenir. */
   async summary(event: EventContext, db: DbOrTx = this.db) {
     const rules = await this.rules(db, event.id);
@@ -526,13 +627,7 @@ export class AttendanceService {
       })
       .from(attendanceSessions)
       .innerJoin(trainings, eq(trainings.id, attendanceSessions.trainingId))
-      .where(
-        and(
-          eq(attendanceSessions.eventId, eventId),
-          ne(trainings.status, 'cancelled'),
-          lte(attendanceSessions.endsAt, now),
-        ),
-      )
+      .where(and(eq(attendanceSessions.eventId, eventId), finishedAttendance(now)))
       .orderBy(asc(attendanceSessions.startsAt), asc(attendanceSessions.id));
   }
 

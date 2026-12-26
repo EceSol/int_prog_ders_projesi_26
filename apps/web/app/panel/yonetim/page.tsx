@@ -70,9 +70,14 @@ export default async function AdminPage({
       <h1 className="text-3xl font-bold tracking-tight">Yönetim</h1>
       <p className="mt-2 max-w-prose text-ink-soft">Bütün etkinlikler ve yeni etkinlik oluşturma.</p>
 
-      <Link href="/panel/yonetim/kullanicilar" className={textLink + ' mt-4 inline-block'}>
-        Kullanıcı yönetimi
-      </Link>
+      <div className="mt-4 flex flex-wrap gap-4">
+        <Link href="/panel/yonetim/kullanicilar" className={textLink}>
+          Kullanıcı yönetimi
+        </Link>
+        <Link href="/panel/yonetim/raporlar" className={textLink}>
+          Raporlar
+        </Link>
+      </div>
 
       <section aria-labelledby="etkinlikler" className="mt-10">
         <h2 id="etkinlikler" className="text-2xl font-bold">
