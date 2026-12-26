@@ -5,6 +5,7 @@ import { WorkerModule } from './app.module.js';
 import { QueueService } from './common/queue/queue.service.js';
 import { loadEnv } from './config/env.js';
 import { AdmissionService } from './modules/admission/admission.service.js';
+import { AnnouncementsService } from './modules/communication/announcements.service.js';
 import { FilesProcessor } from './modules/files/files.processor.js';
 import { GameBuildService } from './modules/jam/game-build.service.js';
 import { MailProcessor } from './modules/mail/mail.processor.js';
@@ -16,6 +17,8 @@ app.useLogger(logger);
 app.enableShutdownHooks();
 
 const queue = app.get(QueueService);
+const announcements = app.get(AnnouncementsService);
+await queue.schedule('announcements.tick', '* * * * *', () => announcements.tick());
 const mail = app.get(MailProcessor);
 await queue.work('email.send', (data, attempt) => mail.process(data, attempt));
 await queue.schedule('email.close-abandoned', '*/10 * * * *', () => mail.closeAbandoned());

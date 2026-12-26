@@ -1,3 +1,4 @@
+import { ANNOUNCEMENT_EMAIL_SUBJECT_MAX } from '@gamejam/shared';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, isNull, lt, not, or, type SQL, sql } from 'drizzle-orm';
 import { Liquid } from 'liquidjs';
@@ -197,9 +198,18 @@ export class MailProcessor {
       : [];
     // Başvurudaki ad hesaptaki addan önce gelir: başvuru sahibinin hesabında ad henüz olmayabilir.
     const data = { ...delivery.data, name: delivery.data.name || user?.name || '', link };
-    const subject = String(await this.liquid.parseAndRender(template.subject, data));
+    const renderedSubject = String(await this.liquid.parseAndRender(template.subject, data));
+    const lineBreaks =
+      delivery.templateKey === 'announcement' ? /[\r\n\v\f\u0085\u2028\u2029]+/g : /[\r\n]+/g;
+    let subject = renderedSubject.replace(lineBreaks, ' ').trim();
+    if (delivery.templateKey === 'announcement') {
+      const characters = [...subject];
+      if (characters.length > ANNOUNCEMENT_EMAIL_SUBJECT_MAX) {
+        subject = characters.slice(0, ANNOUNCEMENT_EMAIL_SUBJECT_MAX - 1).join('') + '…';
+      }
+    }
     return {
-      subject: subject.replace(/[\r\n]+/g, ' ').trim(),
+      subject,
       text: String(await this.liquid.parseAndRender(template.body, data)),
     };
   }

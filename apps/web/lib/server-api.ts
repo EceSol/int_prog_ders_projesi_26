@@ -15,6 +15,15 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { API_URL } from './config';
+import type { Certificate, Feed, Registry, Verification, PublicNotice } from './communication';
+import type {
+  AwardsOverview,
+  Ballot,
+  EvaluationDetail,
+  JuryOverview,
+  MyEvaluation,
+  PublicAwards,
+} from './jury';
 import type {
   ApplicationEvaluations,
   AssignmentDetail,
@@ -111,12 +120,35 @@ async function getOrNotFound<T>(path: string): Promise<T> {
 }
 
 const selectionPath = (eventId: string, rest: string) => `/events/${encodeURIComponent(eventId)}${rest}`;
+export const getFeed = (id: string) => getOrNotFound<Feed>(selectionPath(id, '/announcements'));
+export const getNotices = (slug: string) =>
+  getOrNotFound<PublicNotice[]>(`/public/events/${encodeURIComponent(slug)}/announcements`);
+export const getRegistry = (id: string) => getOrNotFound<Registry>(selectionPath(id, '/certificates'));
+export const getMyCertificates = () => getOrNotFound<Certificate[]>('/certificates/mine');
+export async function verifyCertificate(serial: string) {
+  const response = await get(`/certificates/verify/${encodeURIComponent(serial)}`);
+  return response.status === 404 ? null : read<Verification>(response);
+}
 
 export const getSelectionOverview = (eventId: string) =>
   getOrNotFound<SelectionOverview>(selectionPath(eventId, '/selection/overview'));
 
-export const listCriteriaSets = (eventId: string) =>
-  getOrNotFound<CriteriaSetView[]>(selectionPath(eventId, '/criteria-sets'));
+export const listCriteriaSets = (eventId: string, jury = false) =>
+  getOrNotFound<CriteriaSetView[]>(selectionPath(eventId, jury ? '/jury/criteria-sets' : '/criteria-sets'));
+
+export const getJuryOverview = (id: string) =>
+  getOrNotFound<JuryOverview>(selectionPath(id, '/jury/overview'));
+export const getAwards = (id: string) => getOrNotFound<AwardsOverview>(selectionPath(id, '/awards/overview'));
+export const getMyEvaluations = (id: string) =>
+  getOrNotFound<{ items: (MyEvaluation & { versionNumber: number })[] }>(selectionPath(id, '/jury/mine'));
+export const getEvaluation = (id: string, evaluationId: string) =>
+  getOrNotFound<EvaluationDetail>(selectionPath(id, `/jury/mine/${encodeURIComponent(evaluationId)}`));
+export const getPublicAwards = (slug: string) =>
+  getOrNotFound<PublicAwards>(`/public/events/${encodeURIComponent(slug)}/awards`);
+export async function getBallot(slug: string) {
+  const response = await get(`/voting/${encodeURIComponent(slug)}`);
+  return MISSING.includes(response.status) ? null : read<Ballot>(response);
+}
 
 export const listMyAssignments = (eventId: string) =>
   getOrNotFound<MyAssignments>(selectionPath(eventId, '/assignments/mine'));
@@ -824,6 +856,20 @@ export const getJamOverview = cache(async (eventId: string): Promise<JamOverview
   if (MISSING.includes(response.status)) return null;
   return read<JamOverview>(response);
 });
+
+export interface JamTheme {
+  now: string;
+  revealAt: string | null;
+  revealed: boolean;
+  themeTitle: string | null;
+  themeDescription: string | null;
+}
+
+export async function getJamTheme(eventId: string): Promise<JamTheme | null> {
+  const response = await get(`/events/${encodeURIComponent(eventId)}/jam/theme`);
+  if (MISSING.includes(response.status)) return null;
+  return read<JamTheme>(response);
+}
 
 export type SubmissionState = 'submitted' | 'waiting' | 'late';
 export type GameStatus = 'draft' | 'published' | 'unpublished';

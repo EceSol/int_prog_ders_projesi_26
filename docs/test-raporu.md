@@ -1,9 +1,79 @@
 # Test raporu
 
-Bu rapor depodaki testlerin ne kapsadığını ve **15 Aralık 2026'da bu çalışma ağacında gerçekten çalıştırılan** testlerin
-sonucunu verir. Sayılar bir çalıştırmanın çıktısıdır; kodun gelecekteki hali için garanti değildir.
+Bu rapor yerel testlerin kapsamını ve her çalıştırmanın tarihli sonuçlarını gösterir.
+15 Aralık tarihli ayrıntılı döküm, sonraki eklemelerden önceki sürüme aittir.
 
-## 1. Sonuç özeti
+## 17 Aralık 2026 · Yarışma teması ve duyuru e-postası
+
+**698/698 test geçti.** Ortak pakette 96, API'de 590 ve Chrome'da 12 test çalıştı.
+Üretim derlemesi, tip kontrolü ve ESLint geçti. Üretim bağımlılıklarında `pnpm audit` bilinen açık bildirmedi.
+
+- `jam-theme.test.ts` aynı katılımcının açıklanma anından önceki ve sonraki yanıtlarını gerçek PostgreSQL
+  saatine göre kontrol eder. Başlık ve açıklama denetim kaydında yer almaz. `jam-tema.spec.ts` yeni bir
+  taslak etkinlikte temayı panelden kaydeder ve sayfa yenilendikten sonra üç alanı yeniden okur.
+- `announcement-template.test.ts` rol ve etkinlik sınırlarını, şablon kurallarını ve gönderimde kullanılan
+  metni denetler. `duyuru.spec.ts` organizatörün kaydettiği değişikliklerin kalıcı olduğunu,
+  varsayılana dönüşü ve jüriye düzenleyicinin gösterilmediğini doğrular.
+
+Son incelemede e-posta konusunun değişkenler yerleştirildikten sonra da kısaltılması ve açık sekmenin
+tema takvimindeki değişiklikleri algılaması sağlandı. Üretim derlemesi, etkilenen 20 API testi ve iki
+kalıcı Chrome testi tekrar geçti. Ek bir yerel Chrome denemesinde katılımcı ekranı açıkken tema
+planlandı ve saati öne çekildi. Sekmeye dönüşü taklit eden olayın ardından geri sayım güncellendi.
+Tema, sayaç bittikten sonra elle yenileme gerektirmeden göründü. Ek deneme 698 teste dahil değildir.
+
+### Kabul senaryoları
+
+Tablodaki adlar `apps/api/test/` altındaki `.test.ts` dosyalarına karşılık gelir.
+Bir senaryo birden fazla test içerebilir. Bu kontroller canlı ortamın kurulumunu veya yük altında çalışmasını kapsamaz.
+
+| No    | Denetlenen davranış                                                                                              | Test dosyaları                                            |
+| ----- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 01    | Aynı etkinliğe mükerrer başvuru engellenir.                                                                      | `applications`                                            |
+| 02    | Son yer için eşzamanlı iki davetten yalnızca biri kontenjan ayırır.                                              | `admission`                                               |
+| 03    | Önceki yıldan gelen ret, başvuru geçmişine göre tanınır.                                                         | `selection-previous-rejection`                            |
+| 04–05 | E-posta hatasında kayıt korunur. Gönderim yeniden denenebilir ve tek kullanımlık bağlantı ikinci kez çalışmaz.   | `admission`, `mail`, `one-time-links`                     |
+| 06–07 | Başkasının transkripti ve yetkisiz etkinlik verileri korunur.                                                    | `files`, `event-access`, `applications-review`            |
+| 08–09 | Süresi geçmiş QR kodu ve mükerrer yoklama reddedilir.                                                            | `attendance`                                              |
+| 10    | Yetersiz kadroda tutarsız takım dağıtımı yapılmaz.                                                               | `teams`                                                   |
+| 11    | Katılımcı yarışma temasını açıklanma anından önce okuyamaz.                                                      | `jam-theme`                                               |
+| 12–13 | Ayrılan üyenin yazma yetkisi kalkar ve süre dolunca teslim kapanır.                                              | `teams`, `jam`                                            |
+| 14–15 | Jüri başka üyenin puanını değiştiremez. Geçersiz ölçüt ağırlıkları reddedilir.                                   | `jury-evaluations`, `jury-criteria`, `selection-criteria` |
+| 16–18 | Onaylı hakediş korunur, düzeltme kayda girer ve eğitmen yalnızca kendi tutarını görür.                           | `earnings`                                                |
+| 19    | İzinsiz dosyalar ve tarayıcının zararlı olarak işaretlediği içerikler reddedilir. Tarayıcı testte taklit edilir. | `files`                                                   |
+| 20    | Görsel temanın yeni sürümü önceki sürümü değiştirmez.                                                            | `events`                                                  |
+| 21    | GitHub kesintisi benzetiminde değerlendirme sürdürülebilir.                                                      | `selection-github`                                        |
+| 22    | İptal edilen belge geçersiz görünür.                                                                             | `communication`                                           |
+| 23    | HTML5 oyun arşivleri ve oyunun yalıtılmış sunumu kontrol edilir.                                                 | `game-archive`, `jam`                                     |
+| 24    | Aynı hesaptan eşzamanlı iki oydan yalnızca biri sayılır.                                                         | `jury-awards`                                             |
+
+## 17 Aralık 2026 · Duyurular ve belgeler
+
+96 ortak paket ve 585 API testi geçti. `apps/api/test/communication.test.ts` içindeki beş test duyuru
+hedeflerini, zamanlamayı, kişisel okunma durumunu, gönderim öncesi rol kontrolünü ve belge koşullarını kapsar.
+Kabul testi 22'de belge iptal edilince herkese açık doğrulama geçersiz durumu döndürür. Belge sahibinin
+geçmişi korunur, yeni PDF indirilemez ve aynı kişi için otomatik üretim tekrarlanamaz.
+
+11 Chrome testi geçti. Yeni `e2e/duyuru.spec.ts` testi özel duyurunun herkese açık sayfada görünmediğini,
+jürinin duyuruyu okuyabildiğini ve 360 piksel genişlikte yatay taşma olmadığını kontrol eder.
+Kalıcı testlerin toplamı **692/692**. Ek yerel belge denemesinde giriş hız sınırına ulaşıldı.
+Bekleme süresinden sonra ayrı çalıştırılan denemede mükerrer belge oluşmadı. PDF indirildi, Türkçe karakterler ve
+tek sayfalık görünüm kontrol edildi. İptalden sonra aynı doğrulama bağlantısı geçersiz durumunu gösterdi.
+
+## 16 Aralık 2026 · Jüri ve ödül akışı
+
+Son koşuda 96 ortak paket testi, 580 API testi ve 10 tarayıcı testi geçti. Toplam **686/686**.
+Üretim derlemesi, TypeScript, ESLint ve Prettier kontrolleri de geçti.
+
+Jüri ölçütleri, atamalar, puanlama, sıralama ve ödüller için `apps/api/test/jury-*.test.ts` dosyalarında 54 test var.
+Kabul testi 14, bir jüri üyesinin başka bir üyenin puanına erişemediğini ve gönderilmiş puanların kilitlendiğini denetler.
+Oylama testleri aynı hesaptan eşzamanlı oyları, çıkar çatışmasını, kapanışı ve açıklama öncesi gizliliği de kapsar.
+
+Chrome'da 10 uçtan uca test geçti. Yeni `e2e/juri.spec.ts` testleri jüri üyesinin kendi ekranına yönlendirilmesini,
+360 piksel genişlikte sayfayı ve organizatörün ölçüt, ödül ve galeri bağlantılarını kontrol eder.
+Ek olarak geçici bir yerel veritabanında örnek oyunla ölçüt oluşturma, otomatik atama, taslak kaydetme,
+puan gönderme, halk oyu kullanma ve kazananı açıklama akışı denendi. Bu deneme 10 teste dahil değildir.
+
+## 1. 15 Aralık 2026 koşusunun özeti
 
 | Katman                           | Araç                | Dosya | Test | Geçen | Başarısız | Atlanan | Süre   |
 | -------------------------------- | ------------------- | ----: | ---: | ----: | --------: | ------: | ------ |
@@ -157,18 +227,18 @@ sonrakiler çalışmaz. CI'ın GitHub üzerindeki geçmiş koşuları bu rapor i
 
 ## 7. Kapsam boşlukları ve dikkat edilecekler
 
-- **Web arayüzü için birim ya da bileşen testi yoktur.** Arayüz yalnızca bölüm 5'teki 8 uçtan uca test ile sınanır ve bunlar
-  yalnızca hesap açma/giriş/parola yenileme, ana sayfa ve tema akışlarını kapsar. Panel ekranları (başvuru inceleme, seçim,
-  takım, yoklama, hakediş, oyun yükleme) tarayıcıda otomatik sınanmaz; bunların arkasındaki API uçları ise bölüm 4'te sınanır.
+- **Web arayüzü için birim ya da bileşen testi yoktur.** Bölüm 5'teki ilk sekiz tarayıcı testine sonraki
+  çalıştırmalarda panel testleri eklendi. Başvuru inceleme, seçim, takım, yoklama, hakediş ve oyun yükleme
+  ekranları için tarayıcı testleri hâlâ eksik.
 - **Menüde görünme yetki değildir ve test edilmez.** `apps/web/lib/event-nav.ts` yalnızca kullanıcıya gösterilen menüyü
   belirler; gerçek yetki API'dedir (bkz. `docs/yetki-matrisi.md`). Hangi rolün hangi menüyü gördüğünü sınayan test yok.
 - **Gerçek ClamAV, gerçek SMTP ve gerçek GitHub ile test yok.** Üçü de testlerde sahte sunucu ya da sahte nesneyle
   değiştirilir. Bu yüzden üretimde `STARTTLS` zorunluluğu ile Mailpit'in
   uyuşmaması testlerle yakalanmadı (elle denenerek bulundu, `SMTP_REQUIRE_TLS` ile düzeltildi): SMTP testi hata
   **sınıflandırmasını** sınar, bir Mailpit'e gerçek bağlantıyı değil.
-- **Şemada olup kodu olmayan tablolar** (jüri değerlendirmesi, ödüller, halk oylaması, duyuru, bildirim, sertifika, takım
+- **Şemada olup kodu olmayan tablolar** (takım
   görevi, geliştirme günlüğü, destek talebi) için test yoktur; çünkü özellik yoktur.
-- **"Kabul testi NN" numaraları:** test adlarında şu numaralar geçer: 01, 02, 04, 05, 06, 07, 08, 09, 10, 12, 13, 15, 16,
+- **15 Aralık koşusundaki "Kabul testi NN" numaraları:** test adlarında şu numaralar geçer: 01, 02, 04, 05, 06, 07, 08, 09, 10, 12, 13, 15, 16,
   17, 18, 19, 20, 23 (21 numara yalnızca kod yorumlarında). 03, 11, 14 ve 22 numaralı kabul senaryolarının adı bu testlerde
   geçmez. Numaraların kaynağı olan proje yönergesi bu depoda bulunmadığı için bu senaryoların başka adlarla sınanıp
   sınanmadığı buradan doğrulanamaz.

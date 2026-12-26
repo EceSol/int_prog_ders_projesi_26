@@ -20,7 +20,7 @@ import { effectiveDeadline, findActiveTeam, jamPhase, loadJam } from './jam-rule
 
 type Game = typeof games.$inferSelect;
 
-/** Takımın, organizatörün ve (ileride) jürinin gördüğü oyun kaydı. Herkese açık görünüm ayrıdır. */
+/** Takım ve organizatörün oyun kaydı. Jüriye atanan sürüm ve herkese açık görünüm ayrı okunur. */
 export async function gameView(db: DbOrTx, game: Game) {
   const [screenshots, versions, members] = await Promise.all([
     db

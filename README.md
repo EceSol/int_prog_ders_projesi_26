@@ -13,12 +13,47 @@ Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
 4. **Kabul:** sonuç açıklama, davet ve yanıt süresi, yedek listesi, katılımdan ayrılma.
 5. **Eğitim:** eğitim programı, eğitmen ataması, materyal, soru-cevap, geri bildirim, QR ve elle yoklama, devam özeti.
 6. **Hakediş:** ücret tarifesi, onay, düzeltme, ödeme işareti, CSV dışa aktarma.
-7. **Jam:** yaratıcı girdilerle takım dağıtımı, takım çalışma alanı, süre uzatma, oyun teslimi, HTML5 oyunun yalıtılmış
+7. **Jam:** zamanlı yarışma teması, yaratıcı girdilerle takım dağıtımı, takım çalışma alanı, süre uzatma, oyun teslimi, HTML5 oyunun yalıtılmış
    oynatılması, herkese açık oyun galerisi.
-8. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
+8. **Değerlendirme ve ödüller.** Organizatör oyunlara jüri atar, sıralamayı izler ve kazananları açıklar.
+   Jüri üyeleri kesin oyun sürümünü etkin ölçütlerle puanlar. Tam oturum açmış kullanıcılar kategoride bir oy kullanabilir.
+9. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
 
-**Henüz yok:** jüri değerlendirmesi ve halk oylaması, ödüller, duyurular, bildirimler, katılım belgesi. Bunların tabloları
-şemada var ama kodu yok; `jury` rolü tanımlı ama işlevsizdir. Ayrıntı: [Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md).
+### Yarışma teması
+
+Organizatör **Jam ve teslim** bölümünde takvimi girdikten sonra tema başlığını, açıklamasını ve
+İstanbul saatiyle açıklanma zamanını kaydeder. Katılımcıya önce geri sayım gösterilir.
+Sayaç bittiğinde sayfa temayı sunucudan alır. Sunucu açıklanma anını veritabanı saatine göre denetler.
+Henüz açıklanmamış temanın saati değişirse açık katılımcı ekranı bunu dakikada bir ve sekmeye geri
+dönüldüğünde kontrol eder. Açıklanan temanın metni düzeltilebilir, açıklanma zamanı sabit kalır.
+
+### Duyuru ve belge işlemleri
+
+- **Etkinlik → Duyurular** bölümünde organizatör hedef rolleri seçer. Metin hemen yayımlanabilir veya
+  İstanbul saatiyle planlanabilir. Planlı duyuruları worker her dakika denetler. E-posta ve etkinliğin herkese açık
+  sayfasında gösterim ayrı seçeneklerdir. Okundu bilgisi her alıcı için ayrı saklanır.
+- **Duyuru e-posta şablonu** bölümünde konu ve metin etkinliğe özel kaydedilebilir. Gönderim anında
+  `{{ name }}`, `{{ eventName }}`, `{{ title }}`, `{{ body }}` ve `{{ url }}` alanları doldurulur.
+  Değişkenler doldurulduktan sonra konu 200 karakteri aşarsa sonuna üç nokta eklenerek kısaltılır.
+  **Varsayılana dön** yalnızca bu etkinliğin duyuru şablonunu siler.
+- **Etkinlik → Belge yönetimi** bölümünde katılım, eğitmen, yardımcı eğitmen, jüri ve ödül için sürümlü şablonlar
+  oluşturulur. Organizatör **Uygun kişilere belge ver** düğmesiyle dağıtımı başlatır. Sistem uygun kişileri seçer.
+  Aynı işlem tekrarlandığında daha önce verilen veya iptal edilen belge çoğalmaz.
+- **Panel → Belgelerim** bölümünde kişi geçerli PDF'lerini indirebilir ve iptal edilenleri geçmişte görebilir.
+  Belgedeki bağlantı `/belge/[kod]` üzerinden oturumsuz doğrulama yapar. Doğrulama ekranı yalnızca adın baş
+  harflerini, etkinliği, belge türünü, tarihleri ve durumu gösterir.
+
+[Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md)
+
+### Jüri ve oylama nasıl denenir?
+
+1. Örnek etkinlikte `organizator@ornek.test` ile **Değerlendirme → Ölçütler** bölümünden ağırlıkları toplamı 100 olan bir sürümü etkinleştir.
+2. Kesinleşmiş, hazır bir oyun varsa **Atamalar ve sıralama** bölümünden jüri ata. Örnek veride oyun yoksa önce takımın teslim yapması gerekir.
+3. `juri@ornek.test` ile **Değerlendirme → Puanlama** ekranından taslağı kaydet ve tamamladığında gönder.
+4. Organizatör olarak **Ayarlar → Kurallar** bölümünde oylama aralığını belirle. **Ödüller** bölümünden halk kategorisi oluştur.
+   Oy vermek için etkinliğin **Oyunlar ve sonuçlar** bağlantısına git. Yalnızca yayımlanmış oyunlar oylamaya girer.
+5. Halk oylaması kapandıktan sonra kazananları kaydet. Sonuçları hemen açıkla ya da İstanbul saatine göre planla.
+   Açıklama geri alınamaz ve puanlamayı kapatır.
 
 ## Teknolojiler
 
@@ -100,8 +135,8 @@ pnpm build
 pnpm --filter @gamejam/web e2e
 ```
 
-Uçtan uca testler derlenmiş uygulamayı gerçek tarayıcıda (Chrome) açar, e-postaları Mailpit'ten okur, her ekranda
-erişilebilirlik taraması (WCAG 2.2 AA) yapar. Çalıştırma, sonuçlar ve kapsam boşlukları: [Test raporu](docs/test-raporu.md).
+Uçtan uca testler derlenmiş uygulamayı Chrome'da açar, e-postaları Mailpit'ten okur ve belirli ekranlarda
+erişilebilirlik taraması (WCAG 2.2 AA) yapar. Ayrıntılar [test raporunda](docs/test-raporu.md) yer alır.
 
 ## Yayına alma
 

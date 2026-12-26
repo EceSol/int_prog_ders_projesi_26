@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { blankToNull, blankToUndefined, httpsUrlSchema, idSchema, reasonSchema } from './common.js';
+import {
+  blankToNull,
+  blankToUndefined,
+  hasNoNul,
+  httpsUrlSchema,
+  idSchema,
+  NUL_MESSAGE,
+  reasonSchema,
+} from './common.js';
 import { dateTimeSchema } from './event-time.js';
 
 /** Bir oyuna en fazla kaç ekran görüntüsü eklenir. */
@@ -25,6 +33,13 @@ export const updateJamScheduleSchema = z
     message: 'Teslim son tarihi başlangıçtan sonra olmalı',
   });
 export type UpdateJamScheduleInput = z.infer<typeof updateJamScheduleSchema>;
+
+export const updateJamThemeSchema = z.object({
+  themeTitle: z.string().trim().min(1, 'Tema başlığını yaz').max(100).refine(hasNoNul, NUL_MESSAGE),
+  themeDescription: z.string().trim().max(4000).refine(hasNoNul, NUL_MESSAGE),
+  revealAt: dateTimeSchema,
+});
+export type UpdateJamThemeInput = z.infer<typeof updateJamThemeSchema>;
 
 /** Süre uzatma: takım boş bırakılırsa bütün takımlara uygulanır. */
 export const createDeadlineExtensionSchema = z.object({

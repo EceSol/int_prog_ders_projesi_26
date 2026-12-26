@@ -22,6 +22,8 @@ import { EventsModule } from './modules/events/events.module.js';
 import { FilesModule } from './modules/files/files.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { JamModule } from './modules/jam/jam.module.js';
+import { JuryModule } from './modules/jury/jury.module.js';
+import { AnnouncementsModule, CertificatesModule } from './modules/communication/communication.module.js';
 import { MailModule } from './modules/mail/mail.module.js';
 import { TrainingModule } from './modules/training/training.module.js';
 import { SelectionModule } from './modules/selection/selection.module.js';
@@ -66,6 +68,7 @@ const core = (env: Env) => [
   MailModule,
   FilesModule,
   AdmissionModule,
+  AnnouncementsModule,
   JamModule,
 ];
 
@@ -81,6 +84,8 @@ export class AppModule {
         ApplicationsModule,
         EventsModule,
         SelectionModule,
+        JuryModule,
+        CertificatesModule,
         TrainingModule,
         AttendanceModule,
         EarningsModule,

@@ -35,6 +35,11 @@ export default async function PanelPage() {
   return (
     <>
       <h1 className="text-3xl font-bold tracking-tight">Etkinliklerim</h1>
+      <p className="mt-3">
+        <Link className={textLink} href="/panel/belgelerim">
+          Belgelerim →
+        </Link>
+      </p>
       {me.isAdmin && (
         <p className="mt-2 text-ink-soft">Sistem yöneticisisin; bütün etkinliklere erişebilirsin.</p>
       )}

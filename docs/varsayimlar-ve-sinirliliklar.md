@@ -12,25 +12,23 @@ Aşağıdaki özelliklerin tabloları veritabanında oluşturuluyor (`docs/er-di
 `packages/shared` içinde tanımlı; ancak **ne API ucu, ne iş mantığı, ne de ekranı var.** `apps/api/src` ve `apps/web`
 içinde bu tablolara başvuran hiçbir satır bulunmuyor (arama ile doğrulandı). Yani bunlar **uygulanmadı**:
 
-| Özellik                                                   | Şemada ne var                                                                                             |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| **Jüri değerlendirmesi**                                  | `jury_evaluations`, `jury_scores`; `criteria_sets.kind = 'jury'` değeri; `event_settings.jury_results_at` |
-| **Halk oylaması**                                         | `public_votes`; `event_settings.voting_starts_at`, `voting_ends_at`                                       |
-| **Ödüller**                                               | `award_categories`, `awards`                                                                              |
-| **Duyurular**                                             | `announcements`                                                                                           |
-| **Uygulama içi bildirimler**                              | `notifications`                                                                                           |
-| **Katılım belgesi / sertifika**                           | `certificate_templates`, `certificates`; `FILE_PURPOSES` içinde `certificate`                             |
-| **Takım görev panosu, geliştirme günlüğü, destek talebi** | `team_tasks`, `devlogs`, `support_tickets`                                                                |
+| Özellik                                                   | Şemada ne var                              |
+| --------------------------------------------------------- | ------------------------------------------ |
+| **Takım görev panosu, geliştirme günlüğü, destek talebi** | `team_tasks`, `devlogs`, `support_tickets` |
 
-Sonuçları:
+Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oynatma yalnızca organizatörün yayımladığı sürüm için açıktır. Halk oylamasında tam oturum gerekir. Her hesap kategori başına bir oy kullanabilir. IP başına istek sınırı vardır, Turnstile doğrulaması yoktur.
 
-- **Jüri rolü işlevsizdir.** `jury` rolü tanımlı ve etkinliğe atanabilir, ama bu rolün erişebildiği tek uç
-  `GET /api/events/:eventId` (panel çerçevesi). Jüriye özel bir ekran ya da uç yoktur. Ölçüt setleri yalnızca
-  `selection` türünde oluşturulur.
-- Oyunların jüri tarafından puanlanması, halk oylaması, ödül ilanı ve katılım belgesi üretimi **bu sürümde yoktur.**
-  Jam sonrası akış, oyunun organizatör tarafından herkese açık galeride yayımlanmasıyla biter.
-- `games-read.service.ts` içindeki "ve (ileride) jürinin gördüğü oyun kaydı" yorumu bu planın izidir; kod henüz jüriye
-  oyun göstermez.
+### Duyuru ve belge sınırları
+
+- Planlı duyuru yayını için worker çalışmalıdır. Gönderim sırasındaki etkin roller esas alınır.
+  Otomatik hatırlatmalar bütün aşamaları kapsamıyor. Duyuru e-postasında gönderim anındaki şablon kullanılır.
+- Belge dağıtımını organizatör başlatır. Sıfır devam eşiğinde aktif katılım yeterlidir.
+  Pozitif eşikte tamamlanmış oturumlara ait hesaplanabilir devam oranı gerekir.
+  Eğitmen, yardımcı ve jüri için aktif hesap ve ilgili rol aranır. Ödül için sonuç açıklandıktan sonra
+  kazanan takımın halen aktif üyeleri seçilir.
+- PDF her indirmede kişinin kayıtlı adı, ilgili şablon sürümü ve güncel etkinlik adıyla hazırlanır.
+  İptal, önceden indirilmiş kopyaları geri alamaz. Güncel durum belgedeki bağlantıdan kontrol edilir.
+  Arşivde yeni belge düzenlenemez ve belge iptal edilemez.
 
 ### 1.2 Arayüzü ya da ucu eksik olanlar
 
@@ -41,7 +39,7 @@ Sonuçları:
 | **Parola değiştirme ekranı**              | `POST /api/auth/change-password` ucu açık; web'de ekran yok. Yalnızca "parolamı unuttum" akışı var                                                                   |
 | **Tema görseli yükleme (logo, kapak)**    | `POST /api/events/:eventId/files/theme-image` var; tema ekranı yalnızca renk ve yazı tipini düzenler ("Logo ve kapak görseli şimdilik eklenemez" yazar)              |
 | **Sponsor logosu yükleme**                | `FILE_PURPOSES` içinde `sponsor_logo` var ama yükleme kuralı (`FILE_RULES`) yok; `sponsors.logo_file_id` hiçbir yerde doldurulmuyor                                  |
-| **E-posta şablonu düzenleme**             | Şablonlar kodda ve `email_templates` tablosunda; düzenleyen bir uç yok                                                                                               |
+| **Diğer e-posta şablonları**              | Panelden yalnızca etkinliğin duyuru e-postası düzenlenebilir. Hesap ve davet e-postaları için düzenleme ekranı yok.                                                  |
 | **E-posta gönderim durumu ekranı**        | Durum yalnızca veritabanında (`email_deliveries`); genel bir liste ekranı yok                                                                                        |
 | **Oturum listesi/uzaktan çıkış ekranı**   | Better Auth uçları (`list-sessions`, `revoke-session`...) izin listesinde; web'de ekran yok                                                                          |
 | **Çok dilli arayüz**                      | Bütün metinler Türkçe; çeviri altyapısı yok                                                                                                                          |
@@ -115,11 +113,10 @@ düzeltilmedi (yalnızca belge yazıldı); kod sahibi karar vermeli.
 | 2   | `apps/web/app/panel/[eventId]/ayarlar/tema/theme-editor.tsx`: "Dosya yükleme henüz yok"                                           | Tema görseli yükleme API'si var (`POST .../files/theme-image`, testli); yalnızca arayüzü yok. Yorum "ucu yok" izlenimi veriyor                                    |
 | 3   | `apps/api/src/modules/selection/assignments.service.ts` (~218. satır): "Transkript bağlantısı yok (dosya modülü sonra eklenecek)" | Dosya modülü artık var. Değerlendirici görünümünde transkript bağlantısı olmaması bilinçli (kör değerlendirme) mi yoksa unutulmuş mu, kod tek başına belirlemiyor |
 | 4   | `apps/api/src/modules/training/trainings.service.ts`: "Önce Ekip bölümünden rol ver"                                              | Web menüsünde "Ekip" bölümü yok (`web/lib/event-nav.ts`); rol verme yalnızca API ile yapılabiliyor                                                                |
-| 5   | `apps/api/src/modules/jam/games-read.service.ts`: "(ileride) jürinin gördüğü oyun kaydı"                                          | Jüri özelliği uygulanmadı (bölüm 1.1)                                                                                                                             |
 | 6   | `apps/api/src/modules/files/file-storage.ts`: Windows ayarı için "README, kurulum"                                                | Eski README'de böyle bir bölüm yoktu                                                                                                                              |
 | 7   | Eski README: "Geliştirme sürüyor. Şu an hazır olan: veritabanı şeması, giriş ve oturum, ..."                                      | Kod bu listenin çok ilerisinde (başvuru, seçim, kabul, eğitim, yoklama, hakediş, takım, jam, oyun yayını); yeni README'de düzeltildi                              |
 | 8   | `FILE_PURPOSES` içinde `sponsor_logo` ve `certificate`                                                                            | Yükleme kuralı yok; bu amaçlarla dosya yüklenemez                                                                                                                 |
-| 9   | Şemada 12 tablo ve bazı sabitler (bölüm 1.1)                                                                                      | Hiçbir kod kullanmıyor                                                                                                                                            |
+| 9   | Şemada 3 tablo ve bazı sabitler (bölüm 1.1)                                                                                       | Hiçbir kod kullanmıyor                                                                                                                                            |
 
 ## 5. Bu belge setinde doğrulanmayanlar
 

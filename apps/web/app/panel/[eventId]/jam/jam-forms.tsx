@@ -1,11 +1,68 @@
 'use client';
 
-import { createDeadlineExtensionSchema, updateJamScheduleSchema } from '@gamejam/shared';
+import {
+  createDeadlineExtensionSchema,
+  updateJamScheduleSchema,
+  updateJamThemeSchema,
+} from '@gamejam/shared';
 import { DateTimeField } from '@/components/form-parts';
 import { SaveForm } from '@/components/save-form';
 import { Field, Select, TextArea } from '@/components/ui';
 import { api } from '@/lib/api';
-import type { JamOverview } from '@/lib/server-api';
+import type { JamOverview, JamTheme } from '@/lib/server-api';
+
+export function ThemeForm({
+  eventId,
+  theme,
+  readOnly,
+}: {
+  eventId: string;
+  theme: JamTheme;
+  readOnly: boolean;
+}) {
+  const revealAt = theme.themeTitle || (theme.revealAt && theme.revealAt > theme.now) ? theme.revealAt : null;
+  return (
+    <SaveForm
+      schema={updateJamThemeSchema}
+      readOnly={readOnly}
+      resetKey={JSON.stringify([revealAt, theme.themeTitle, theme.themeDescription])}
+      submitLabel="Yarışma temasını kaydet"
+      send={(body) => api(`/events/${eventId}/jam/theme`, { method: 'PUT', body })}
+    >
+      {(errors) => (
+        <>
+          <Field
+            name="themeTitle"
+            label="Tema başlığı"
+            defaultValue={theme.themeTitle ?? ''}
+            maxLength={100}
+            error={errors.themeTitle}
+          />
+          <TextArea
+            name="themeDescription"
+            label="Tema açıklaması"
+            defaultValue={theme.themeDescription ?? ''}
+            maxLength={4000}
+            rows={4}
+            error={errors.themeDescription}
+          />
+          <DateTimeField
+            name="revealAt"
+            label="Açıklanma zamanı"
+            hint={
+              theme.revealed
+                ? 'İstanbul saati. Tema açıklandı.'
+                : 'İstanbul saati. Katılımcılar temayı bu anda görmeye başlar.'
+            }
+            value={revealAt}
+            readOnly={theme.revealed}
+            error={errors.revealAt}
+          />
+        </>
+      )}
+    </SaveForm>
+  );
+}
 
 /** Başlangıç, teslim son tarihi ve kurallar. Mevcut son tarihi değiştirmek gerekçe ister. */
 export function ScheduleForm({
