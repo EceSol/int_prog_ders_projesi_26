@@ -903,6 +903,10 @@ export interface JamSubmissions {
     teamId: string;
     number: number;
     name: string;
+    repositoryUrl: string | null;
+    tasks: { done: number; total: number };
+    latestDevlogAt: string | null;
+    openTickets: number;
     deadline: string | null;
     extended: boolean;
     state: SubmissionState;

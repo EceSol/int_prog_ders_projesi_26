@@ -19,6 +19,7 @@ import {
   awards,
   categoryQuotas,
   departments,
+  devlogs,
   eventArchives,
   eventRoles,
   events,
@@ -35,9 +36,11 @@ import {
   participants,
   sponsors,
   storageUsage,
+  supportTickets,
   teamGenerations,
   teamMembers,
   teams,
+  teamTasks,
   themeVersions,
   trainings,
   trainingStaff,
@@ -521,16 +524,71 @@ async function createTeamsAndGames(
       })
       .returning({ id: teams.id });
     const members = grouped[index]!;
-    await tx.insert(teamMembers).values(
-      members.map(({ category, participantId }) => ({
-        eventId,
-        teamId: team!.id,
-        category,
-        participantId,
-        joinedAt: afterHours(start, -12),
-        duty: category === 'programmer' ? 'Programlama' : 'Oyun tasarımı',
-      })),
-    );
+    const memberRows = await tx
+      .insert(teamMembers)
+      .values(
+        members.map(({ category, participantId }) => ({
+          eventId,
+          teamId: team!.id,
+          category,
+          participantId,
+          joinedAt: afterHours(start, -12),
+          duty: category === 'programmer' ? 'Programlama' : 'Oyun tasarımı',
+        })),
+      )
+      .returning({ id: teamMembers.id, participantId: teamMembers.participantId });
+    if (!sample.archived && index === 1) {
+      const [author, teammate] = members;
+      const scope = { eventId, teamId: team!.id };
+      const assignment = memberRows.find((member) => member.participantId === teammate!.participantId);
+      await tx.insert(teamTasks).values([
+        { ...scope, createdBy: author!.userId, title: 'Son sokağı çiz' },
+        {
+          ...scope,
+          createdBy: author!.userId,
+          title: 'Lamba seslerini ekle',
+          status: 'doing',
+          assigneeId: assignment?.id,
+        },
+        { ...scope, createdBy: teammate!.userId, title: 'İlk sokakta gölge geçişini dene', status: 'done' },
+      ]);
+      await tx.insert(devlogs).values([
+        {
+          ...scope,
+          authorId: author!.userId,
+          title: 'İlk sokak hazır',
+          body: 'Oyuncu lambaların arasından geçebiliyor.',
+          createdAt: afterHours(start, 2),
+        },
+        {
+          ...scope,
+          authorId: teammate!.userId,
+          title: 'Dört sokak birleştirildi',
+          body: 'Sokaklar arası geçişi denedik. Son sokağın görselleri sırada.',
+          createdAt: afterHours(start, 5),
+        },
+      ]);
+      await tx.insert(supportTickets).values([
+        {
+          ...scope,
+          createdBy: author!.userId,
+          subject: 'Ses düzeyi denemesi',
+          body: 'Sunum salonunda sesimizi deneyebilir miyiz?',
+          createdAt: afterHours(start, 5),
+        },
+        {
+          ...scope,
+          createdBy: teammate!.userId,
+          subject: 'Tarayıcıda tam ekran',
+          body: 'Oyunu tarayıcıda tam ekran açabilir miyiz?',
+          status: 'resolved',
+          assigneeId: organizerId,
+          resolution: 'Oyun sayfasındaki Tam ekran düğmesini kullanabilirsin.',
+          createdAt: afterHours(start, 3),
+          resolvedAt: afterHours(start, 4),
+        },
+      ]);
+    }
     const [game] = await tx
       .insert(games)
       .values({

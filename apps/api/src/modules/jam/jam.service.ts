@@ -4,13 +4,23 @@ import type {
   UpdateJamThemeInput,
 } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, max, ne, sql } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { AppError, invalidState, notFound } from '../../common/errors/app-error.js';
 import { databaseNow, formatIstanbul } from '../../common/time.js';
 import { DB, type Db } from '../../db/client.js';
-import { deadlineExtensions, gameVersions, games, jams, teams, users } from '../../db/schema/index.js';
+import {
+  deadlineExtensions,
+  devlogs,
+  gameVersions,
+  games,
+  jams,
+  supportTickets,
+  teams,
+  teamTasks,
+  users,
+} from '../../db/schema/index.js';
 import { lockEventForWrite } from '../events/event-lock.js';
 import { effectiveDeadline, findActiveTeam, jamPhase, loadJam } from './jam-rules.js';
 
@@ -247,29 +257,53 @@ export class JamService {
   async submissions(eventId: string) {
     const now = await databaseNow(this.db);
     const jam = await loadJam(this.db, eventId);
-    const [teamRows, gameRows, versionRows, extensionRows] = await Promise.all([
-      this.db.select().from(teams).where(eq(teams.eventId, eventId)).orderBy(asc(teams.number)),
-      this.db.select().from(games).where(eq(games.eventId, eventId)),
-      this.db
-        .select({
-          id: gameVersions.id,
-          gameId: gameVersions.gameId,
-          version: gameVersions.version,
-          status: gameVersions.status,
-          isFinal: gameVersions.isFinal,
-          isPublished: gameVersions.isPublished,
-          submittedAt: gameVersions.submittedAt,
-          isPlayableInBrowser: gameVersions.isPlayableInBrowser,
-          hasLink: gameVersions.downloadUrl,
-        })
-        .from(gameVersions)
-        .where(eq(gameVersions.eventId, eventId))
-        .orderBy(desc(gameVersions.version)),
-      this.db
-        .select({ teamId: deadlineExtensions.teamId, newDeadline: deadlineExtensions.newDeadline })
-        .from(deadlineExtensions)
-        .where(eq(deadlineExtensions.eventId, eventId)),
-    ]);
+    const [teamRows, gameRows, versionRows, extensionRows, taskRows, logRows, ticketRows] = await Promise.all(
+      [
+        this.db.select().from(teams).where(eq(teams.eventId, eventId)).orderBy(asc(teams.number)),
+        this.db.select().from(games).where(eq(games.eventId, eventId)),
+        this.db
+          .select({
+            id: gameVersions.id,
+            gameId: gameVersions.gameId,
+            version: gameVersions.version,
+            status: gameVersions.status,
+            isFinal: gameVersions.isFinal,
+            isPublished: gameVersions.isPublished,
+            submittedAt: gameVersions.submittedAt,
+            isPlayableInBrowser: gameVersions.isPlayableInBrowser,
+            hasLink: gameVersions.downloadUrl,
+          })
+          .from(gameVersions)
+          .where(eq(gameVersions.eventId, eventId))
+          .orderBy(desc(gameVersions.version)),
+        this.db
+          .select({ teamId: deadlineExtensions.teamId, newDeadline: deadlineExtensions.newDeadline })
+          .from(deadlineExtensions)
+          .where(eq(deadlineExtensions.eventId, eventId)),
+        this.db
+          .select({
+            teamId: teamTasks.teamId,
+            total: count(),
+            done: sql`count(*) filter (where ${teamTasks.status} = 'done')`.mapWith(Number),
+          })
+          .from(teamTasks)
+          .where(eq(teamTasks.eventId, eventId))
+          .groupBy(teamTasks.teamId),
+        this.db
+          .select({ teamId: devlogs.teamId, latest: max(devlogs.createdAt) })
+          .from(devlogs)
+          .where(eq(devlogs.eventId, eventId))
+          .groupBy(devlogs.teamId),
+        this.db
+          .select({ teamId: supportTickets.teamId, open: count() })
+          .from(supportTickets)
+          .where(and(eq(supportTickets.eventId, eventId), ne(supportTickets.status, 'resolved')))
+          .groupBy(supportTickets.teamId),
+      ],
+    );
+    const taskStats = new Map(taskRows.map((row) => [row.teamId, row]));
+    const lastLogs = new Map(logRows.map((row) => [row.teamId, row.latest]));
+    const openTickets = new Map(ticketRows.map((row) => [row.teamId, row.open]));
 
     const rows = teamRows.map((team) => {
       const game = gameRows.find((item) => item.teamId === team.id);
@@ -294,6 +328,10 @@ export class JamService {
         teamId: team.id,
         number: team.number,
         name: team.name,
+        repositoryUrl: team.repositoryUrl,
+        tasks: { done: taskStats.get(team.id)?.done ?? 0, total: taskStats.get(team.id)?.total ?? 0 },
+        latestDevlogAt: lastLogs.get(team.id) ?? null,
+        openTickets: openTickets.get(team.id) ?? 0,
         deadline: deadline ?? null,
         extended,
         state,

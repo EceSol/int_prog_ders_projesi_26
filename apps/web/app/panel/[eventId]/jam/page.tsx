@@ -259,7 +259,7 @@ export default async function JamPage({ params }: { params: Promise<{ eventId: s
                   {submissions.summary.waiting} tanesi bekleniyor, {submissions.summary.late} tanesi süresi
                   dolduğu halde teslim etmedi.
                 </p>
-                <DataTable label="Takımların teslim durumu" minWidth="min-w-[56rem]">
+                <DataTable label="Takımların teslim ve çalışma durumu" minWidth="min-w-[69rem]">
                   <thead>
                     <tr>
                       <th className={th}>Takım</th>
@@ -267,6 +267,9 @@ export default async function JamPage({ params }: { params: Promise<{ eventId: s
                       <th className={th}>Oyun</th>
                       <th className={th}>Son sürüm</th>
                       <th className={th}>Son tarih</th>
+                      <th className={th}>Bitmiş görev</th>
+                      <th className={th}>Son günlük</th>
+                      <th className={th}>Açık destek talebi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -276,6 +279,16 @@ export default async function JamPage({ params }: { params: Promise<{ eventId: s
                           <span className="font-semibold">
                             {team.number}. {team.name}
                           </span>
+                          {team.repositoryUrl && (
+                            <a
+                              href={team.repositoryUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`${textLink} block`}
+                            >
+                              GitHub deposu
+                            </a>
+                          )}
                         </th>
                         <td className={td}>
                           <Badge tone={STATE_TONE[team.state]}>{SUBMISSION_STATE_LABELS[team.state]}</Badge>
@@ -322,6 +335,18 @@ export default async function JamPage({ params }: { params: Promise<{ eventId: s
                             <span className="block text-[0.9375rem] text-ink-soft">Uzatıldı</span>
                           )}
                         </td>
+                        <td className={td}>
+                          {team.tasks.done} / {team.tasks.total}
+                        </td>
+                        <td className={td}>
+                          <Link
+                            href={`/panel/${eventId}/takimim/gunluk?takim=${team.teamId}`}
+                            className={textLink}
+                          >
+                            {team.latestDevlogAt ? formatDateTime(team.latestDevlogAt) : 'Günlüğü aç'}
+                          </Link>
+                        </td>
+                        <td className={td}>{team.openTickets}</td>
                       </tr>
                     ))}
                   </tbody>

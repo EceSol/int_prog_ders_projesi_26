@@ -6,6 +6,7 @@ export interface PublicNotice {
 }
 export interface Feed {
   manage: boolean;
+  support: { id: string; title: string; link: string | null; createdAt: string; readAt: string | null }[];
   items: (PublicNotice & {
     id: string;
     targetRoles: EventRole[];

@@ -802,7 +802,7 @@ doğrular.
 | `event_archives`             | Arşiv anlık görüntüsü                              |
 | `earnings` (onaydan sonra)   | Tutar ve onay bilgisi sabit; `TRUNCATE` de engelli |
 
-## 9. Jüri, ödüller ve planlanan özellikler
+## 9. Jüri, ödüller, duyurular ve takım çalışma alanı
 
 `jury_evaluations` jüri üyesini kesin oyun sürümü ve ölçüt kümesiyle ilişkilendirir. Her ölçütün puanı
 `jury_scores` içinde tutulur. `award_categories` jüri ve halk kategorilerini ayırır. Kategorideki dereceler
@@ -814,13 +814,9 @@ okunma zamanını saklar. İsteğe bağlı e-posta aynı işlemde gönderim kuyr
 `certificate_templates` her etkinlik ve tür için sürümleri saklar. `certificates` belge sahibi, veriliş anındaki
 ad, şablon sürümü, benzersiz doğrulama numarası ve varsa ödül kaydını bağlar. İptal, durum ve gerekçeyle kaydedilir.
 
-Aşağıdaki üç tablo sonraki aşama için ayrılmıştır.
-
-| Tablo                                      | Planlanan özellik                                  |
-| ------------------------------------------ | -------------------------------------------------- |
-| `team_tasks`, `devlogs`, `support_tickets` | Takım görevleri, geliştirme günlüğü, destek talebi |
-
-Uygulanmamış özellikler `docs/varsayimlar-ve-sinirliliklar.md` içinde açıklanır.
+`team_tasks` görevleri, durumlarını ve isteğe bağlı takım üyeliği atamasını tutar. Üyelik sona erince görev kalır ve atanmamış görünür.
+`devlogs` düz metin günlük kayıtlarını yazar ve takımla ilişkilendirir. `support_tickets` talebi açan kişiyi,
+üstlenen görevliyi ve çözüm cevabını saklar. Yeni talep ve çözüm bildirimleri `notifications` tablosuna yazılır.
 
 ```mermaid
 erDiagram
@@ -837,8 +833,12 @@ erDiagram
     certificate_templates ||--o{ certificates : "şablon"
     awards ||--o{ certificates : "award_id"
     teams ||--o{ team_tasks : "görevler"
+    team_members o|--o{ team_tasks : "atanan üye"
     teams ||--o{ devlogs : "günlükler"
+    users ||--o{ devlogs : "yazar"
     teams ||--o{ support_tickets : "talepler"
+    users ||--o{ support_tickets : "açan"
+    users o|--o{ support_tickets : "üstlenen"
     events ||--o{ announcements : "duyurular"
     users ||--o{ notifications : "user_id"
     events ||--o{ notifications : "event_id"

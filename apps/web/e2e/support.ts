@@ -76,11 +76,22 @@ export async function createActiveUser(admin: APIRequestContext) {
   return email;
 }
 
+/** Bütün testler aynı IP'den girer. Giriş sınırı dolduysa sınır gevşetilmez, sunucunun verdiği süre beklenir. */
 export async function signIn(page: Page, email: string, password: string) {
   await page.goto('/giris');
   await page.getByLabel('E-posta').fill(email);
   await page.getByLabel('Parola', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  const submit = async () => {
+    const answer = page.waitForResponse('**/api/auth/sign-in/email');
+    await page.getByRole('button', { name: 'Giriş yap' }).click();
+    return answer;
+  };
+  const response = await submit();
+  if (response.status() !== 429) return;
+  const wait = (Number(response.headers()['x-retry-after'] ?? 60) + 1) * 1000;
+  base.setTimeout(base.info().timeout + wait);
+  await page.waitForTimeout(wait);
+  expect((await submit()).status()).not.toBe(429);
 }
 
 /** Mailpit'e düşen e-postadaki bağlantı. */

@@ -4,8 +4,9 @@ import type {
   AnnouncementInput,
   EventRole,
 } from '@gamejam/shared';
+import { SUPPORT_STAFF_ROLES } from '@gamejam/shared';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { and, arrayOverlaps, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, desc, eq, inArray, isNotNull, isNull, like, lte, or, sql } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { invalidState, notFound } from '../../common/errors/app-error.js';
@@ -278,7 +279,28 @@ export class AnnouncementsService implements OnModuleInit {
         ),
       )
       .orderBy(desc(announcements.publishAt));
-    return { manage, items };
+    const staff = actor.isAdmin || SUPPORT_STAFF_ROLES.some((role) => event.roles.includes(role));
+    const support = await this.db
+      .select({
+        id: notifications.id,
+        title: notifications.title,
+        link: notifications.link,
+        createdAt: notifications.createdAt,
+        readAt: notifications.readAt,
+      })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.eventId, event.id),
+          eq(notifications.userId, actor.userId),
+          or(
+            like(notifications.dedupeKey, 'support-resolved:%'),
+            staff ? like(notifications.dedupeKey, 'support-opened:%') : undefined,
+          ),
+        ),
+      )
+      .orderBy(desc(notifications.createdAt), desc(notifications.id));
+    return { manage, items, support };
   }
 
   async markRead(actor: Actor, event: EventContext, id: string) {

@@ -8,6 +8,7 @@ import { getMyTeam, getPanelEvent, type MyTeam } from '@/lib/server-api';
 import { ArchivedNote, DataTable, td, th } from '../kabul/_parts';
 import { TeamLogo } from '../takimlar/team-logo';
 import { EditDuty, LogoUpload, TeamProfileForm } from './team-parts';
+import { TeamWorkspaceLinks } from './workspace-parts';
 
 export const metadata: Metadata = { title: 'Takımım' };
 
@@ -78,6 +79,7 @@ export default async function MyTeamPage({ params }: { params: Promise<{ eventId
 
       {result.kind === 'ok' && (
         <>
+          <TeamWorkspaceLinks eventId={event.id} />
           <section aria-labelledby="profil" className="grid grid-cols-1 gap-5">
             <h2 id="profil" className="text-xl font-bold">
               Takım profili
