@@ -253,6 +253,9 @@ export function SiteView({
   notices?: PublicNotice[];
 }) {
   const layout = LAYOUT[site.theme.layout];
+  const { logoFileId, coverFileId, backgroundFileId } = site.themeImages ?? {};
+  const imageUrl = (id: string) =>
+    (mode === 'public' ? '/api/public/files/' : '/api/files/') + encodeURIComponent(id);
   // Başvuru bağlantısı yalnızca başvuru sürerken ve etkinlik yayındayken görünür (saat sunucununkidir).
   // Bu ölçüt API'nin giriş listesiyle (/applicant/open-events) aynıdır; boş e-posta alan adı listesi kısıtlama yok demektir.
   const applying =
@@ -295,6 +298,13 @@ export function SiteView({
             className={`grid items-center gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] ${layout.hero}`}
           >
             <div>
+              {logoFileId && (
+                <img
+                  src={imageUrl(logoFileId)}
+                  alt=""
+                  className="mb-4 h-20 max-w-full object-contain object-left"
+                />
+              )}
               <h1 className={`[font-family:var(--t-display)] wrap-anywhere ${layout.title}`}>{site.name}</h1>
               <p className="mt-3 text-lg wrap-anywhere">
                 {[site.location, String(site.year), site.status === 'archived' ? 'Arşiv' : null]
@@ -314,6 +324,9 @@ export function SiteView({
             </div>
             {heroCountdown && <div className="self-center">{heroCountdown}</div>}
           </div>
+          {coverFileId && (
+            <img src={imageUrl(coverFileId)} alt="" className="mb-8 aspect-[3/1] w-full object-cover" />
+          )}
           {stageRows.length > 0 && (
             <div className="pb-10">
               <Run rows={stageRows} live={site.status !== 'archived'} tone="theme" />
@@ -322,43 +335,55 @@ export function SiteView({
         </div>
       </header>
 
-      <main className={`mx-auto px-5 pb-10 sm:px-8 ${layout.wrap} ${layout.grid}`}>
-        {notices.length > 0 && (
-          <section aria-labelledby="duyurular" className={`border-b border-current/25 ${layout.section}`}>
-            <h2 id="duyurular" className={layout.heading}>
-              Duyurular
-            </h2>
-            {notices.map((item, i) => (
-              <article key={i} className="mt-5 grid gap-2 wrap-anywhere">
-                <time dateTime={item.publishAt}>{formatDateTime(item.publishAt)}</time>
-                <h3 className="text-xl font-bold">{item.title}</h3>
-                <p className="whitespace-pre-wrap">{item.body}</p>
-              </article>
-            ))}
-          </section>
+      <div className={'relative isolate' + (backgroundFileId ? ' px-3 py-4 sm:px-6 sm:py-8' : '')}>
+        {backgroundFileId && (
+          <img
+            src={imageUrl(backgroundFileId)}
+            alt=""
+            loading="lazy"
+            className="pointer-events-none absolute inset-0 -z-10 size-full object-cover"
+          />
         )}
-        {site.theme.sections.map((key) => {
-          if (key === 'countdown') return null;
-          const body = sectionBody(key, site);
-          if (!body && mode === 'public') return null;
-          return (
-            <section
-              key={key}
-              aria-labelledby={`bolum-${key}`}
-              className={`border-b border-current/25 last:border-b-0 ${layout.section} ${
-                site.theme.layout === 'compact' && WIDE.includes(key) ? 'md:col-span-2' : ''
-              }`}
-            >
-              <h2 id={`bolum-${key}`} className={`mb-4 ${layout.heading}`}>
-                {HOME_SECTION_LABELS[key]}
+        <main
+          className={`mx-auto px-5 pb-10 sm:px-8 ${backgroundFileId ? 'bg-(--t-bg)' : ''} ${layout.wrap} ${layout.grid}`}
+        >
+          {notices.length > 0 && (
+            <section aria-labelledby="duyurular" className={`border-b border-current/25 ${layout.section}`}>
+              <h2 id="duyurular" className={layout.heading}>
+                Duyurular
               </h2>
-              {body || (
-                <p className="italic">Bu bölümde gösterilecek bir şey yok, bu yüzden sayfada görünmez.</p>
-              )}
+              {notices.map((item, i) => (
+                <article key={i} className="mt-5 grid gap-2 wrap-anywhere">
+                  <time dateTime={item.publishAt}>{formatDateTime(item.publishAt)}</time>
+                  <h3 className="text-xl font-bold">{item.title}</h3>
+                  <p className="whitespace-pre-wrap">{item.body}</p>
+                </article>
+              ))}
             </section>
-          );
-        })}
-      </main>
+          )}
+          {site.theme.sections.map((key) => {
+            if (key === 'countdown') return null;
+            const body = sectionBody(key, site);
+            if (!body && mode === 'public') return null;
+            return (
+              <section
+                key={key}
+                aria-labelledby={`bolum-${key}`}
+                className={`border-b border-current/25 last:border-b-0 ${layout.section} ${
+                  site.theme.layout === 'compact' && WIDE.includes(key) ? 'md:col-span-2' : ''
+                }`}
+              >
+                <h2 id={`bolum-${key}`} className={`mb-4 ${layout.heading}`}>
+                  {HOME_SECTION_LABELS[key]}
+                </h2>
+                {body || (
+                  <p className="italic">Bu bölümde gösterilecek bir şey yok, bu yüzden sayfada görünmez.</p>
+                )}
+              </section>
+            );
+          })}
+        </main>
+      </div>
     </ThemeBox>
   );
 }

@@ -33,9 +33,15 @@ export function ThemePreview({
   eventName,
   year,
   tokens,
+  logoId,
+  coverId,
+  backgroundId,
 }: {
   eventName: string;
   year: number;
+  logoId: string;
+  coverId: string;
+  backgroundId: string;
   tokens: {
     primary: string;
     accent: string;
@@ -64,26 +70,39 @@ export function ThemePreview({
       className="overflow-hidden rounded-control border border-line bg-(--t-bg) text-(--t-on-bg) [font-family:var(--t-font)]"
     >
       <div className={`bg-(--t-primary) px-5 text-(--t-on-primary) ${HERO[layout]}`}>
+        {logoId && (
+          <img src={'/api/files/' + logoId} alt="" className="mb-3 max-h-12 max-w-full object-contain" />
+        )}
         <p className="font-semibold">{year}</p>
         <p className={`wrap-anywhere ${TITLE[layout]}`}>{eventName}</p>
         <div aria-hidden="true" className="mt-4 h-1.5 w-16 bg-(--t-accent)" />
       </div>
-      <div className="grid gap-3 px-5 py-5">
-        <p className="font-semibold">Sayfadaki bölümler</p>
-        {sections.length === 0 ? (
-          <p className="italic">Hiç bölüm seçilmedi: sayfada yalnızca üst şerit görünür.</p>
-        ) : (
-          <ol className="grid gap-1">
-            {sections.map((key, index) => (
-              <li key={key}>
-                {index + 1}. {HOME_SECTION_LABELS[key as (typeof HOME_SECTIONS)[number]] ?? key}
-              </li>
-            ))}
-          </ol>
+      {coverId && <img src={'/api/files/' + coverId} alt="" className="aspect-[3/1] w-full object-cover" />}
+      <div className={'relative isolate' + (backgroundId ? ' p-2' : '')}>
+        {backgroundId && (
+          <img
+            src={'/api/files/' + backgroundId}
+            alt=""
+            className="absolute inset-0 -z-10 size-full object-cover"
+          />
         )}
-        <p className="inline-block w-fit bg-(--t-accent) px-3 py-1.5 font-semibold text-(--t-on-accent)">
-          Vurgu rengi
-        </p>
+        <div className="grid gap-3 bg-(--t-bg) px-5 py-5">
+          <p className="font-semibold">Sayfadaki bölümler</p>
+          {sections.length === 0 ? (
+            <p className="italic">Hiç bölüm seçilmedi: sayfada yalnızca üst şerit görünür.</p>
+          ) : (
+            <ol className="grid gap-1">
+              {sections.map((key, index) => (
+                <li key={key}>
+                  {index + 1}. {HOME_SECTION_LABELS[key as (typeof HOME_SECTIONS)[number]] ?? key}
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="inline-block w-fit bg-(--t-accent) px-3 py-1.5 font-semibold text-(--t-on-accent)">
+            Vurgu rengi
+          </p>
+        </div>
       </div>
     </div>
   );

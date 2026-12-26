@@ -25,6 +25,9 @@ export default async function PanelLayout({ children }: { children: ReactNode })
             Yönetim
           </Link>
         )}
+        <Link href="/panel/hesabim" className="font-semibold outline-offset-4 hover:text-turquoise">
+          Hesabım
+        </Link>
         <span className="max-w-56 truncate text-mist">{me.name}</span>
         <SignOutButton />
       </NightBar>

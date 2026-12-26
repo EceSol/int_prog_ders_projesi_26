@@ -1,6 +1,6 @@
 'use client';
 
-import { TIE_BREAKERS, updateSettingsSchema } from '@gamejam/shared';
+import { MAX_GAME_BUILD_MB, TIE_BREAKERS, updateSettingsSchema } from '@gamejam/shared';
 import type { ReactNode } from 'react';
 import { DateTimeField, FormSection, NumberField, ToggleField } from '@/components/form-parts';
 import { OrderedPicker } from '@/components/ordered-picker';
@@ -343,6 +343,7 @@ export function RulesForms({
             <NumberField
               name="maxGameBuildMb"
               label="Oyun paketi en çok (MB)"
+              hint={'1 ile ' + MAX_GAME_BUILD_MB + ' MB arasında bir sınır gir.'}
               value={s.maxGameBuildMb}
               error={errors.maxGameBuildMb}
             />
