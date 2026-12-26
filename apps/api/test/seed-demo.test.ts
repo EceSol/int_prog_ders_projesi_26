@@ -25,6 +25,7 @@ it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıc
   const first = await t.createEvent({ slug: 'ornek-game-jam', status: 'published' });
   const organizer = await t.createUser({ email: 'organizator@ornek.test' });
   await t.createUser({ email: 'egitmen@ornek.test' });
+  await t.createUser({ email: 'juri@ornek.test' });
   await t.grant(organizer.id, first.id, 'organizer');
   await t.db.insert(categoryQuotas).values({ eventId: first.id, category: 'programmer', capacity: 4 });
   const [faculty] = await t.db
@@ -32,6 +33,14 @@ it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıc
     .values({ name: 'Mühendislik Fakültesi' })
     .returning({ id: faculties.id });
   await t.db.insert(departments).values({ name: 'Bilgisayar Mühendisliği', facultyId: faculty!.id });
+  for (const [name, department] of [
+    ['Fen-Edebiyat Fakültesi', 'Matematik'],
+    ['Güzel Sanatlar Fakültesi', 'Grafik Tasarımı'],
+    ['İktisadi ve İdari Bilimler Fakültesi', 'İşletme'],
+  ]) {
+    const [unit] = await t.db.insert(faculties).values({ name: name! }).returning({ id: faculties.id });
+    await t.db.insert(departments).values({ name: department!, facultyId: unit!.id });
+  }
   const [account] = await t.db
     .select({ password: accounts.password })
     .from(accounts)
@@ -45,7 +54,7 @@ it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıc
   await t.db.update(events).set({ name: changedName }).where(eq(events.id, first.id));
   const people = await t.db.select({ id: users.id }).from(users);
   const documents = await t.db.select({ key: files.storageKey }).from(files);
-  expect(documents).toHaveLength(12); // 9 öğrenci belgesi, 3 oyun zip'i
+  expect(documents).toHaveLength(18); // 15 öğrenci belgesi, 3 oyun zip'i
   const builds = await t.db.select().from(gameVersionFiles);
   expect(builds.map(({ path }) => path).sort()).toEqual(
     ['index.html', 'oyun.js', 'stil.css'].flatMap((path) => [path, path, path]),
@@ -55,7 +64,7 @@ it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıc
 
   expect(await run()).toEqual([]);
   expect(await t.db.select({ id: users.id }).from(users)).toEqual(people);
-  expect(await t.db.select({ key: files.storageKey }).from(files)).toEqual(documents.slice(0, 12));
+  expect(await t.db.select({ key: files.storageKey }).from(files)).toEqual(documents.slice(0, 18));
   expect(await t.db.select().from(gameVersionFiles)).toEqual(builds);
   expect((await t.db.select().from(events).where(eq(events.id, first.id)))[0]?.name).toBe(changedName);
 
@@ -97,6 +106,31 @@ it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıc
     expect.objectContaining({ isFinal: true, kind: 'html5', isPlayableInBrowser: true }),
   ]);
   expect((await org.get(path + '/trainings')).body).toHaveLength(2);
+  expect((await org.get(path + '/reports')).body.applications).toMatchObject({
+    total: 7,
+    accepted: 4,
+    rejected: 1,
+    reapplicants: 1,
+    byStatus: { confirmed: 4, rejected: 1, waitlisted: 1, withdrawn: 1 },
+  });
+  expect((await org.get(path + '/resources')).body).toMatchObject({
+    inventory: expect.arrayContaining([expect.objectContaining({ name: 'Çizim tableti' })]),
+    allocations: expect.arrayContaining([expect.objectContaining({ quantity: 1 })]),
+    suggestedHeadcount: 4,
+  });
+  const [coast] = await t.db.select().from(events).where(eq(events.slug, 'ornek-jam-kiyi'));
+  const coastReport = (await org.get('/api/events/' + coast!.id + '/reports')).body;
+  expect(coastReport).toMatchObject({
+    applications: {
+      total: 7,
+      accepted: 4,
+      rejected: 1,
+      byStatus: { confirmed: 4, rejected: 1, waitlisted: 1, withdrawn: 1 },
+    },
+    training: { plannedMinutes: 240, completedMinutes: 240, attendanceRate: 87.5 },
+    earnings: { totalKurus: 160_000, paidKurus: 160_000 },
+    jury: { expected: 2, completed: 2, results: { awards: 2 } },
+  });
 
   const visitor = t.client();
   const archivePath = '/api/public/events/ornek-jam-kiyi';
