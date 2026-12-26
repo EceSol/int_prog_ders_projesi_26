@@ -90,12 +90,29 @@ Ekip, kullanıcı yönetimi ve Hesabım ekranları panelde yer alır. Oturum lis
 | **Yükleme belleğe alınır**                 | `multer` bellek depolaması; boyut sınırı (en çok 50 MB) dosya başına ama eşzamanlı çok sayıda büyük yükleme belleği şişirebilir                                                                      |
 | **GitHub bağımlılığı**                     | Adayın GitHub profil özeti dış API'ye bağlıdır (zaman aşımı 3 sn, art arda 3 hatadan sonra 60 sn devre kesici). Kesintide özet gelmez; seçim süreci durmaz                                           |
 | **Zip kısıtları**                          | HTML5 oyun zip'i: en çok 1500 dosya, 250 MB açılmış boyut, ZIP64 desteklenmez, kökte `index.html` şart. Büyük Unity/Godot çıktıları bu sınırlara takılabilir                                         |
-| **Raporlama sınırlı**                      | Devam özeti ve hakediş CSV'si var; genel istatistik ya da dışa aktarma panoları yok                                                                                                                  |
 | **Veri saklama ve silme**                  | Kişisel veri için silme ya da anonimleştirme akışı kodda bulunamadı; pasifleştirme hesabı kapatır ama kayıtlar kalır. Denetim kaydı bilerek silinemez                                                |
 
 Oyun paketi sınırı etkinlik ayarı ile kodun 50 MB üst sınırından küçük olanıdır. Eski ayarlar 50 MB ile sınırlanarak okunur. Herkese açık etkinlik arşivi, arşiv anındaki tema sürümünü ve görsel kimliklerini saklar. Yeni tema sürümünden görsel kaldırıldığında eski sürüm dosyayı kullanmaya devam eder.
 
 Örnek yarışma ve arşivdeki oyun paketlerini örnek veri komutu üretir. Paketler virüs taramasından geçmez ama yüklenen oyunlarla aynı zip denetiminden geçip açılır. Örnek veri komutu mevcut hesap ve etkinlikleri güncellemez. Daha önce örnek veri oluşturulurken dosyasız eklenmiş belge kayıtları yerinde kalır.
+
+### 3.4 Raporların hesabı
+
+- Başvuru toplamı gönderilmiş başvuruları içerir. Taslaklar ayrı sayılır. Gönderilmeden geri çekilen
+  kayıtlar dışarıda kalır. Kabul, katılımı onaylayanları ve onaydan sonra ayrılan ya da katılımı iptal edilenleri
+  kapsar. Ret, seçilmeyenleri ve kontenjanı dolan yedekleri kapsar. Kabul oranının paydası gönderilen başvurulardır.
+  Yeniden başvuru sayısı, bir önceki takvim yılındaki etkinliklere seçimdeki önceki ret kuralını uygular.
+  Kategori ve fakülte süzgeçleri bu bölümdeki taslaklara ve gönderilmiş başvurulara uygulanır.
+- Eğitim süreleri iptal edilmemiş eğitimlerin başlangıç ve bitiş zamanından hesaplanır. Gerçekleşen
+  süreye tamamlandı olarak işaretlenen eğitimler girer. Hakedişte kişi başına girilen gerçekleşen süre,
+  eğitim süresi hesabına katılmaz. Genel devam oranında, aktif katılımcıların sayılan oturum katkıları
+  ve paydaları birleştirilir. Payda yoksa oran boş görünür. Eşik altı sayısında devam ekranının kuralı geçerlidir.
+- Hakediş toplamı onaylı ve ödenmiş satırları düzeltmeleriyle birlikte içerir. Onay bekleyen tutar defterde
+  sıfırdır. Yıllar arası karşılaştırma aktif katılımcıları sayar ve aynı defter toplamını eğitim maliyeti olarak gösterir.
+- Takım en az bir oyun sürümü yüklediğinde teslim etmiş sayılır. Kesinleşme için hazır ve kesin işaretli bir
+  sürüm gerekir. Yayım için oyun ve sürüm yayında olmalıdır. Jüri sayıları etkin ölçüt kümesine ve hazır kesin
+  sürüme bağlı atamalardan gelir. Sonuçlar açıklanınca rapora yalnızca toplam ödül sayısı eklenir.
+- Arşiv dahil raporlar istek anındaki veriden hazırlanır. CSV ve PDF kişi bilgisi içermez. İndirme denetim kaydına yazılır.
 
 ## 4. Kod ile gerçek durum arasındaki tutarsızlıklar
 

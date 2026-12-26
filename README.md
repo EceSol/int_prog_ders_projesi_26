@@ -18,6 +18,16 @@ Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
 8. **Değerlendirme ve ödüller.** Organizatör oyunlara jüri atar, sıralamayı izler ve kazananları açıklar.
    Jüri üyeleri kesin oyun sürümünü etkin ölçütlerle puanlar. Tam oturum açmış kullanıcılar kategoride bir oy kullanabilir.
 9. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
+10. **Raporlar:** etkinlik istatistikleri, CSV ve PDF, yıllar arası etkinlik karşılaştırması.
+
+### Raporlar ve istatistikler
+
+- Organizatör ve sistem yöneticisi **Etkinlik → Raporlar** bölümünde başvuru, eğitim ve devam, hakediş, yarışma
+  ve jüri sayılarını görür. Kategori ve fakülte süzgeçleri yalnızca başvurulara uygulanır. Taslaklar ayrı sayılır.
+- CSV ve PDF aynı süzgeçleri kullanır. Raporlarda toplu sayılar yer alır. Jüri sonuçları açıklandığında ödül
+  sayısı görünür. Arşivde de rapor alınabilir ve her indirme denetim kaydına yazılır.
+- Sistem yöneticisi **Yönetim → Raporlar** bölümünde etkinlikleri yıl, kabul, devam, takım, yayımlanan oyun
+  ve eğitim maliyeti üzerinden karşılaştırır. Sonuçlar yıla göre süzülebilir ve sayfalanır.
 
 ### Yarışma teması
 
