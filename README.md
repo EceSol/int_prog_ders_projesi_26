@@ -115,12 +115,20 @@ pnpm dev
 - Uygulama: <http://localhost:3000> (örnek hesap: `yonetici@ornek.test`, parola `.env` içindeki `SEED_PASSWORD`)
 - API dokümanı (yalnızca geliştirmede): <http://localhost:3001/api/docs>
 - Gönderilen e-postalar: <http://localhost:8025>
-- Örnek öğrenci hesapları için: `pnpm db:seed-demo` (önce `db:seed`)
+- `pnpm db:seed-demo` komutunu `db:seed` sonrasında çalıştır. Başvurusu açık örneğe ek olarak Alacakaranlık Game Jam yarışma aşamasında, Kıyı Game Jam ise geçen yılın arşivinde görünür. Yarışma örneğinde ekipler, eğitimler, yoklama ve biri yüklenmiş iki oyun bulunur. Arşiv örneği yayımlanmış galeri kayıtları, ödüller, sponsor ve saklanmış tema içerir. Oyun paketlerini komutun kendisi üretir; arşivdeki iki oyun galeriden tarayıcıda oynanır. Örnek kişilerin e-postaları `ornek.test` alanındadır. Komut yeniden çalıştırılabilir.
 - Yüklenen dosyaların virüs taraması için ClamAV isteğe bağlıdır; kapalıyken yüklenen dosyalar karantinada kalır:
   `docker compose -f infra/docker-compose.dev.yml --profile scan up -d`
 
 Sık kullanılan komutlar: `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm build`, `pnpm db:generate` (şema
 değişince yeni migration üretir).
+
+## Panel işlemleri
+
+- **Ekip** etkinlik organizatörüne ve sistem yöneticisine açıktır. Ekip rolleri buradan verilir ve gerekçeyle kaldırılır. Arşivde liste salt okunur.
+- **Yönetim → Kullanıcı yönetimi** sistem yöneticisine açıktır. Hesap açma, etkinleştirme e-postasını yeniden gönderme ve hesabın durumunu gerekçeyle değiştirme bu ekrandadır.
+- **Hesabım** ad, telefon ve tanıtım bilgilerini düzenler. Parola değişikliğinde diğer açık oturumlar kapanır. Tek bir oturum da uzaktan kapatılabilir.
+- **Ayarlar → Tema** PNG, JPEG veya WebP görsellerini kabul eder. Görsel başına 5 MB sınır vardır. Tarama tamamlanınca logo, kapak ve arka plan yeni bir tema sürümüyle yayımlanabilir. Arşivde o anki sürüm görünür.
+- **Ayarlar → Kurallar** oyun ZIP sınırını belirler. Üst sınır 50 MB, daha düşük etkinlik ayarı varsa katılımcı ekranında o değer gösterilir.
 
 ## Testler
 
