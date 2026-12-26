@@ -241,7 +241,7 @@ it('destek taleplerinin üstlenme yarışını, devri, cevabı ve bildirim alıc
   );
   expect(opened.every((row) => row.dedupeKey === `support-opened:${id}`)).toBe(true);
   const feed = eventPath(event.id) + '/announcements';
-  expect((await assistant.client.get(feed)).body.support).toEqual([
+  expect((await assistant.client.get(feed)).body.personal).toEqual([
     expect.objectContaining({ title: 'Yeni destek talebi', link: `/panel/${event.id}/destek#talep-${id}` }),
   ]);
 
@@ -280,13 +280,13 @@ it('destek taleplerinin üstlenme yarışını, devri, cevabı ve bildirim alıc
     .from(notifications)
     .where(eq(notifications.dedupeKey, `support-resolved:${id}`));
   expect(resolvedNotice).toEqual([expect.objectContaining({ userId: team.members[0]!.user.id })]);
-  expect((await author!.get(feed)).body.support).toEqual([
+  expect((await author!.get(feed)).body.personal).toEqual([
     expect.objectContaining({
       title: 'Destek talebin çözüldü',
       link: `/panel/${event.id}/takimim/destek#talep-${id}`,
     }),
   ]);
-  expect((await teammate!.get(feed)).body.support).toEqual([]);
+  expect((await teammate!.get(feed)).body.personal).toEqual([]);
   expect(await t.db.select().from(emailDeliveries).where(eq(emailDeliveries.eventId, event.id))).toEqual([]);
 
   const withdrawn = await author!.post(own, ticketInput);
@@ -296,5 +296,5 @@ it('destek taleplerinin üstlenme yarışını, devri, cevabı ve bildirim alıc
   expect((await assistant.client.get(all)).body).toEqual([
     expect.objectContaining({ id, status: 'resolved' }),
   ]);
-  expect((await assistant.client.get(feed)).body.support).toHaveLength(1);
+  expect((await assistant.client.get(feed)).body.personal).toHaveLength(1);
 });

@@ -21,12 +21,12 @@ export function FeedView({ feed, eventId, status }: { feed: Feed; eventId: strin
           </p>
         )}
       </div>
-      {feed.support.length > 0 && (
-        <section aria-labelledby="destek-bildirimleri" className="grid gap-3">
-          <h2 id="destek-bildirimleri" className="text-xl font-bold">
-            Destek bildirimleri
+      {feed.personal.length > 0 && (
+        <section aria-labelledby="kisisel-bildirimler" className="grid gap-3">
+          <h2 id="kisisel-bildirimler" className="text-xl font-bold">
+            Sana özel bildirimler
           </h2>
-          {feed.support.map((item) => (
+          {feed.personal.map((item) => (
             <article key={item.id} className="grid gap-2 rounded-control border border-line bg-surface p-4">
               <h3 className="font-bold">
                 {item.link ? (
@@ -37,6 +37,7 @@ export function FeedView({ feed, eventId, status }: { feed: Feed; eventId: strin
                   item.title
                 )}
               </h3>
+              {item.body && <p>{item.body}</p>}
               <p className="text-ink-soft">
                 {formatDateTime(item.createdAt)}
                 {item.readAt && ' · Okundu'}

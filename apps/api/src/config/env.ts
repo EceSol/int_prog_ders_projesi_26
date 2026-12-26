@@ -34,6 +34,8 @@ const envSchema = z
     GITHUB_TOKEN: z.string().optional(),
     /** Yüklenen dosyaların klasörü. Web sunucusunun sunduğu klasörlerin dışında olmalı. */
     STORAGE_DIR: z.string().default('./storage'),
+    /** Etkinlik arşivlendikten kaç gün sonra başvuruların kişisel ayrıntıları ve transkriptleri silinir. */
+    RETENTION_DAYS: z.coerce.number().int().min(30).default(365),
     CLAMAV_HOST: z.string().default('localhost'),
     CLAMAV_PORT: z.coerce.number().int().default(3310),
     /** Virüs imzaları bundan eskiyse tarama yapılmaz, dosya karantinada bekler. */
