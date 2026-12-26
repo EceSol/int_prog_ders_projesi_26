@@ -19,3 +19,4 @@ export * from './schemas/earning.js';
 export * from './schemas/attendance.js';
 export * from './schemas/team.js';
 export * from './schemas/jam.js';
+export * from './schemas/team-workspace.js';
