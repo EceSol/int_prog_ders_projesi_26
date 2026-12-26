@@ -4,10 +4,11 @@ import { AnnouncementsController, AnnouncementsPublicController } from './announ
 import { AnnouncementsService } from './announcements.service.js';
 import { CertificatesController, PersonalCertificatesController } from './certificates.controller.js';
 import { CertificatesService } from './certificates.service.js';
+import { RemindersService } from './reminders.service.js';
 
 @Module({
   controllers: [AnnouncementsController, AnnouncementsPublicController],
-  providers: [AnnouncementsService],
+  providers: [AnnouncementsService, RemindersService],
 })
 export class AnnouncementsModule {}
 @Module({

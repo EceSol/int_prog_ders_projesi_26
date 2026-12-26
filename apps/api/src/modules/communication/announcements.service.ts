@@ -280,10 +280,11 @@ export class AnnouncementsService implements OnModuleInit {
       )
       .orderBy(desc(announcements.publishAt));
     const staff = actor.isAdmin || SUPPORT_STAFF_ROLES.some((role) => event.roles.includes(role));
-    const support = await this.db
+    const personal = await this.db
       .select({
         id: notifications.id,
         title: notifications.title,
+        body: notifications.body,
         link: notifications.link,
         createdAt: notifications.createdAt,
         readAt: notifications.readAt,
@@ -294,13 +295,14 @@ export class AnnouncementsService implements OnModuleInit {
           eq(notifications.eventId, event.id),
           eq(notifications.userId, actor.userId),
           or(
+            like(notifications.dedupeKey, 'reminder:%'),
             like(notifications.dedupeKey, 'support-resolved:%'),
             staff ? like(notifications.dedupeKey, 'support-opened:%') : undefined,
           ),
         ),
       )
       .orderBy(desc(notifications.createdAt), desc(notifications.id));
-    return { manage, items, support };
+    return { manage, items, personal };
   }
 
   async markRead(actor: Actor, event: EventContext, id: string) {

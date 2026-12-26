@@ -198,16 +198,17 @@ Kuyruk pg-boss ile, uygulamanın kendi PostgreSQL'inde (`pgboss` şeması). API 
 kuyruğa yazar (`QueueService.send(tx, ...)`): transaction geri alınırsa iş de hiç oluşmaz. İşler yalnızca kayıt kimliği
 taşır, kişisel veri taşımaz. Yalnızca worker süreci işleri yürütür.
 
-| İş                      | Ne yapar                                                                                                                              | Yeniden deneme             | Zamanlama (Europe/Istanbul) |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------- |
-| `email.send`            | E-posta kutusundaki bir satırı SMTP ile gönderir                                                                                      | 6, üstel artan (30 sn'den) | iş başına                   |
-| `announcements.tick`    | Zamanı gelen duyuruyu etkin rollerle eşleştirip bildirimleri ve seçildiyse e-postaları kaydeder                                       | sonraki taramada           | her dakika                  |
-| `email.close-abandoned` | 30 dakikadan uzun süre yarıda kalan gönderimleri kapatır                                                                              | yok                        | her 10 dakika               |
-| `file.scan`             | Karantinadaki dosyayı ClamAV ile tarar                                                                                                | 8, üstel artan (60 sn'den) | iş başına                   |
-| `file.retry-failed`     | `scan_failed` ve işi kaybolmuş karantina dosyalarını yeniden taramaya alır; reddedilip silinememiş içeriğin silinmesini yeniden dener | yok                        | saatte bir, 17. dakika      |
-| `game.unpack`           | Temiz çıkan HTML5 zip'ini açıp dosyalarını kaydeder                                                                                   | 3, üstel artan (30 sn'den) | iş başına                   |
-| `admission.tick`        | Açıklama zamanı gelen sonuçları yayımlar, süresi dolan davetleri kapatır, kesimi geçen yedekleri işler                                | yok                        | her dakika                  |
-| `invitation.remind`     | Davet süresi dolmadan hatırlatma e-postası (süre uzatıldıysa eski iş etkisiz kalır)                                                   | 3, üstel artan (60 sn'den) | iş başına, ileri tarihli    |
+| İş                      | Ne yapar                                                                                                                                  | Yeniden deneme             | Zamanlama (Europe/Istanbul) |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------- |
+| `email.send`            | E-posta kutusundaki bir satırı SMTP ile gönderir                                                                                          | 6, üstel artan (30 sn'den) | iş başına                   |
+| `announcements.tick`    | Zamanı gelen duyuruyu etkin rollerle eşleştirip bildirimleri ve seçildiyse e-postaları kaydeder                                           | sonraki taramada           | her dakika                  |
+| `email.close-abandoned` | 30 dakikadan uzun süre yarıda kalan gönderimleri kapatır                                                                                  | yok                        | her 10 dakika               |
+| `file.scan`             | Karantinadaki dosyayı ClamAV ile tarar                                                                                                    | 8, üstel artan (60 sn'den) | iş başına                   |
+| `file.retry-failed`     | `scan_failed` ve işi kaybolmuş karantina dosyalarını yeniden taramaya alır; reddedilip silinememiş içeriğin silinmesini yeniden dener     | yok                        | saatte bir, 17. dakika      |
+| `game.unpack`           | Temiz çıkan HTML5 zip'ini açıp dosyalarını kaydeder                                                                                       | 3, üstel artan (30 sn'den) | iş başına                   |
+| `admission.tick`        | Açıklama zamanı gelen sonuçları yayımlar, süresi dolan davetleri kapatır, kesimi geçen yedekleri işler                                    | yok                        | her dakika                  |
+| `invitation.remind`     | Davet süresi dolmadan hatırlatma e-postası (süre uzatıldıysa eski iş etkisiz kalır)                                                       | 3, üstel artan (60 sn'den) | iş başına, ileri tarihli    |
+| `reminders.tick`        | 10 dakikada bir: başvuru, eğitim, teslim ve jüri son tarihinden 24 saat önce bildirim ve e-posta; anahtarlar tekil olduğu için yinelenmez | yok                        |
 
 **E-posta kutusu (transactional outbox).** E-postayı doğuran iş kuralı, `email_deliveries` tablosuna bir satır yazar (aynı
 transaction); ardından `email.send` işi bu satırı gönderir. `dedupe_key` tekil olduğundan aynı olay iki e-posta üretmez.

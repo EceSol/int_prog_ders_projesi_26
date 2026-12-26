@@ -11,12 +11,12 @@ yapılandırmaya dayanır; kodla doğrulanamayan bir şey varsa "doğrulanmadı"
 Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oynatma yalnızca organizatörün yayımladığı sürüm için açıktır. Halk oylamasında tam oturum gerekir. Her hesap kategori başına bir oy kullanabilir. IP başına istek sınırı vardır, Turnstile doğrulaması yoktur.
 
 - Takım başına en fazla 100 görev, 200 günlük kaydı ve 50 destek talebi saklanır. Çözülmüş talepler de sınıra dahildir.
-  Geri çekilen talep listeden silinir. Destek bildirimleri Duyurular ekranında görünür.
+  Geri çekilen talep listeden silinir. Destek bildirimleri ve hatırlatmalar Duyurular ekranında görünür.
 
 ### Duyuru ve belge sınırları
 
 - Planlı duyuru yayını için worker çalışmalıdır. Gönderim sırasındaki etkin roller esas alınır.
-  Otomatik hatırlatmalar bütün aşamaları kapsamıyor. Duyuru e-postasında gönderim anındaki şablon kullanılır.
+  Hatırlatmalar son tarihten 24 saat önce gider: gönderilmemiş başvuru, davet yanıtı, yaklaşan eğitim, kesinleşmemiş teslim ve eksik jüri değerlendirmesi. Süre ayarlanamaz; tarih değişirse yeni tarih için bir kez daha hatırlatılır. Duyuru e-postasında gönderim anındaki şablon kullanılır.
 - Belge dağıtımını organizatör başlatır. Sıfır devam eşiğinde aktif katılım yeterlidir.
   Pozitif eşikte tamamlanmış oturumlara ait hesaplanabilir devam oranı gerekir.
   Eğitmen, yardımcı ve jüri için aktif hesap ve ilgili rol aranır. Ödül için sonuç açıklandıktan sonra
