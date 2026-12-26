@@ -27,14 +27,27 @@ Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oy
 
 ### 1.2 Arayüzü ya da ucu eksik olanlar
 
-| Eksik                              | Durum                                                                                                                               |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Sponsor logosu yükleme**         | `FILE_PURPOSES` içinde `sponsor_logo` var ama yükleme kuralı (`FILE_RULES`) yok; `sponsors.logo_file_id` hiçbir yerde doldurulmuyor |
-| **Diğer e-posta şablonları**       | Panelden yalnızca etkinliğin duyuru e-postası düzenlenebilir. Hesap ve davet e-postaları için düzenleme ekranı yok.                 |
-| **E-posta gönderim durumu ekranı** | Durum yalnızca veritabanında (`email_deliveries`); genel bir liste ekranı yok                                                       |
-| **Çok dilli arayüz**               | Bütün metinler Türkçe; çeviri altyapısı yok                                                                                         |
+| Eksik                              | Durum                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Diğer e-posta şablonları**       | Panelden yalnızca etkinliğin duyuru e-postası düzenlenebilir. Hesap ve davet e-postaları için düzenleme ekranı yok. |
+| **E-posta gönderim durumu ekranı** | Durum yalnızca veritabanında (`email_deliveries`); genel bir liste ekranı yok                                       |
+| **Çok dilli arayüz**               | Bütün metinler Türkçe; çeviri altyapısı yok                                                                         |
 
 Ekip, kullanıcı yönetimi ve Hesabım ekranları panelde yer alır. Oturum listesini açmak için gerekirse yeniden giriş yapılır. Tema düzenleyicisi logo, kapak ve arka planı ayrı ayrı yükler. Temaya yalnızca güvenlik taramasından geçen görseller eklenebilir.
+
+### Etkinlik kaynaklarının kapsamı
+
+- Sponsor logosu en fazla 5 MB boyutunda bir PNG, JPEG veya WebP dosyasıdır. Etkinlik sayfasında kullanılabilmesi
+  için dosyanın güvenlik taramasından geçmesi gerekir.
+- Bütçede planlanan eğitmen ve yardımcı maliyeti onaylanan ve ödenen hakedişlerin düzeltmeler dahil toplamıdır.
+  Gerçekleşen maliyet ödenen hakedişlerden gelir. Nakdi sponsor kaydının tutarı varsa planlanan ve gerçekleşen
+  gelire aynı değer girer. Ayni destek toplamların dışında kalır. Maliyet raporu CSV'si tutarları kuruşla verir.
+- İade zamanı, organizatörün veya yöneticinin iadeyi kaydettiği andır. İade edilen tahsis geçmişte görünür.
+- Öğün için önerilen kişi sayısı etkinliğin aktif katılımcı sayısıdır. Panel bu sayıyı düzenlemeye açar. Öğün
+  verisi toplu planlama içindir ve kişisel beslenme ya da sağlık bilgisi alanı içermez.
+- Ataması kaldırılan görev saklanır ve atanmamış görünür. Son tarihi geçmiş açık görevler metinle işaretlenir.
+- Yeni örnek içerik, `db:seed-demo` komutunun oluşturduğu etkinliklere eklenir. Komut mevcut örnek etkinlikleri
+  yeniden oluşturmaz.
 
 ### 1.3 Bilinçli olarak kapsam dışı bırakılanlar
 

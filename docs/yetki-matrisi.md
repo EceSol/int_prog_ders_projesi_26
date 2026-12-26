@@ -1,7 +1,7 @@
 # Yetki matrisi
 
 Bu belge, API'deki her uç noktaya kimin erişebildiğini gösterir. Matris `apps/api/src/modules/**/*.controller.ts`
-dosyalarındaki erişim bildirimlerinden ve ilgili servislerdeki ek kontrollerden çıkarıldı. API'de **204 uç nokta**
+dosyalarındaki erişim bildirimlerinden ve ilgili servislerdeki ek kontrollerden çıkarıldı. API'de **249 uç nokta**
 var (Better Auth'un `/api/auth/*` uçları hariç, bkz. `docs/mimari.md`):
 
 | Erişim bildirimi          | Uç sayısı | Anlamı                                                              |
@@ -9,8 +9,8 @@ var (Better Auth'un `/api/auth/*` uçları hariç, bkz. `docs/mimari.md`):
 | `@Public()`               |        17 | Oturum gerekmez                                                     |
 | `@ApplicantAccess()`      |        12 | Başvurucu oturumu ya da tam oturum                                  |
 | `@SignedIn()`             |         7 | Yalnızca tam oturum, rol şartı yok                                  |
-| `@AdminOnly()`            |         6 | Yalnızca sistem yöneticisi                                          |
-| `@EventAccess(...roller)` |       162 | Tam oturum + o etkinlikte listedeki rollerden biri (ya da yönetici) |
+| `@AdminOnly()`            |         7 | Yalnızca sistem yöneticisi                                          |
+| `@EventAccess(...roller)` |       206 | Tam oturum + o etkinlikte listedeki rollerden biri (ya da yönetici) |
 
 ## 1. Roller ve nasıl belirlendikleri
 
@@ -297,6 +297,25 @@ organizatörde ve sistem yöneticisindedir. Arşivde değişiklik yapılamaz.
 - Organizatör kendi etkinliğinin, sistem yöneticisi bütün etkinliklerin toplu raporunu arşivde de açabilir.
 - `reports.test.ts` başka etkinliğin organizatörünün ve diğer rollerin etkinlik raporuna erişemediğini sınar.
 - CSV ve PDF indirmeleri `report.exported` denetim kaydına yazılır.
+
+### 3.12 Sponsor logosu, bütçe, kaynaklar ve görev dağılımı
+
+| Uç                                                                                                          | Anon. | Başv. |    Kat.     | Eğt. | Yrd. | Jüri |    Org.     |    Yön.     |
+| ----------------------------------------------------------------------------------------------------------- | :---: | :---: | :---------: | :--: | :--: | :--: | :---------: | :---------: |
+| `POST E/files/sponsor-logo`, `GET E/files/sponsor-logo/:fileId`                                             |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |      ✓      |      ✓      |
+| `GET E/budget`, `GET E/budget.csv`                                                                          |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |      ✓      |      ✓      |
+| `POST E/budget/categories`, `PATCH/DELETE E/budget/categories/:id`                                          |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |      ✓      |      ✓      |
+| `POST E/budget/items`, `PATCH/DELETE E/budget/items/:id`                                                    |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |      ✓      |      ✓      |
+| `GET/POST E/resources`, `PATCH/DELETE E/resources/:id`                                                      |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |      ✓      |      ✓      |
+| `POST E/resource-allocations`, `PATCH E/resource-allocations/:id`, `POST E/resource-allocations/:id/return` |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |      ✓      |      ✓      |
+| `GET E/my/team/resources`                                                                                   |   ✗   |   ✗   | takım üyesi |  ✗   |  ✗   |  ✗   | takım üyesi | takım üyesi |
+| `GET E/meals` (öğün adı, zaman ve menü)                                                                     |   ✗   |   ✗   |      ✓      |  ✓   |  ✓   |  ✓   |      ✓      |      ✓      |
+| `POST E/meals`, `PATCH/DELETE E/meals/:id`                                                                  |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |      ✓      |      ✓      |
+| `GET/POST E/organizer-tasks`, `PATCH/DELETE E/organizer-tasks/:id`                                          |   ✗   |   ✗   |      ✗      |  ✗   |  ✗   |  ✗   |      ✓      |      ✓      |
+
+Takım tahsisinde aktif katılımcılık ve aktif takım üyeliği aranır. Organizatör ve yönetici tüm tahsisleri
+`GET E/resources` ile görür. Öğün kişi sayısı ve organizasyon notu da bu uçta döner. Bütçe ve kategori yazmaları
+denetim kaydı oluşturur. Etkinlik arşivdeyken bu uçlardaki okuma yetkileri geçerlidir.
 
 ## 4. Yetkiyi sınayan testler
 
