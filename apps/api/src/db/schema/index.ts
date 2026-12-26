@@ -6,3 +6,4 @@ export * from './training.js';
 export * from './jam.js';
 export * from './communication.js';
 export * from './audit.js';
+export * from './resources.js';

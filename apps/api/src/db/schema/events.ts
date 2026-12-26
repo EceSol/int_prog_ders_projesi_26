@@ -88,6 +88,7 @@ export const eventRoles = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    unique('event_roles_event_id_key').on(t.eventId, t.id),
     unique('event_roles_user_event_role_key').on(t.userId, t.eventId, t.role),
     index('event_roles_event_role_idx').on(t.eventId, t.role),
     oneOf('event_roles_role_check', t.role, EVENT_ROLES),

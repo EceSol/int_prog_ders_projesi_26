@@ -285,7 +285,7 @@ function kurusFromInput(value: unknown) {
   return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
 }
 
-const amountKurusSchema = z.preprocess(
+export const amountKurusSchema = z.preprocess(
   kurusFromInput,
   z
     .number({ error: 'Tutarı 1500 ya da 1500,50 biçiminde yaz' })
@@ -299,6 +299,7 @@ export const sponsorSchema = z.object({
   name: z.string().trim().min(2, 'Sponsor adı en az 2 karakter olmalı').max(120),
   tier: z.string().trim().max(60).default(''),
   websiteUrl: z.preprocess(blankToNull, httpsUrlSchema.nullable()).default(null),
+  logoFileId: optionalFileId,
   supportKind: z.enum(SPONSOR_SUPPORT_KINDS).default('in_kind'),
   /** Yalnızca organizatör görür; herkese açık sayfaya hiçbir koşulda girmez. */
   amountKurus: amountKurusSchema.default(null),
@@ -310,6 +311,7 @@ export const updateSponsorSchema = z
     name: sponsorSchema.shape.name,
     tier: z.string().trim().max(60),
     websiteUrl: z.preprocess(blankToNull, httpsUrlSchema.nullable()),
+    logoFileId: z.preprocess(blankToNull, idSchema.nullable()),
     supportKind: z.enum(SPONSOR_SUPPORT_KINDS),
     amountKurus: amountKurusSchema,
     supportNote: z.string().trim().max(1000),

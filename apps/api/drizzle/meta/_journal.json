@@ -57,6 +57,13 @@
       "when": 1798322386652,
       "tag": "0007_profil_ve_oyun_siniri",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798327844570,
+      "tag": "0008_etkinlik_kaynaklari",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { formatKurus } from './earnings.js';
+import type { BudgetSummary, BudgetTotals } from './schemas/resources.js';
 import { CLASS_YEAR_LABELS } from './schemas/application.js';
 import {
   APPLICATION_STATUSES,
@@ -55,6 +56,7 @@ export interface EventReport {
     belowThreshold: number;
   };
   earnings: { pendingKurus: number; approvedKurus: number; paidKurus: number; totalKurus: number };
+  budget: BudgetSummary;
   competition: { teams: number; submitted: number; finalized: number; published: number };
   jury: { expected: number; completed: number; results: { awards: number } | null };
 }
@@ -96,8 +98,19 @@ export function formatReportMetric({ value, unit }: ReportMetric) {
   return formatReportNumber(value) + (unit === 'hours' ? ' sa' : '');
 }
 
+export function budgetMetrics(totals: BudgetTotals): ReportMetric[] {
+  return [
+    { label: 'Planlanan gelir', value: totals.plannedIncomeKurus, unit: 'lira' },
+    { label: 'Gerçekleşen gelir', value: totals.actualIncomeKurus, unit: 'lira' },
+    { label: 'Planlanan gider', value: totals.plannedExpenseKurus, unit: 'lira' },
+    { label: 'Gerçekleşen gider', value: totals.actualExpenseKurus, unit: 'lira' },
+    { label: 'Planlanan fark', value: totals.plannedBalanceKurus, unit: 'lira' },
+    { label: 'Gerçekleşen fark', value: totals.actualBalanceKurus, unit: 'lira' },
+  ];
+}
+
 export function eventReportSections(report: EventReport): ReportSection[] {
-  const { applications, competition, earnings, jury, training } = report;
+  const { applications, budget, competition, earnings, jury, training } = report;
   return [
     {
       title: 'Başvuru',
@@ -152,6 +165,10 @@ export function eventReportSections(report: EventReport): ReportSection[] {
         { label: 'Ödenen', value: earnings.paidKurus, unit: 'lira' },
         { label: 'Toplam etkinlik maliyeti', value: earnings.totalKurus, unit: 'lira' },
       ],
+    },
+    {
+      title: 'Bütçe',
+      metrics: budgetMetrics(budget.totals),
     },
     {
       title: 'Yarışma',
