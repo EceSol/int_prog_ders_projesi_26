@@ -5,7 +5,7 @@ import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { conflict, invalidState, notFound } from '../../common/errors/app-error.js';
 import { DB, type Db } from '../../db/client.js';
-import { eventRoles, users } from '../../db/schema/index.js';
+import { eventRoles, organizerTasks, users } from '../../db/schema/index.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { lockEventForWrite } from './event-lock.js';
 
@@ -87,6 +87,12 @@ export class EventStaffService {
         if (active.length === 1 && active[0]?.roleId === roleId) {
           throw invalidState('Etkinliğin son etkin organizatörü çıkarılamaz.');
         }
+      }
+      if (target.role === 'organizer') {
+        await tx
+          .update(organizerTasks)
+          .set({ assigneeRoleId: null })
+          .where(and(eq(organizerTasks.eventId, event.id), eq(organizerTasks.assigneeRoleId, target.id)));
       }
       await tx.delete(eventRoles).where(eq(eventRoles.id, roleId));
       await this.audit.record(tx, actor, {

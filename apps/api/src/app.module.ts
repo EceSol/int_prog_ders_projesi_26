@@ -26,6 +26,7 @@ import { JuryModule } from './modules/jury/jury.module.js';
 import { AnnouncementsModule, CertificatesModule } from './modules/communication/communication.module.js';
 import { MailModule } from './modules/mail/mail.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
+import { ResourcesModule } from './modules/resources/resources.module.js';
 import { TrainingModule } from './modules/training/training.module.js';
 import { SelectionModule } from './modules/selection/selection.module.js';
 import { TeamsModule } from './modules/teams/teams.module.js';
@@ -91,6 +92,7 @@ export class AppModule {
         AttendanceModule,
         EarningsModule,
         ReportsModule,
+        ResourcesModule,
         TeamsModule,
       ],
       controllers: [HealthController],

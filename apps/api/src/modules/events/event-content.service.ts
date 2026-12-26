@@ -1,11 +1,11 @@
 import { MAX_ORDERED_ITEMS, type SponsorInput } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, max } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, max } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { invalidState, notFound } from '../../common/errors/app-error.js';
-import { DB, type Db } from '../../db/client.js';
-import { faqs, sponsors } from '../../db/schema/index.js';
+import { DB, type Db, type Tx } from '../../db/client.js';
+import { faqs, files, sponsors } from '../../db/schema/index.js';
 import { diffFields } from './changes.js';
 import { lockEventForWrite } from './event-lock.js';
 
@@ -98,6 +98,7 @@ export class EventContentService {
         name: sponsors.name,
         tier: sponsors.tier,
         websiteUrl: sponsors.websiteUrl,
+        logoFileId: sponsors.logoFileId,
         supportKind: sponsors.supportKind,
         amountKurus: sponsors.amountKurus,
         supportNote: sponsors.supportNote,
@@ -116,6 +117,7 @@ export class EventContentService {
         .from(sponsors)
         .where(eq(sponsors.eventId, event.id));
       this.requireRoom(last?.total ?? 0, 'sponsor');
+      await this.requireSponsorLogo(tx, event.id, input.logoFileId);
       const [created] = await tx
         .insert(sponsors)
         .values({ ...input, eventId: event.id, position: (last?.value ?? -1) + 1 })
@@ -141,6 +143,7 @@ export class EventContentService {
         .where(and(eq(sponsors.id, sponsorId), eq(sponsors.eventId, event.id)))
         .for('update');
       if (!current) throw notFound('Sponsor');
+      await this.requireSponsorLogo(tx, event.id, patch.logoFileId);
       const { changed, before, after, isEmpty } = diffFields(current, patch);
       if (isEmpty) return;
       await tx
@@ -173,6 +176,25 @@ export class EventContentService {
         details: { name: deleted.name, amountKurus: deleted.amountKurus },
       });
     });
+  }
+
+  private async requireSponsorLogo(tx: Tx, eventId: string, id?: string | null) {
+    if (!id) return;
+    const [file] = await tx
+      .select({ status: files.status })
+      .from(files)
+      .where(
+        and(
+          eq(files.id, id),
+          eq(files.eventId, eventId),
+          eq(files.purpose, 'sponsor_logo'),
+          eq(files.area, 'public'),
+          isNull(files.deletedAt),
+        ),
+      );
+    if (!file) throw notFound('Sponsor logosu');
+    if (file.status !== 'clean')
+      throw invalidState('Sponsor logosunun güvenlik taramasından geçmesi gerekiyor.');
   }
 
   async reorderSponsors(event: EventContext, requested: string[]) {
