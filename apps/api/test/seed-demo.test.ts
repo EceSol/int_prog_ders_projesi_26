@@ -64,6 +64,33 @@ it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıc
   const path = '/api/events/' + jam!.id;
   expect((await org.get(path + '/jam/submissions')).status).toBe(200);
   const member = await t.signIn({ email: 'ornek-jam-alacakaranlik-3@ornek.test' });
+  const workspace = path + '/my/team';
+  const tasks = (await member.get(workspace + '/tasks')).body.items;
+  expect(tasks).toHaveLength(3);
+  expect(tasks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ status: 'todo' }),
+      expect.objectContaining({ status: 'doing', assigneeId: expect.any(String) }),
+      expect.objectContaining({ status: 'done' }),
+    ]),
+  );
+  expect(
+    (await member.get(workspace + '/devlogs')).body.items.map((item: { title: string }) => item.title),
+  ).toEqual(['Dört sokak birleştirildi', 'İlk sokak hazır']);
+  expect((await member.get(workspace + '/support-tickets')).body).toEqual([
+    expect.objectContaining({ status: 'open' }),
+    expect.objectContaining({ status: 'resolved', resolution: expect.any(String) }),
+  ]);
+  expect((await org.get(path + '/jam/submissions')).body.teams).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        name: 'Gece Vardiyası',
+        tasks: { done: 1, total: 3 },
+        openTickets: 1,
+        latestDevlogAt: expect.any(String),
+      }),
+    ]),
+  );
   const game = await member.get(path + '/game');
   expect(game.body.phase).toBe('open');
   expect(game.body.game.versions).toEqual([
