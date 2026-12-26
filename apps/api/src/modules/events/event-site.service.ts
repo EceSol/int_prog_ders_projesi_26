@@ -147,8 +147,24 @@ export class EventSiteService {
       .where(eq(faqs.eventId, eventId))
       .orderBy(asc(faqs.position), asc(faqs.id));
     const sponsorRows = await executor
-      .select({ name: sponsors.name, tier: sponsors.tier, websiteUrl: sponsors.websiteUrl })
+      .select({
+        name: sponsors.name,
+        tier: sponsors.tier,
+        websiteUrl: sponsors.websiteUrl,
+        logoFileId: files.id,
+      })
       .from(sponsors)
+      .leftJoin(
+        files,
+        and(
+          eq(files.id, sponsors.logoFileId),
+          eq(files.eventId, sponsors.eventId),
+          eq(files.purpose, 'sponsor_logo'),
+          eq(files.area, 'public'),
+          eq(files.status, 'clean'),
+          isNull(files.deletedAt),
+        ),
+      )
       .where(eq(sponsors.eventId, eventId))
       .orderBy(asc(sponsors.position), asc(sponsors.id));
     const people = await this.loadPeople(executor, eventId);

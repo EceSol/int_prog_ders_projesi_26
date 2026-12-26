@@ -1,7 +1,14 @@
-import { CONSENT, DEFAULT_THEME_TOKENS, type Category } from '@gamejam/shared';
+import {
+  amountKurus,
+  CONSENT,
+  DEFAULT_THEME_TOKENS,
+  type ApplicationStatus,
+  type Category,
+} from '@gamejam/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import PDFDocument from 'pdfkit';
+import { lockEventForWrite } from '../modules/events/event-lock.js';
 import { EventSiteService } from '../modules/events/event-site.service.js';
 import type { FileStorage } from '../modules/files/file-storage.js';
 import { extractEntry, listArchive } from '../modules/jam/game-archive.js';
@@ -17,9 +24,14 @@ import {
   attendanceSessions,
   awardCategories,
   awards,
+  budgetCategories,
+  budgetItems,
   categoryQuotas,
+  criteria,
+  criteriaSets,
   departments,
   devlogs,
+  earnings,
   eventArchives,
   eventRoles,
   events,
@@ -32,8 +44,16 @@ import {
   gameVersionFiles,
   gameVersions,
   invitations,
+  inventoryResources,
   jams,
+  juryEvaluations,
+  juryScores,
+  meals,
+  organizerTasks,
   participants,
+  resourceAllocations,
+  selectionEntries,
+  selectionLists,
   sponsors,
   storageUsage,
   supportTickets,
@@ -109,6 +129,11 @@ const SAMPLES = [
 
 type Person = { email: string; name: string };
 type Enrollment = { participantId: string; userId: string; category: Category };
+type Unit = { facultyId: string; id: string };
+type SampleOutcome = 'confirmed' | 'rejected' | 'waitlisted' | 'withdrawn';
+type SampleApplication = { applicationId: string; category: Category; status: SampleOutcome };
+
+const returningApplicant = { email: 'sedef-ayaz@ornek.test', name: 'Sedef Ayaz' };
 type Sample = (typeof SAMPLES)[number];
 
 /** Yalnızca örnek kişiye ait, gerçek bir PDF dosyası üretir. Dışarıdan belge almaz. */
@@ -146,11 +171,12 @@ export async function insertDemoData(db: Db, storage: FileStorage, passwordHash:
       const staff = await tx
         .select({ id: users.id, email: users.email })
         .from(users)
-        .where(inArray(users.email, ['organizator@ornek.test', 'egitmen@ornek.test']));
+        .where(inArray(users.email, ['organizator@ornek.test', 'egitmen@ornek.test', 'juri@ornek.test']));
       const organizerId = staff.find((user) => user.email === 'organizator@ornek.test')?.id;
       const instructorId = staff.find((user) => user.email === 'egitmen@ornek.test')?.id;
-      if (!organizerId || !instructorId)
-        throw new Error('Örnek organizatör ve eğitmen hesapları bulunamadı.');
+      const jurorId = staff.find((user) => user.email === 'juri@ornek.test')?.id;
+      if (!organizerId || !instructorId || !jurorId)
+        throw new Error('Örnek organizatör, eğitmen ve jüri hesapları bulunamadı.');
 
       async function store(content: Buffer) {
         const key = randomUUID();
@@ -172,17 +198,21 @@ export async function insertDemoData(db: Db, storage: FileStorage, passwordHash:
         return user.id;
       }
 
-      async function enroll(
+      async function createApplication(
         eventId: string,
         person: Person,
+        userId: string,
         category: Category,
         at: Date,
+        unit: Unit,
+        classYear: number,
+        status: SampleOutcome,
         formVersionId: string | null,
-      ) {
-        const userId = await createAccount(person);
-        if (!userId) return;
-        if (!department) throw new Error('Örnek bölüm bulunamadı.');
-        const receivedAt = afterHours(at, -7);
+        submissionOffset: number,
+      ): Promise<SampleApplication> {
+        const receivedAt = afterHours(at, submissionOffset - 1);
+        const submittedAt = afterHours(at, submissionOffset);
+        const verifiedAt = afterHours(submittedAt, 1);
         const pdf = await demoTranscript(person);
         const storageKey = await store(pdf);
         const [file] = await tx
@@ -208,7 +238,7 @@ export async function insertDemoData(db: Db, storage: FileStorage, passwordHash:
           .values({
             eventId,
             applicantId: userId,
-            status: 'confirmed',
+            status,
             category,
             fullName: person.name,
             studentNo:
@@ -220,43 +250,82 @@ export async function insertDemoData(db: Db, storage: FileStorage, passwordHash:
                 .toUpperCase(),
             phone: '05550000000',
             email: person.email,
-            facultyId: department.facultyId,
-            departmentId: department.id,
-            classYear: 3,
+            facultyId: unit.facultyId,
+            departmentId: unit.id,
+            classYear,
             gpa: 3.2,
             transcriptFileId: file!.id,
-            verifiedFileId: file!.id,
+            verifiedFileId: status === 'withdrawn' ? null : file!.id,
             experience: 'Küçük oyun prototipleri hazırladım.',
             technologies: ['Godot'],
             motivation: 'Takım çalışmasıyla yeni oyunlar geliştirmek istiyorum.',
             formVersionId,
             consentVersion: CONSENT.version,
             consentAt: receivedAt,
-            studentVerifiedAt: afterHours(at, -5),
-            studentVerifiedBy: organizerId,
-            submittedAt: afterHours(at, -6),
+            studentVerifiedAt: status === 'withdrawn' ? null : verifiedAt,
+            studentVerifiedBy: status === 'withdrawn' ? null : organizerId,
+            submittedAt,
+            createdAt: receivedAt,
+            updatedAt: at,
           })
           .returning({ id: applications.id });
 
-        const history = [
-          ['draft', 'submitted', userId, -6],
-          ['submitted', 'verified', organizerId, -5],
-          ['verified', 'in_review', organizerId, -4],
-          ['in_review', 'selected', organizerId, -3],
-          ['selected', 'invited', organizerId, -2],
-          ['invited', 'confirmed', userId, 0],
-        ] as const;
+        const history: [ApplicationStatus, ApplicationStatus, string | undefined, Date][] = [
+          ['draft', 'submitted', userId, submittedAt],
+        ];
+        if (status === 'withdrawn') {
+          history.push(['submitted', 'withdrawn', userId, afterHours(submittedAt, 1)]);
+        } else {
+          history.push(
+            ['submitted', 'verified', organizerId, verifiedAt],
+            ['verified', 'in_review', organizerId, afterHours(verifiedAt, 1)],
+            ['in_review', status === 'confirmed' ? 'selected' : status, organizerId, afterHours(at, -3)],
+          );
+        }
+        if (status === 'confirmed') {
+          history.push(
+            ['selected', 'invited', organizerId, afterHours(at, -2)],
+            ['invited', 'confirmed', userId, at],
+          );
+        }
         const applicationId = application!.id;
         await tx.insert(applicationStatusHistory).values(
-          history.map(([fromStatus, toStatus, actorId, hour]) => ({
+          history.map(([fromStatus, toStatus, actorId, createdAt]) => ({
             eventId,
             applicationId,
             fromStatus,
             toStatus,
             actorId,
-            createdAt: afterHours(at, hour),
+            createdAt,
           })),
         );
+        return { applicationId, category, status };
+      }
+
+      async function enroll(
+        eventId: string,
+        person: Person,
+        category: Category,
+        at: Date,
+        formVersionId: string | null,
+        submissionOffset = -6,
+      ) {
+        const userId = await createAccount(person);
+        if (!userId) return;
+        if (!department) throw new Error('Örnek bölüm bulunamadı.');
+        const application = await createApplication(
+          eventId,
+          person,
+          userId,
+          category,
+          at,
+          department,
+          3,
+          'confirmed',
+          formVersionId,
+          submissionOffset,
+        );
+        const { applicationId } = application;
         const [seat] = await tx
           .update(categoryQuotas)
           .set({ occupied: sql`${categoryQuotas.occupied} + 1` })
@@ -283,7 +352,8 @@ export async function insertDemoData(db: Db, storage: FileStorage, passwordHash:
           .values({ eventId, userId, applicationId, category, confirmedAt: at })
           .returning({ id: participants.id });
         await tx.insert(eventRoles).values({ eventId, userId, role: 'participant' });
-        return { participantId: participant!.id, userId, category } satisfies Enrollment;
+        return { participantId: participant!.id, userId, ...application } satisfies Enrollment &
+          SampleApplication;
       }
 
       const [form] = await tx
@@ -307,30 +377,39 @@ export async function insertDemoData(db: Db, storage: FileStorage, passwordHash:
             description: sample.description,
             location: 'Balıkesir',
             year,
-            status: sample.archived ? 'archived' : 'published',
+            status: 'published',
             createdBy: organizerId,
             publishedAt: afterHours(start, -336),
-            archivedAt: sample.archived ? afterHours(start, 96) : null,
+            createdAt: afterHours(start, -336),
+            updatedAt: afterHours(start, -336),
           })
           .onConflictDoNothing({ target: events.slug })
           .returning({ id: events.id });
         if (!event) continue;
         const eventId = event.id;
+        await lockEventForWrite(tx, eventId);
+        const enrollmentAt = afterHours(start, -120);
+        const resultsAt = afterHours(enrollmentAt, -3);
         await tx.insert(eventSettings).values({
           eventId,
           teamCount: 2,
           programmersPerTeam: 1,
           designersPerTeam: 1,
+          selectionResultsAt: resultsAt,
           juryResultsAt: sample.archived ? afterHours(start, 72) : null,
         });
         await tx.insert(categoryQuotas).values([
-          { eventId, category: 'programmer', capacity: 2 },
-          { eventId, category: 'designer', capacity: 2 },
+          { eventId, category: 'programmer', capacity: 2, waitlistCapacity: sample.archived ? 0 : 1 },
+          { eventId, category: 'designer', capacity: 2, waitlistCapacity: sample.archived ? 1 : 0 },
         ]);
-        await tx.insert(eventRoles).values([
-          { eventId, userId: organizerId, role: 'organizer' },
-          { eventId, userId: instructorId, role: 'instructor' },
-        ]);
+        const [organizerRole] = await tx
+          .insert(eventRoles)
+          .values([
+            { eventId, userId: organizerId, role: 'organizer' },
+            { eventId, userId: instructorId, role: 'instructor' },
+            { eventId, userId: jurorId, role: 'jury' },
+          ])
+          .returning({ id: eventRoles.id });
         await insertDefaultInputTypes(tx, eventId);
         await tx.insert(eventStages).values([
           {
@@ -352,23 +431,96 @@ export async function insertDemoData(db: Db, storage: FileStorage, passwordHash:
           themeDescription: sample.description,
         });
         const roster: Enrollment[] = [];
+        const sampleApplications: SampleApplication[] = [];
         for (const [index, name] of sample.names.entries()) {
           const person = { email: sample.slug + '-' + (index + 1) + '@ornek.test', name };
           const row = await enroll(
             eventId,
             person,
             index % 2 === 0 ? 'programmer' : 'designer',
-            afterHours(start, -120),
+            enrollmentAt,
             null,
+            -54,
           );
           if (!row) throw new Error('Örnek etkinliğin kişi adresi zaten kullanılıyor: ' + person.email);
           roster.push(row);
+          sampleApplications.push(row);
         }
+        const cases = [
+          {
+            person: returningApplicant,
+            unit: 'Matematik',
+            category: 'programmer',
+            classYear: 2,
+            status: sample.archived ? 'rejected' : 'waitlisted',
+          },
+          {
+            person: sample.archived
+              ? { email: 'ilgaz-yosun@ornek.test', name: 'Ilgaz Yosun' }
+              : { email: 'defne-yamac@ornek.test', name: 'Defne Yamaç' },
+            unit: 'Grafik Tasarımı',
+            category: 'designer',
+            classYear: 4,
+            status: sample.archived ? 'waitlisted' : 'rejected',
+          },
+          {
+            person: sample.archived
+              ? { email: 'arya-cise@ornek.test', name: 'Arya Çise' }
+              : { email: 'baran-esinti@ornek.test', name: 'Baran Esinti' },
+            unit: 'İşletme',
+            category: 'designer',
+            classYear: 1,
+            status: 'withdrawn',
+          },
+        ] as const;
+        const units = await tx
+          .select({ id: departments.id, facultyId: departments.facultyId, name: departments.name })
+          .from(departments)
+          .where(
+            inArray(
+              departments.name,
+              cases.map(({ unit }) => unit),
+            ),
+          );
+        for (const entry of cases) {
+          const unit = units.find(({ name }) => name === entry.unit);
+          if (!unit) throw new Error('Örnek bölüm bulunamadı: ' + entry.unit);
+          const createdId = await createAccount(entry.person);
+          const [existing] =
+            !createdId && entry.person === returningApplicant
+              ? await tx.select({ id: users.id }).from(users).where(eq(users.email, entry.person.email))
+              : [];
+          const userId = createdId ?? existing?.id;
+          if (!userId)
+            throw new Error('Örnek etkinliğin kişi adresi zaten kullanılıyor: ' + entry.person.email);
+          sampleApplications.push(
+            await createApplication(
+              eventId,
+              entry.person,
+              userId,
+              entry.category,
+              enrollmentAt,
+              unit,
+              entry.classYear,
+              entry.status,
+              null,
+              -54,
+            ),
+          );
+        }
+        await createSelection(tx, eventId, organizerId, sampleApplications, resultsAt);
         const gameIds = await createTeamsAndGames(tx, store, sample, eventId, organizerId, roster, start);
+        await createTraining(tx, eventId, organizerId, instructorId, roster, start, sample.archived);
         if (sample.archived) {
-          await createArchive(tx, db, eventId, organizerId, gameIds, afterHours(start, 96));
+          await createJury(tx, eventId, organizerId, jurorId, start);
+          const archivedAt = afterHours(start, 96);
+          await tx
+            .update(events)
+            .set({ status: 'archived', archivedAt, updatedAt: archivedAt })
+            .where(eq(events.id, eventId));
+          await createArchive(tx, db, eventId, organizerId, gameIds, archivedAt);
         } else {
-          await createTraining(tx, eventId, organizerId, instructorId, roster, start);
+          await createResources(tx, eventId, organizerRole!.id, start, roster.length);
         }
         added.push(sample.slug);
       }
@@ -387,8 +539,12 @@ async function createTraining(
   instructorId: string,
   roster: Enrollment[],
   start: Date,
+  archived: boolean,
 ) {
-  const topics = ['Oyun döngüsü ve prototip', 'Işık, renk ve sahne tasarımı'];
+  const topics = [
+    'Oyun döngüsü ve prototip',
+    archived ? 'Ses, ritim ve geri bildirim' : 'Işık, renk ve sahne tasarımı',
+  ];
   for (const [index, title] of topics.entries()) {
     const startsAt = afterHours(start, -48 + index * 24);
     const endsAt = afterHours(startsAt, 2);
@@ -401,13 +557,39 @@ async function createTraining(
         startsAt,
         endsAt,
         status: 'completed',
+        createdAt: afterHours(startsAt, -24),
+        updatedAt: endsAt,
       })
       .returning({ id: trainings.id });
     const trainingId = training!.id;
-    await tx.insert(trainingStaff).values({ eventId, trainingId, userId: instructorId, role: 'instructor' });
+    const [staff] = await tx
+      .insert(trainingStaff)
+      .values({ eventId, trainingId, userId: instructorId, role: 'instructor' })
+      .returning({ id: trainingStaff.id });
+    if (archived) {
+      const hourlyRateKurus = 40_000;
+      const minutes = 120;
+      await tx.insert(earnings).values({
+        eventId,
+        trainingStaffId: staff!.id,
+        userId: instructorId,
+        plannedMinutes: minutes,
+        actualMinutes: minutes,
+        approvedMinutes: minutes,
+        hourlyRateKurus,
+        amountKurus: amountKurus(minutes, hourlyRateKurus),
+        status: 'paid',
+        approvedBy: organizerId,
+        approvedAt: endsAt,
+        paidAt: afterHours(endsAt, 1),
+        paymentNote: 'Atölye ücreti ödendi',
+        createdAt: endsAt,
+        updatedAt: afterHours(endsAt, 1),
+      });
+    }
     const [session] = await tx
       .insert(attendanceSessions)
-      .values({ eventId, trainingId, title, startsAt, endsAt })
+      .values({ eventId, trainingId, title, startsAt, endsAt, createdAt: startsAt })
       .returning({ id: attendanceSessions.id });
     await tx.insert(attendanceRecords).values(
       roster.map(({ participantId }, seat): typeof attendanceRecords.$inferInsert => ({
@@ -422,6 +604,217 @@ async function createTraining(
       })),
     );
   }
+}
+
+async function createSelection(
+  tx: Tx,
+  eventId: string,
+  organizerId: string,
+  rows: SampleApplication[],
+  at: Date,
+) {
+  const [set] = await tx
+    .insert(criteriaSets)
+    .values({
+      eventId,
+      kind: 'selection',
+      version: 1,
+      status: 'active',
+      createdBy: organizerId,
+      createdAt: afterHours(at, -24),
+    })
+    .returning({ id: criteriaSets.id });
+  await tx.insert(criteria).values({ eventId, setId: set!.id, name: 'Atölye deneyimi', weight: 100 });
+  const [list] = await tx
+    .insert(selectionLists)
+    .values({
+      eventId,
+      criteriaSetId: set!.id,
+      version: 1,
+      status: 'final',
+      createdBy: organizerId,
+      finalizedBy: organizerId,
+      createdAt: afterHours(at, -1),
+      finalizedAt: at,
+      publishedAt: at,
+    })
+    .returning({ id: selectionLists.id });
+  const ranks = { programmer: 0, designer: 0 };
+  await tx.insert(selectionEntries).values(
+    rows.flatMap(({ applicationId, category, status }) => {
+      if (status === 'withdrawn') return [];
+      const rank = ++ranks[category];
+      const score = status === 'rejected' ? 45 : 95 - rank * 5;
+      return [
+        {
+          eventId,
+          listId: list!.id,
+          applicationId,
+          category,
+          outcome: status === 'confirmed' ? ('selected' as const) : status,
+          rank,
+          score,
+          breakdown: {},
+          isManual: true,
+          manualReason: 'Örnek seçim listesi',
+        },
+      ];
+    }),
+  );
+}
+
+async function createJury(tx: Tx, eventId: string, organizerId: string, jurorId: string, start: Date) {
+  const submittedAt = afterHours(start, 60);
+  const [set] = await tx
+    .insert(criteriaSets)
+    .values({
+      eventId,
+      kind: 'jury',
+      version: 1,
+      status: 'active',
+      createdBy: organizerId,
+      createdAt: afterHours(start, 36),
+      lockedAt: submittedAt,
+    })
+    .returning({ id: criteriaSets.id });
+  const topics = await tx
+    .insert(criteria)
+    .values([
+      { eventId, setId: set!.id, name: 'Oynanış', weight: 60, position: 0 },
+      { eventId, setId: set!.id, name: 'Tema uyumu', weight: 40, position: 1 },
+    ])
+    .returning({ id: criteria.id, position: criteria.position });
+  const versions = await tx
+    .select({ id: gameVersions.id })
+    .from(gameVersions)
+    .where(and(eq(gameVersions.eventId, eventId), eq(gameVersions.isFinal, true)));
+  for (const [index, version] of versions.entries()) {
+    const [evaluation] = await tx
+      .insert(juryEvaluations)
+      .values({
+        eventId,
+        gameVersionId: version.id,
+        jurorId,
+        criteriaSetId: set!.id,
+        status: 'submitted',
+        feedback: 'Oyun döngüsü anlaşılır ve tema oynanışa yansıyor.',
+        submittedAt,
+        createdAt: submittedAt,
+        updatedAt: submittedAt,
+      })
+      .returning({ id: juryEvaluations.id });
+    await tx.insert(juryScores).values(
+      topics.map((topic) => ({
+        eventId,
+        evaluationId: evaluation!.id,
+        criterionId: topic.id,
+        score: 8 + Number(index === topic.position),
+      })),
+    );
+  }
+}
+
+async function createResources(
+  tx: Tx,
+  eventId: string,
+  organizerRoleId: string,
+  start: Date,
+  headcount: number,
+) {
+  const [venue, catering, registration] = await tx
+    .insert(budgetCategories)
+    .values([
+      { eventId, name: 'Mekân' },
+      { eventId, name: 'İkram' },
+      { eventId, name: 'Kayıt' },
+    ])
+    .returning({ id: budgetCategories.id });
+  const date = start.toISOString().slice(0, 10);
+  await tx.insert(budgetItems).values([
+    {
+      eventId,
+      categoryId: venue!.id,
+      kind: 'expense',
+      description: 'Atölye salonu',
+      plannedKurus: 250_000,
+      actualKurus: 230_000,
+      date,
+    },
+    {
+      eventId,
+      categoryId: catering!.id,
+      kind: 'expense',
+      description: 'Öğle ikramı',
+      plannedKurus: 60_000,
+      actualKurus: 54_000,
+      date,
+    },
+    {
+      eventId,
+      categoryId: registration!.id,
+      kind: 'income',
+      description: 'Atölye biletleri',
+      plannedKurus: 120_000,
+      actualKurus: 100_000,
+      date,
+    },
+  ]);
+  await tx
+    .insert(sponsors)
+    .values({ eventId, name: 'Günbatımı Atölyesi', supportKind: 'cash', amountKurus: 240_000 });
+  const [equipment] = await tx
+    .insert(inventoryResources)
+    .values([
+      { eventId, name: 'Çizim tableti', kind: 'equipment', quantity: 4 },
+      { eventId, name: 'Atölye bilgisayarı', kind: 'computer', quantity: 6 },
+      { eventId, name: 'Ortak çalışma masası', kind: 'workspace', quantity: 2 },
+    ])
+    .returning({ id: inventoryResources.id });
+  const [team] = await tx
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.eventId, eventId), eq(teams.number, 1)));
+  await tx.insert(resourceAllocations).values({
+    eventId,
+    resourceId: equipment!.id,
+    teamId: team!.id,
+    quantity: 1,
+    note: 'Çizim masasında teslim edildi.',
+  });
+  await tx.insert(meals).values([
+    {
+      eventId,
+      name: 'Öğle yemeği',
+      startsAt: afterHours(start, 26),
+      headcount,
+      menu: 'Mercimek çorbası ve sebzeli pilav',
+    },
+    {
+      eventId,
+      name: 'Ara ikram',
+      startsAt: afterHours(start, 30),
+      headcount,
+      menu: 'Meyve, kurabiye ve çay',
+    },
+  ]);
+  await tx.insert(organizerTasks).values([
+    {
+      eventId,
+      title: 'Sunum sırasını doğrula',
+      description: 'Takımlarla salon saatlerini paylaş.',
+      assigneeRoleId: organizerRoleId,
+      dueAt: afterHours(start, 36),
+      status: 'doing',
+    },
+    { eventId, title: 'Projeksiyon bağlantısını dene', dueAt: afterHours(start, 4), status: 'todo' },
+    {
+      eventId,
+      title: 'Atölye masalarını kur',
+      assigneeRoleId: organizerRoleId,
+      dueAt: start,
+      status: 'done',
+    },
+  ]);
 }
 
 type Store = (content: Buffer) => Promise<string>;

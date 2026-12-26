@@ -24,6 +24,7 @@ import {
 } from '../../db/schema/index.js';
 import { AttendanceService } from '../attendance/attendance.service.js';
 import { JURY_KIND, readResultsClock } from '../jury/jury.helpers.js';
+import { readBudget } from '../resources/budget-read.js';
 import { applicationReport } from './application-report.js';
 import {
   acceptedApplication,
@@ -65,6 +66,8 @@ export class ReportsService {
           this.juryReport(db, event.id),
         ]);
       const participation = attendance.get(event.id);
+      const ledger = earnings.get(event.id) ?? emptyEarnings();
+      const { totals, distribution } = await readBudget(db, event.id, ledger);
       return {
         event,
         generatedAt: now.toISOString(),
@@ -81,7 +84,8 @@ export class ReportsService {
           attendanceRate: participation?.rate ?? null,
           belowThreshold: participation?.below ?? 0,
         },
-        earnings: earnings.get(event.id) ?? emptyEarnings(),
+        earnings: ledger,
+        budget: { totals, distribution },
         competition: competition.get(event.id) ?? emptyCompetition(),
         jury,
       };

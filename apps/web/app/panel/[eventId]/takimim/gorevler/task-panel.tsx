@@ -4,12 +4,10 @@ import { taskInputSchema, TASK_STATUSES, taskStatusSchema, WORKSPACE_LIMITS } fr
 import { useState } from 'react';
 import { ActionForm } from '@/components/action-form';
 import { SaveForm } from '@/components/save-form';
+import { TaskStatusField, taskStatusLabels } from '@/components/task-status-field';
 import { buttonClass, Field, Select, TextArea, textLink } from '@/components/ui';
 import { api } from '@/lib/api';
-import type { Task, TaskBoard, TaskStatus } from '@/lib/workspace';
-
-const labels: Record<TaskStatus, string> = { todo: 'Yapılacak', doing: 'Yapılıyor', done: 'Bitti' };
-const statuses = TASK_STATUSES.map((value) => ({ value, label: labels[value] }));
+import type { Task, TaskBoard } from '@/lib/workspace';
 
 function TaskForm({ path, members, task }: { path: string; members: TaskBoard['members']; task?: Task }) {
   const [revision, setRevision] = useState(0);
@@ -49,15 +47,7 @@ function TaskForm({ path, members, task }: { path: string; members: TaskBoard['m
             defaultValue={task?.assigneeId ?? ''}
             error={fields.assigneeId}
           />
-          {!task && (
-            <Select
-              name="status"
-              label="Durum"
-              options={statuses}
-              defaultValue="todo"
-              error={fields.status}
-            />
-          )}
+          {!task && <TaskStatusField error={fields.status} />}
         </>
       )}
     </SaveForm>
@@ -81,7 +71,7 @@ export function TaskPanel({ base, board, readOnly }: { base: string; board: Task
           return (
             <section key={status} aria-labelledby={`durum-${status}`} className="grid min-w-0 gap-3">
               <h2 id={`durum-${status}`} className="text-xl font-bold">
-                {labels[status]}
+                {taskStatusLabels[status]}
               </h2>
               {tasks.length === 0 && <p className="text-ink-soft">Görev yok.</p>}
               <ul className="grid gap-3">
@@ -107,15 +97,7 @@ export function TaskPanel({ base, board, readOnly }: { base: string; board: Task
                             resetKey={task.status}
                             submitLabel="Durumu güncelle"
                           >
-                            {(fields) => (
-                              <Select
-                                name="status"
-                                label="Durum"
-                                options={statuses}
-                                defaultValue={task.status}
-                                error={fields.status}
-                              />
-                            )}
+                            {(fields) => <TaskStatusField status={task.status} error={fields.status} />}
                           </SaveForm>
                           <details>
                             <summary className={textLink}>Görevi düzenle</summary>

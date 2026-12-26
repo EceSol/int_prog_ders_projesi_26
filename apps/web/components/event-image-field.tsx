@@ -12,7 +12,7 @@ export type ImageState =
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
-export function ThemeImageField({
+export function EventImageField({
   path,
   label,
   image,
@@ -86,7 +86,7 @@ export function ThemeImageField({
   const uploading = image.status === 'uploading';
   const status = {
     empty: 'Görsel eklenmedi.',
-    removed: 'Yeni sürümde bu görsel kaldırılacak.',
+    removed: 'Kaydedildiğinde bu görsel kaldırılacak.',
     uploading: 'Yükleniyor',
     quarantined: 'Güvenlik taraması bekleniyor.',
     clean: 'Görsel taramadan geçti.',

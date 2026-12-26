@@ -165,21 +165,32 @@ function People({ site }: { site: SiteData }) {
   );
 }
 
-function Sponsors({ site }: { site: SiteData }) {
+function Sponsors({ site, imageUrl }: { site: SiteData; imageUrl: (id: string) => string }) {
   return (
     <ul className="grid gap-2">
-      {site.sponsors.map((sponsor, index) => (
-        <li key={`${sponsor.name}-${index}`} className="flex flex-wrap items-baseline gap-x-3">
-          {sponsor.websiteUrl ? (
-            <a href={sponsor.websiteUrl} rel="noopener noreferrer" className={`${link} wrap-anywhere`}>
-              {sponsor.name}
-            </a>
-          ) : (
-            <span className="font-semibold wrap-anywhere">{sponsor.name}</span>
-          )}
-          {sponsor.tier && <span>{sponsor.tier}</span>}
-        </li>
-      ))}
+      {site.sponsors.map((sponsor, index) => {
+        const label = sponsor.logoFileId ? (
+          <img
+            src={imageUrl(sponsor.logoFileId)}
+            alt={sponsor.name}
+            className="max-h-16 max-w-40 object-contain"
+          />
+        ) : (
+          sponsor.name
+        );
+        return (
+          <li key={`${sponsor.name}-${index}`} className="flex flex-wrap items-baseline gap-x-3">
+            {sponsor.websiteUrl ? (
+              <a href={sponsor.websiteUrl} rel="noopener noreferrer" className={`${link} wrap-anywhere`}>
+                {label}
+              </a>
+            ) : (
+              <span className="font-semibold wrap-anywhere">{label}</span>
+            )}
+            {sponsor.tier && <span>{sponsor.tier}</span>}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -211,7 +222,7 @@ function Faq({ site }: { site: SiteData }) {
  * Bölümün gösterilecek içeriği; yoksa null. Boşluk, öğe oluşturulmadan ÖNCE denetlenir: bir bileşenin
  * kendi içinde null döndürmesi yetmez, çünkü bileşen öğesi her zaman doludur ve başlık yine çizilirdi.
  */
-function sectionBody(key: SectionKey, site: SiteData): ReactNode {
+function sectionBody(key: SectionKey, site: SiteData, imageUrl: (id: string) => string): ReactNode {
   switch (key) {
     case 'countdown': {
       // Arşivdeki etkinlik artık işlemiyor: yaklaşan bir aşama yoktur, geri sayım gösterilmez.
@@ -233,7 +244,7 @@ function sectionBody(key: SectionKey, site: SiteData): ReactNode {
     case 'people':
       return peopleGroups(site).length === 0 ? null : <People site={site} />;
     case 'sponsors':
-      return site.sponsors.length === 0 ? null : <Sponsors site={site} />;
+      return site.sponsors.length === 0 ? null : <Sponsors site={site} imageUrl={imageUrl} />;
     case 'faq':
       return site.faqs.length === 0 ? null : <Faq site={site} />;
   }
@@ -265,7 +276,9 @@ export function SiteView({
     );
   const stageRows = describeStages(site.stages, site.now);
   // Geri sayım bölümü seçiliyse sayaç kahramanın sağ üstüne çıkar; aşağıda ayrıca gösterilmez.
-  const heroCountdown = site.theme.sections.includes('countdown') ? sectionBody('countdown', site) : null;
+  const heroCountdown = site.theme.sections.includes('countdown')
+    ? sectionBody('countdown', site, imageUrl)
+    : null;
   return (
     <ThemeBox
       id="site-theme"
@@ -363,7 +376,7 @@ export function SiteView({
           )}
           {site.theme.sections.map((key) => {
             if (key === 'countdown') return null;
-            const body = sectionBody(key, site);
+            const body = sectionBody(key, site, imageUrl);
             if (!body && mode === 'public') return null;
             return (
               <section

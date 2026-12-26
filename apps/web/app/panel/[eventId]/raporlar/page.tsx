@@ -107,6 +107,7 @@ function ReportSections({ report, filtered }: { report: EventReport; filtered: b
     noApplications &&
     report.training.plannedMinutes === 0 &&
     report.earnings.totalKurus === 0 &&
+    !report.budget.distribution.some(({ plannedKurus, actualKurus }) => plannedKurus || actualKurus) &&
     report.competition.teams === 0 &&
     !report.jury.results;
   return (

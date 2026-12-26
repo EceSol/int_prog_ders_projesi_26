@@ -19,10 +19,11 @@ Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
    Jüri üyeleri kesin oyun sürümünü etkin ölçütlerle puanlar. Tam oturum açmış kullanıcılar kategoride bir oy kullanabilir.
 9. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
 10. **Raporlar:** etkinlik istatistikleri, CSV ve PDF, yıllar arası etkinlik karşılaştırması.
+11. **Etkinlik kaynakları** bütçe, envanter, takım tahsisleri, ikram ve organizatör görev dağılımını kapsar.
 
 ### Raporlar ve istatistikler
 
-- Organizatör ve sistem yöneticisi **Etkinlik → Raporlar** bölümünde başvuru, eğitim ve devam, hakediş, yarışma
+- Organizatör ve sistem yöneticisi **Etkinlik → Raporlar** bölümünde başvuru, eğitim ve devam, hakediş, bütçe, yarışma
   ve jüri sayılarını görür. Kategori ve fakülte süzgeçleri yalnızca başvurulara uygulanır. Taslaklar ayrı sayılır.
 - CSV ve PDF aynı süzgeçleri kullanır. Raporlarda toplu sayılar yer alır. Jüri sonuçları açıklandığında ödül
   sayısı görünür. Arşivde de rapor alınabilir ve her indirme denetim kaydına yazılır.
@@ -103,6 +104,7 @@ docs              Belge seti (aşağıda)
 | `attendance`   | Yoklama oturumları, QR ve elle yoklama, devam özeti                                          |
 | `earnings`     | Eğitmen hakedişi, tarifeler, düzeltme, ödeme, CSV                                            |
 | `teams`        | Yaratıcı girdiler, takım dağıtımı, takım çalışma alanı                                       |
+| `resources`    | Bütçe, envanter, takım tahsisleri, öğünler ve organizatör görevleri                          |
 | `jam`          | Jam takvimi, süre uzatma, oyun teslimi, HTML5 oyun yayını, herkese açık galeri               |
 | `files`        | Yükleme, karantina, virüs tarama, indirme                                                    |
 | `mail`         | E-posta kutusu (outbox), şablonlar, SMTP gönderimi                                           |
@@ -125,7 +127,7 @@ pnpm dev
 - Uygulama: <http://localhost:3000> (örnek hesap: `yonetici@ornek.test`, parola `.env` içindeki `SEED_PASSWORD`)
 - API dokümanı (yalnızca geliştirmede): <http://localhost:3001/api/docs>
 - Gönderilen e-postalar: <http://localhost:8025>
-- `pnpm db:seed-demo` komutunu `db:seed` sonrasında çalıştır. Başvurusu açık örneğe ek olarak Alacakaranlık Game Jam yarışma aşamasında, Kıyı Game Jam ise geçen yılın arşivinde görünür. Yarışma örneğinde ekipler, eğitimler, yoklama ve biri yüklenmiş iki oyun bulunur. Gece Vardiyası takımında üç görev, iki günlük kaydı ve biri çözülmüş iki destek talebi vardır. Arşiv örneği yayımlanmış galeri kayıtları, ödüller, sponsor ve saklanmış tema içerir. Oyun paketlerini komutun kendisi üretir; arşivdeki iki oyun galeriden tarayıcıda oynanır. Örnek kişilerin e-postaları `ornek.test` alanındadır. Komut yeniden çalıştırılabilir.
+- `pnpm db:seed-demo` komutunu `db:seed` sonrasında çalıştır. Başvurusu açık örneğe ek olarak Alacakaranlık Game Jam yarışma aşamasında, Kıyı Game Jam ise geçen yılın arşivinde görünür. Yarışma örneğinde ekipler, eğitimler, yoklama ve biri yüklenmiş iki oyun bulunur. Gece Vardiyası takımında üç görev, iki günlük kaydı ve biri çözülmüş iki destek talebi vardır. Alacakaranlık ayrıca örnek bütçe kalemleri, envanter, tahsis, öğün ve organizatör görevleri içerir. Kıyı arşivinde iki tamamlanmış eğitim, yoklama, ödenmiş hakedişler, jüri puanları, yayımlanmış oyunlar ve ödüller bulunur. İki etkinlikte de ret, yedek ve geri çekilme örnekleri vardır. Kıyı'da reddedilen bir aday Alacakaranlık'a yeniden başvurmuştur. Oyun paketlerini komutun kendisi üretir; arşivdeki iki oyun galeriden tarayıcıda oynanır. Örnek kişilerin e-postaları `ornek.test` alanındadır. Komut aynı örnek etkinlikler için ikinci kez kayıt eklemez.
 - Yüklenen dosyaların virüs taraması için ClamAV isteğe bağlıdır; kapalıyken yüklenen dosyalar karantinada kalır:
   `docker compose -f infra/docker-compose.dev.yml --profile scan up -d`
 
@@ -141,6 +143,10 @@ değişince yeni migration üretir).
 - **Yönetim → Kullanıcı yönetimi** sistem yöneticisine açıktır. Hesap açma, etkinleştirme e-postasını yeniden gönderme ve hesabın durumunu gerekçeyle değiştirme bu ekrandadır.
 - **Hesabım** ad, telefon ve tanıtım bilgilerini düzenler. Parola değişikliğinde diğer açık oturumlar kapanır. Tek bir oturum da uzaktan kapatılabilir.
 - **Ayarlar → Tema** PNG, JPEG veya WebP görsellerini kabul eder. Görsel başına 5 MB sınır vardır. Tarama tamamlanınca logo, kapak ve arka plan yeni bir tema sürümüyle yayımlanabilir. Arşivde o anki sürüm görünür.
+- **Ayarlar → Sponsorlar** tema görselleriyle aynı biçim ve boyut sınırını kullanır. Temiz taranan logo etkinlik sayfasında ve arşivde sponsor adı alternatif metniyle gösterilir. Logosuz sponsorda ad gösterilir.
+- **Bütçe** organizatör ve yöneticiye açıktır. Kategoriler etkinliğe göre yönetilir. Özet, maliyet CSV'si ve etkinlik raporu tutarları ortak hesaptan alır. Hakediş ve nakdi sponsor desteği kaynak kayıtlarından okunur.
+- **Kaynaklar** organizatör ve yöneticiye envanter, tahsis ve öğün yönetimi sunar. Katılımcı kendi tahsisini **Takımım** ekranında, öğün zamanı ve menüsünü **Kaynaklar** ekranında görür. Görevliler de öğün programını görür.
+- **Görev dağılımı** organizatör ve yöneticiye açıktır. Atanan kişi etkinliğin organizatörlerinden seçilir. Tamamlanmamış gecikmiş görevlerde “Süresi geçti” yazısı görünür.
 - **Ayarlar → Kurallar** oyun ZIP sınırını belirler. Üst sınır 50 MB, daha düşük etkinlik ayarı varsa katılımcı ekranında o değer gösterilir.
 
 ## Testler

@@ -76,7 +76,7 @@ export class FilesController {
   @EventAccess('organizer')
   @ApiParam({ name: 'eventId', format: 'uuid' })
   themeImageStatus(@CurrentEvent() event: EventContext, @Param('fileId', ParseUUIDPipe) fileId: string) {
-    return this.files.themeImageStatus(event.id, fileId);
+    return this.files.eventImageStatus(event.id, fileId, 'theme_image');
   }
 
   /** Tema görseli (logo, kapak, arka plan). Tarama bitene kadar temada kullanılamaz. */
@@ -84,14 +84,42 @@ export class FilesController {
   @EventAccess('organizer')
   @ApiParam({ name: 'eventId', format: 'uuid' })
   @FileUpload('theme_image')
-  async uploadThemeImage(
+  uploadThemeImage(
     @CurrentActor() actor: Actor,
     @CurrentEvent() event: EventContext,
     @UploadedFile() upload: UploadedFileData | undefined,
   ) {
+    return this.uploadEventImage(actor, event, upload, 'theme_image');
+  }
+
+  @Get('events/:eventId/files/sponsor-logo/:fileId')
+  @EventAccess('organizer')
+  @ApiParam({ name: 'eventId', format: 'uuid' })
+  sponsorLogoStatus(@CurrentEvent() event: EventContext, @Param('fileId', ParseUUIDPipe) fileId: string) {
+    return this.files.eventImageStatus(event.id, fileId, 'sponsor_logo');
+  }
+
+  @Post('events/:eventId/files/sponsor-logo')
+  @EventAccess('organizer')
+  @ApiParam({ name: 'eventId', format: 'uuid' })
+  @FileUpload('sponsor_logo')
+  uploadSponsorLogo(
+    @CurrentActor() actor: Actor,
+    @CurrentEvent() event: EventContext,
+    @UploadedFile() upload: UploadedFileData | undefined,
+  ) {
+    return this.uploadEventImage(actor, event, upload, 'sponsor_logo');
+  }
+
+  private async uploadEventImage(
+    actor: Actor,
+    event: EventContext,
+    upload: UploadedFileData | undefined,
+    purpose: 'theme_image' | 'sponsor_logo',
+  ) {
     const { file } = await this.files.store(actor, {
       eventId: event.id,
-      purpose: 'theme_image',
+      purpose,
       upload,
       prepare: async (tx) => {
         await lockEventForWrite(tx, event.id);

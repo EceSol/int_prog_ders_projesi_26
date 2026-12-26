@@ -1,11 +1,9 @@
 # Veri modeli (ER diyagramı)
 
 Bu belge `apps/api/src/db/schema/*.ts` dosyalarından çıkarıldı. Veritabanı PostgreSQL, şema Drizzle ile tanımlı ve
-`apps/api/drizzle/0000` ile `0006` arasındaki yedi migration dosyasıyla kuruluyor. Şemada **71 tablo** var; bunların
-**68'i kodda kullanılıyor**, 3'ü şemada tanımlı ama hiçbir kod yolu tarafından okunmuyor ya da yazılmıyor (son
-bölümde ayrı listelendi).
+`apps/api/drizzle/0000` ile `0008` arasındaki dokuz migration dosyasıyla kuruluyor. Şemada **77 tablo** bulunur.
 
-Tek bir diyagram 71 tabloyla okunmaz hale geldiği için tablolar konu gruplarına bölündü. Her diyagramda grubun
+Tablolar konu gruplarına bölündü. Her diyagramda grubun
 dışından gelen tablolar (`events`, `users`, `participants` gibi) yalnızca ilişki ucu olarak görünür.
 
 ## Okuma notları
@@ -845,3 +843,33 @@ erDiagram
     users ||--o{ certificates : "user_id"
     events ||--o{ certificate_templates : "event_id"
 ```
+
+## 10. Bütçe, envanter, ikram ve organizatör görevleri
+
+```mermaid
+erDiagram
+    events ||--o{ budget_categories : "kategoriler"
+    events ||--o{ budget_items : "mali kalemler"
+    budget_categories ||--o{ budget_items : "kategori"
+    events ||--o{ inventory_resources : "envanter"
+    events ||--o{ resource_allocations : "tahsisler"
+    inventory_resources ||--o{ resource_allocations : "kaynak"
+    teams ||--o{ resource_allocations : "takım"
+    events ||--o{ meals : "öğünler"
+    events ||--o{ organizer_tasks : "organizasyon görevleri"
+    event_roles o|--o{ organizer_tasks : "atanan organizatör rolü"
+    files o|--o{ sponsors : "sponsor logosu"
+```
+
+- `budget_items` tür, kategori, açıklama, tarih ve kuruş cinsinden planlanan ve gerçekleşen tutarı saklar.
+  Kategori adları etkinlik içinde tekildir. Kullanımda olan kategori yabancı anahtarla korunur.
+- Hakediş satırı `earnings` ve `earning_adjustments` üzerinden, nakdi gelir satırları `sponsors` üzerinden hesaplanır.
+  Bu satırlar bütçe tablosuna yazılmaz.
+- `inventory_resources` kaynak türünü ve toplam adedi, `resource_allocations` takım, adet, not ve iade zamanını
+  saklar. İade zamanı boş tahsisler kapasiteyi kullanır. Açık toplam etkinlik kilidi altında denetlenir.
+  İade edilen tahsisler de kaynak kaydını silinmeye karşı korur.
+- `meals` öğün adı, zamanı, kişi sayısı, menü ve organizasyon notunu tutar.
+- `organizer_tasks` başlık, açıklama, son tarih, durum ve isteğe bağlı rol kimliğini tutar. Atanan rol aynı
+  etkinliğin organizatör rolüdür. Rol kaldırılırken görev ataması aynı işlemde boşaltılır.
+- Sponsor logosunun kimliği aynı etkinliğin temiz taranmış `sponsor_logo` dosyasına bağlanır. Herkese açık arşiv
+  görüntüsü logo kimliğini içerir.

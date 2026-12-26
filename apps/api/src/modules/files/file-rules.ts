@@ -39,10 +39,13 @@ export interface FileRule {
   area: 'private' | 'public' | 'games';
 }
 
+const eventImage = { maxBytes: 5 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' } as const;
+
 /** Yükleme amacına göre kurallar. Burada olmayan amaçla dosya yüklenemez. */
 export const FILE_RULES = {
   transcript: { maxBytes: 10 * MB, kinds: ['pdf', 'png', 'jpeg'], area: 'private' },
-  theme_image: { maxBytes: 5 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
+  theme_image: eventImage,
+  sponsor_logo: eventImage,
   game_image: { maxBytes: 5 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
   /** HTML5 oyun zip'i. Genel indirme yolundan sunulmaz: açılıp oyun yolundan (/oyunlar/…) sunulur. */
   game_build: { maxBytes: MAX_GAME_BUILD_MB * MB, kinds: ['zip'], area: 'games' },

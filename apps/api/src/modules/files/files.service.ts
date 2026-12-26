@@ -162,7 +162,7 @@ export class FilesService {
     };
   }
 
-  async themeImageStatus(eventId: string, fileId: string) {
+  async eventImageStatus(eventId: string, fileId: string, purpose: 'theme_image' | 'sponsor_logo') {
     const [file] = await this.db
       .select({ status: files.status })
       .from(files)
@@ -170,7 +170,7 @@ export class FilesService {
         and(
           eq(files.id, fileId),
           eq(files.eventId, eventId),
-          eq(files.purpose, 'theme_image'),
+          eq(files.purpose, purpose),
           or(isNull(files.deletedAt), eq(files.status, 'rejected')),
         ),
       );

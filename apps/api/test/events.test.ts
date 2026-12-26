@@ -283,7 +283,7 @@ describe('herkese açık etkinlik sayfası', () => {
       expect(text, secret).not.toContain(secret);
     }
     expect(response.body.sponsors).toEqual([
-      { name: 'Örnek Teknoloji', tier: 'Altın', websiteUrl: 'https://ornek.test' },
+      { name: 'Örnek Teknoloji', tier: 'Altın', websiteUrl: 'https://ornek.test', logoFileId: null },
     ]);
     expect(response.body.people).toEqual([
       { name: 'Ekin Organizatör', role: 'organizer' },
