@@ -113,6 +113,7 @@ const basa = () => { oyuncu = { x: 4, y: BOY - 1 }; };
 const yaz = (metin) => { durum.textContent = metin + ' ' + oyun.ad + ': ' + puan + '/' + oyun.hedef + ' · Can: ' + can; };
 function bitir(metin) {
   acik = false;
+  document.body.className = '';
   yaz(metin);
   dugme.textContent = 'Yeniden oyna';
   dugme.hidden = false;
@@ -132,8 +133,8 @@ function basla() {
   puan = 0; can = 3; sure = 0;
   basa(); oyun.kur();
   acik = true; dugme.hidden = true;
+  document.body.className = 'oynaniyor';
   yaz('');
-  alan.focus();
 }
 function yuru(dx, dy) {
   if (!acik) return;
@@ -154,7 +155,7 @@ alan.addEventListener('pointerdown', (olay) => {
   const dy = ((olay.clientY - kutu.top) / kutu.height) * BOY - oyuncu.y - 0.5;
   if (Math.abs(dx) > Math.abs(dy)) yuru(Math.sign(dx), 0); else yuru(0, Math.sign(dy));
 });
-dugme.addEventListener('click', basla);
+dugme.addEventListener('click', () => { basla(); alan.focus(); });
 
 function dongu(an) {
   const gecen = Math.min(0.1, (an - onceki) / 1000);
@@ -167,6 +168,7 @@ function dongu(an) {
 }
 basla();
 acik = false; dugme.hidden = false;
+document.body.className = '';
 requestAnimationFrame(dongu);
 `;
 
@@ -174,7 +176,9 @@ const STYLE = `* { box-sizing: border-box }
 body { margin: 0; min-height: 100vh; display: grid; justify-items: center; align-content: center; gap: 8px; padding: 8px; background: #0f1420; color: #f2f4f8; font: 16px/1.4 system-ui, sans-serif; text-align: center }
 h1 { margin: 0; font-size: 20px }
 p { margin: 0 }
-canvas { display: block; width: auto; max-width: 100%; height: auto; max-height: calc(100vh - 170px); border-radius: 8px; touch-action: none }
+canvas { display: block; width: auto; max-width: 100%; height: auto; max-height: max(120px, calc(100vh - 190px)); border-radius: 8px; touch-action: none }
+.oynaniyor h1, .oynaniyor .yardim { display: none }
+.oynaniyor canvas { max-height: calc(100vh - 64px) }
 button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: #ffd66b; color: #1b1d28; font: inherit; font-weight: 600 }
 `;
 
@@ -233,7 +237,7 @@ export const demoGameZip = (game: DemoGame, title: string) =>
 </head>
 <body>
 <h1>${title}</h1>
-<p>${HELP[game]} Ok tuşlarını kullan ya da gitmek istediğin yöne dokun.</p>
+<p class="yardim">${HELP[game]} Ok tuşlarını kullan ya da gitmek istediğin yöne dokun.</p>
 <canvas data-oyun="${game}" tabindex="0" aria-label="Oyun alanı"></canvas>
 <p id="durum" role="status"></p>
 <button type="button">Oyna</button>
