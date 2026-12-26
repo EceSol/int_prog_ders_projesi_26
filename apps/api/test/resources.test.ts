@@ -196,7 +196,7 @@ it('kategoriler etkinliğe özeldir, kullanımdayken silinemez ve bütçe deği�
   expect(csv.status).toBe(200);
   expect(csv.headers.get('content-disposition')).toContain('maliyet-raporu.csv');
   expect(csv.bytes.toString('utf8')).toContain(
-    `"Gider";"'+Mekân";"'-Etkinlik salonu";"2026-06-10";40000;35000`,
+    `"Gider";"'+Mekân";"'-Etkinlik salonu";"2026-06-10";400,00;350,00`,
   );
   expect((await org.get(base + '/reports.csv')).bytes.toString('utf8')).toContain(
     'Bütçe;;Gerçekleşen gider;350;TL',

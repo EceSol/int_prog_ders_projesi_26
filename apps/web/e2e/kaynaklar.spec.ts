@@ -64,7 +64,7 @@ test('organizatör gider ekler, toplamı görür ve takıma ekipman ayırır', a
   const allocations = page.getByRole('region', { name: 'Takım tahsisleri' });
   const allocation = allocations
     .getByRole('listitem')
-    .filter({ has: allocations.getByRole('heading', { name: equipment }) });
+    .filter({ has: page.getByRole('heading', { name: equipment }) });
   await expect(allocation.getByRole('paragraph').filter({ hasText: teamName + ' · 1 adet' })).toBeVisible();
   await expectNoOverflow(page);
 
