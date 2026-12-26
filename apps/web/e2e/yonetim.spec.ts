@@ -26,7 +26,7 @@ test('organizatör ekip rolü verir ve gerekçeyle kaldırır', async ({ page, a
   await page.getByRole('button', { name: 'Rol ver' }).click();
   const row = page.getByRole('listitem').filter({ hasText: email });
   await expect(row.getByText('Jüri · Etkinleştirme bekliyor')).toBeVisible();
-  await row.getByText('Rolü kaldır', { exact: true }).click();
+  await row.locator('summary').click();
   await row.getByLabel('Gerekçe').fill('Deneme görevi sona erdi.');
   await mobile(page);
   page.once('dialog', (dialog) => dialog.accept());
@@ -48,7 +48,7 @@ test('yönetici hesap açar, arar ve gerekçeyle pasifleştirir', async ({ page,
   await page.getByRole('searchbox').fill(email);
   await page.getByRole('button', { name: 'Ara', exact: true }).click();
   const row = page.getByRole('listitem').filter({ hasText: email });
-  await row.getByText('Pasifleştir', { exact: true }).click();
+  await row.locator('summary').click();
   await row.getByLabel('Gerekçe').fill('Örnek hesap kapatıldı.');
   await mobile(page);
   page.once('dialog', (dialog) => dialog.accept());
