@@ -1,16 +1,16 @@
 # Yetki matrisi
 
 Bu belge, API'deki her uç noktaya kimin erişebildiğini gösterir. Matris `apps/api/src/modules/**/*.controller.ts`
-dosyalarındaki erişim bildirimlerinden ve ilgili servislerdeki ek kontrollerden çıkarıldı. API'de **163 uç nokta**
+dosyalarındaki erişim bildirimlerinden ve ilgili servislerdeki ek kontrollerden çıkarıldı. API'de **204 uç nokta**
 var (Better Auth'un `/api/auth/*` uçları hariç, bkz. `docs/mimari.md`):
 
 | Erişim bildirimi          | Uç sayısı | Anlamı                                                              |
 | ------------------------- | --------: | ------------------------------------------------------------------- |
-| `@Public()`               |        14 | Oturum gerekmez                                                     |
+| `@Public()`               |        17 | Oturum gerekmez                                                     |
 | `@ApplicantAccess()`      |        12 | Başvurucu oturumu ya da tam oturum                                  |
-| `@SignedIn()`             |         3 | Yalnızca tam oturum, rol şartı yok                                  |
+| `@SignedIn()`             |         7 | Yalnızca tam oturum, rol şartı yok                                  |
 | `@AdminOnly()`            |         6 | Yalnızca sistem yöneticisi                                          |
-| `@EventAccess(...roller)` |       128 | Tam oturum + o etkinlikte listedeki rollerden biri (ya da yönetici) |
+| `@EventAccess(...roller)` |       162 | Tam oturum + o etkinlikte listedeki rollerden biri (ya da yönetici) |
 
 ## 1. Roller ve nasıl belirlendikleri
 
@@ -91,11 +91,11 @@ Yollar `/api` önekiyle başlar; `E` = `/events/:eventId`. Aynı erişim kuralı
 | Uç                                                                          | Anon. |    Başv.    |    Kat.     |    Eğt.     |    Yrd.     |    Jüri     |    Org.     |    Yön.     |
 | --------------------------------------------------------------------------- | :---: | :---------: | :---------: | :---------: | :---------: | :---------: | :---------: | :---------: |
 | `GET /me`                                                                   |   ✗   | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı |
-| `PATCH /me` (ad, tanıtım)                                                   |   ✗   |      ✗      | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı |
+| `PATCH /me` (ad, telefon, tanıtım)                                          |   ✗   |      ✗      | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı | kendi kaydı |
 | `GET /admin/users`, `POST /admin/users`                                     |   ✗   |      ✗      |      ✗      |      ✗      |      ✗      |      ✗      |      ✗      |      ✓      |
 | `POST /admin/users/:userId/activation`, `PATCH /admin/users/:userId/active` |   ✗   |      ✗      |      ✗      |      ✗      |      ✗      |      ✗      |      ✗      |      ✓      |
 
-Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumları anında kapanır.
+Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumları anında kapanır. Hesabım ekranı tam oturum gerektirir. `POST /auth/change-password` eski parolayı doğrular ve diğer oturumları kapatır. `GET /auth/list-sessions` yakın zamanda açılmış tam oturum ister. `POST /auth/revoke-session` yalnızca hesabın kendi oturumlarını kapatabilir.
 
 ### 3.2 Etkinlik, ayar, içerik, personel
 
@@ -109,8 +109,10 @@ Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumlar�
 | `GET E/settings-overview`, `PUT E/stages`, `PUT E/quotas/:category`, `PATCH E/settings` |   ✗   |   ✗   |  ✗   |  ✗   |  ✗   |  ✗   |  ✓   |  ✓   |
 | `E/faqs*`, `E/sponsors*` (liste, ekle, sırala, güncelle, sil)                           |   ✗   |   ✗   |  ✗   |  ✗   |  ✗   |  ✗   |  ✓   |  ✓   |
 | `GET/POST E/themes`, `POST E/themes/:themeId/activate`, `GET E/preview`                 |   ✗   |   ✗   |  ✗   |  ✗   |  ✗   |  ✗   |  ✓   |  ✓   |
-| `POST E/files/theme-image`                                                              |   ✗   |   ✗   |  ✗   |  ✗   |  ✗   |  ✗   |  ✓   |  ✓   |
+| `POST E/files/theme-image`, `GET E/files/theme-image/:fileId`                           |   ✗   |   ✗   |  ✗   |  ✗   |  ✗   |  ✗   |  ✓   |  ✓   |
 
+- Ekip kayıtları arşivde salt okunur. Rol kaldırma gerekçe ister ve son etkin organizatörün rolü kaldırılamaz.
+- Tema dosyasının durumunu yalnızca dosyanın etkinliğini yönetebilenler okuyabilir. Reddedilmiş görselin durum bilgisi görünür, dosyanın kendisi sunulmaz.
 - Başka etkinliğin organizatörü bu etkinliğin hiçbir ucuna giremez (rol etkinliğe bağlıdır). Test: `events.test.ts`
   "başka etkinliğin organizatörü bu etkinliğin ayarlarına dokunamaz".
 - Etkinlik yayımlanıp arşivlenince geri alınmaz; arşivdeki etkinlik okunur ama kimse değiştiremez

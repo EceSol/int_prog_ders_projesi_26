@@ -123,3 +123,11 @@ export const yesNo = z.preprocess(
   (value) => (value === 'true' ? true : value === 'false' ? false : value),
   z.boolean({ error: 'Evet ya da hayır seç' }),
 );
+
+/** Telefon: boşluk, tire ve parantez atılır; baştaki + korunur. */
+export const normalizePhone = (value: string) => value.replace(/[\s().-]/g, '');
+
+export const phoneSchema = z
+  .string()
+  .transform(normalizePhone)
+  .pipe(z.string().regex(/^\+?[0-9]{10,15}$/, 'Telefonunu alan koduyla yaz (örn. 0555 123 45 67)'));

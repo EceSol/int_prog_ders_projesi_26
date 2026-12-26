@@ -1,0 +1,99 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { insertDemoData } from '../src/db/demo-data.js';
+import {
+  accounts,
+  categoryQuotas,
+  departments,
+  eventArchives,
+  events,
+  faculties,
+  files,
+  gameVersionFiles,
+  users,
+} from '../src/db/schema/index.js';
+import { FileStorage } from '../src/modules/files/file-storage.js';
+import { createTestApp, type TestApp } from './support/app.js';
+
+let t: TestApp;
+beforeAll(async () => {
+  t = await createTestApp();
+});
+afterAll(() => t.close());
+
+it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıcıda açılır', async () => {
+  const first = await t.createEvent({ slug: 'ornek-game-jam', status: 'published' });
+  const organizer = await t.createUser({ email: 'organizator@ornek.test' });
+  await t.createUser({ email: 'egitmen@ornek.test' });
+  await t.grant(organizer.id, first.id, 'organizer');
+  await t.db.insert(categoryQuotas).values({ eventId: first.id, category: 'programmer', capacity: 4 });
+  const [faculty] = await t.db
+    .insert(faculties)
+    .values({ name: 'Mühendislik Fakültesi' })
+    .returning({ id: faculties.id });
+  await t.db.insert(departments).values({ name: 'Bilgisayar Mühendisliği', facultyId: faculty!.id });
+  const [account] = await t.db
+    .select({ password: accounts.password })
+    .from(accounts)
+    .where(eq(accounts.userId, organizer.id));
+
+  const now = new Date();
+  const storage = t.app.get(FileStorage);
+  const run = () => insertDemoData(t.db, storage, account!.password!, now);
+  expect(await run()).toContain('ornek-jam-kiyi');
+  const changedName = 'Korunan etkinlik adı';
+  await t.db.update(events).set({ name: changedName }).where(eq(events.id, first.id));
+  const people = await t.db.select({ id: users.id }).from(users);
+  const documents = await t.db.select({ key: files.storageKey }).from(files);
+  expect(documents).toHaveLength(12); // 9 öğrenci belgesi, 3 oyun zip'i
+  const builds = await t.db.select().from(gameVersionFiles);
+  expect(builds.map(({ path }) => path).sort()).toEqual(
+    ['index.html', 'oyun.js', 'stil.css'].flatMap((path) => [path, path, path]),
+  );
+  documents.push(...builds.map(({ storageKey }) => ({ key: storageKey })));
+  for (const { key } of documents) expect(await storage.exists(key)).toBe(true);
+
+  expect(await run()).toEqual([]);
+  expect(await t.db.select({ id: users.id }).from(users)).toEqual(people);
+  expect(await t.db.select({ key: files.storageKey }).from(files)).toEqual(documents.slice(0, 12));
+  expect(await t.db.select().from(gameVersionFiles)).toEqual(builds);
+  expect((await t.db.select().from(events).where(eq(events.id, first.id)))[0]?.name).toBe(changedName);
+
+  const [jam] = await t.db.select().from(events).where(eq(events.slug, 'ornek-jam-alacakaranlik'));
+  const org = await t.signIn(organizer);
+  const path = '/api/events/' + jam!.id;
+  expect((await org.get(path + '/jam/submissions')).status).toBe(200);
+  const member = await t.signIn({ email: 'ornek-jam-alacakaranlik-3@ornek.test' });
+  const game = await member.get(path + '/game');
+  expect(game.body.phase).toBe('open');
+  expect(game.body.game.versions).toEqual([
+    expect.objectContaining({ isFinal: true, kind: 'html5', isPlayableInBrowser: true }),
+  ]);
+  expect((await org.get(path + '/trainings')).body).toHaveLength(2);
+
+  const visitor = t.client();
+  const archivePath = '/api/public/events/ornek-jam-kiyi';
+  const { body: page } = await visitor.get(archivePath);
+  expect(page).toMatchObject({
+    year: now.getFullYear() - 1,
+    status: 'archived',
+    theme: { layout: 'poster' },
+    sponsors: [expect.objectContaining({ name: 'Kıyı Atölyeleri' })],
+  });
+  expect(await t.db.select().from(eventArchives)).toHaveLength(1);
+  const gallery = await visitor.get(archivePath + '/games');
+  expect(gallery.body.games).toHaveLength(2);
+  for (const item of gallery.body.games) {
+    expect(item.playable).toBe(true);
+    const detail = await visitor.get(archivePath + '/games/' + item.slug);
+    expect(detail.body.version.playUrl).toEqual(expect.any(String));
+    const files = '/api/oyunlar/' + detail.body.version.id;
+    const page = await visitor.get(files + '/index.html');
+    expect(page.status).toBe(200);
+    expect(page.bytes.toString()).toContain('<h1>' + item.title + '</h1>');
+    expect((await visitor.get(files + '/oyun.js')).status).toBe(200);
+  }
+  const results = await visitor.get(archivePath + '/awards');
+  expect(results.status).toBe(200);
+  expect(JSON.stringify(results.body)).toContain('En iyi oyun');
+});

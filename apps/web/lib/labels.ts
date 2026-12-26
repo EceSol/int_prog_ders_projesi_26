@@ -1,4 +1,10 @@
-import type { ApplicationStatus, EventStatus } from '@gamejam/shared';
+import type { ApplicationStatus, EventStatus, UserStatus } from '@gamejam/shared';
+
+export const USER_STATUS_LABELS: Record<UserStatus, string> = {
+  pending: 'Etkinleştirme bekliyor',
+  active: 'Etkin',
+  disabled: 'Pasif',
+};
 
 export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   draft: 'Taslak',

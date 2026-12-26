@@ -36,6 +36,7 @@ jobs:
           pnpm dev:services
           pnpm db:migrate
           pnpm db:seed
+          pnpm db:seed-demo
           pnpm --filter @gamejam/web --fail-if-no-match e2e
       - name: Bilinen açıklar (yüksek ve kritik)
         run: pnpm audit --prod --audit-level high

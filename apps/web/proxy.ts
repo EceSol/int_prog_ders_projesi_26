@@ -2,9 +2,6 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 const isDev = process.env.NODE_ENV === 'development';
 
-/** Çerçeve (iframe) yalnızca herkese açık oyun sayfasında açılır: /etkinlik/<kısa ad>/oyunlar/<oyun>. */
-const GAME_PAGE = /^\/etkinlik\/[^/]+\/oyunlar\/[^/]+\/?$/;
-
 /**
  * Her sayfaya o isteğe özel bir nonce'la içerik güvenlik politikası (CSP) ekler: sayfaya bir şekilde
  * sızan betik nonce'u bilemeyeceği için çalışmaz. Yetki kontrolü burada değil, API'dedir.
@@ -19,9 +16,10 @@ export function proxy(request: NextRequest) {
     "img-src 'self' data: blob:",
     "font-src 'self'",
     "connect-src 'self'",
-    // Oyun, oyun sayfasındaki iframe'de açılır; başka hiçbir sayfa çerçeve içeremez. Oyunun kendisi ayrıca
-    // kendi yanıt başlığıyla (CSP sandbox) yalıtılır; bu satır sayfaya sonradan eklenmiş bir iframe'e karşıdır.
-    GAME_PAGE.test(request.nextUrl.pathname) ? "frame-src 'self'" : "frame-src 'none'",
+    // Oyun, oyun sayfasındaki iframe'de açılır. Sayfa içi geçişte ilk açılan sayfanın politikası sürdüğü için izin
+    // yalnızca oyun sayfasına verilemez. Sitenin kendi sayfaları frame-ancestors 'none' ile gelir; çerçevede
+    // açılabilen tek şey oyunlardır, onlar da kendi yanıt başlığıyla (CSP sandbox) yalıtılır.
+    "frame-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

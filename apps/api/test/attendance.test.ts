@@ -145,7 +145,7 @@ describe('kabul testi 08: QR jetonu', () => {
     const parts = token.split('.');
 
     const forged = [
-      [...parts.slice(0, 4), parts[4]!.replace(/.$/, parts[4]!.endsWith('A') ? 'B' : 'A')].join('.'), // imza bozuk
+      [...parts.slice(0, 4), parts[4]!.replace(/^./, (first) => (first === 'A' ? 'B' : 'A'))].join('.'), // imza bozuk
       [...parts.slice(0, 4), qr().issue(s.event.id, s.sessionId, 5).split('.')[4]].join('.'), // başka pencerenin imzası
       [parts[0], parts[1], second.body.id, parts[3], parts[4]].join('.'), // başka oturumun kimliği, eski imza
       [parts[0], (await world.event()).id, parts[2], parts[3], parts[4]].join('.'), // başka etkinliğin kimliği

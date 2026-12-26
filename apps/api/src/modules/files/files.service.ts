@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, sql, sum } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql, sum } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { Actor } from '../../common/access/access.js';
@@ -12,6 +12,7 @@ import {
   detectKind,
   extensionMatches,
   FILE_RULES,
+  gameBuildLimit,
   mimeTypeOf,
   safeFileName,
   type UploadPurpose,
@@ -85,7 +86,7 @@ export class FilesService {
     try {
       return await this.db.transaction(async (tx) => {
         await input.prepare?.(tx, receivedAt);
-        await this.reserveSpace(tx, input.eventId, actor.userId, upload.size);
+        await this.reserveSpace(tx, input.eventId, actor.userId, upload.size, purpose);
         const [row] = await tx
           .insert(files)
           .values({
@@ -161,6 +162,22 @@ export class FilesService {
     };
   }
 
+  async themeImageStatus(eventId: string, fileId: string) {
+    const [file] = await this.db
+      .select({ status: files.status })
+      .from(files)
+      .where(
+        and(
+          eq(files.id, fileId),
+          eq(files.eventId, eventId),
+          eq(files.purpose, 'theme_image'),
+          or(isNull(files.deletedAt), eq(files.status, 'rejected')),
+        ),
+      );
+    if (!file) throw notFound('Dosya');
+    return file;
+  }
+
   /** Herkese açık alan: yalnızca taranmış, public alandaki ve etkinliği yayında/arşivde olan dosyalar. */
   async openPublic(fileId: string) {
     const [file] = await this.db
@@ -209,13 +226,24 @@ export class FilesService {
    * Kota: kişi başına ve etkinlik başına sınır. Etkinliğin ayar satırı kilitlenir; aynı anda gelen iki yükleme
    * sırayla hesaplanır ve toplam sınırı birlikte aşamaz.
    */
-  private async reserveSpace(tx: Tx, eventId: string, userId: string, size: number) {
+  private async reserveSpace(tx: Tx, eventId: string, userId: string, size: number, purpose: UploadPurpose) {
     const [settings] = await tx
-      .select({ user: eventSettings.userStorageLimitBytes, event: eventSettings.eventStorageLimitBytes })
+      .select({
+        user: eventSettings.userStorageLimitBytes,
+        event: eventSettings.eventStorageLimitBytes,
+        build: eventSettings.maxGameBuildBytes,
+      })
       .from(eventSettings)
       .where(eq(eventSettings.eventId, eventId))
       .for('update');
     if (!settings) throw notFound('Etkinlik');
+    const buildLimit = gameBuildLimit(settings.build);
+    if (purpose === 'game_build' && size > buildLimit) {
+      throw new AppError(
+        'PAYLOAD_TOO_LARGE',
+        'Oyun paketi en fazla ' + buildLimit / 1024 / 1024 + ' MB olabilir.',
+      );
+    }
     const [used] = await tx
       .select({ total: sum(storageUsage.usedBytes).mapWith(Number) })
       .from(storageUsage)

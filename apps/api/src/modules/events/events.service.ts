@@ -26,6 +26,7 @@ import {
   themeVersions,
   users,
 } from '../../db/schema/index.js';
+import { gameBuildLimit } from '../files/file-rules.js';
 import { insertDefaultInputTypes } from '../teams/creative-input-defaults.js';
 
 /** Kopyalanacak etkinlik yoksa yeni etkinliğin başlangıç değerleri; hepsi panelden değiştirilebilir. */
@@ -194,6 +195,7 @@ export class EventsService {
       : [];
     const copied: Partial<typeof eventSettings.$inferSelect> = { ...settings };
     for (const key of NOT_COPIED_SETTINGS) delete copied[key];
+    if (settings) copied.maxGameBuildBytes = gameBuildLimit(settings.maxGameBuildBytes);
     return {
       settings: copied,
       theme: theme?.tokens,

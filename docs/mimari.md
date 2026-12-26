@@ -166,18 +166,18 @@ bunu açıkça belirtir). Aynı uca doğrudan istek atan biri yine `AccessGuard`
 
 `apps/web/proxy.ts` her sayfa isteğinde yeni bir `nonce` üretir ve şu `Content-Security-Policy` başlığını yazar:
 
-| Yönerge           | Değer                                                                         | Neden                                                                       |
-| ----------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `default-src`     | `'self'`                                                                      | Varsayılan: yalnızca aynı kaynak                                            |
-| `script-src`      | `'self' 'nonce-…' 'strict-dynamic'`                                           | Yalnızca nonce'lu betikler çalışır; satır içi enjekte edilen betik çalışmaz |
-| `style-src`       | `'self' 'nonce-…'`                                                            | Aynı mantık stil için                                                       |
-| `img-src`         | `'self' data: blob:`                                                          | Kendi görseller, QR kodu ve önizleme                                        |
-| `connect-src`     | `'self'`                                                                      | Sayfa yalnızca kendi sitesine istek atabilir                                |
-| `frame-src`       | `'self'` yalnızca `/etkinlik/<slug>/oyunlar/<oyun>`, her yerde başka `'none'` | Sadece oyun sayfasında oyun iframe'i açılabilir                             |
-| `object-src`      | `'none'`                                                                      | Eklenti yok                                                                 |
-| `base-uri`        | `'none'`                                                                      | `<base>` ile yol kaçırma yok                                                |
-| `form-action`     | `'self'`                                                                      | Form başka siteye gönderilemez                                              |
-| `frame-ancestors` | `'none'`                                                                      | Site başka bir sayfaya gömülemez (clickjacking)                             |
+| Yönerge           | Değer                               | Neden                                                                                                         |
+| ----------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `default-src`     | `'self'`                            | Varsayılan: yalnızca aynı kaynak                                                                              |
+| `script-src`      | `'self' 'nonce-…' 'strict-dynamic'` | Yalnızca nonce'lu betikler çalışır; satır içi enjekte edilen betik çalışmaz                                   |
+| `style-src`       | `'self' 'nonce-…'`                  | Aynı mantık stil için                                                                                         |
+| `img-src`         | `'self' data: blob:`                | Kendi görseller, QR kodu ve önizleme                                                                          |
+| `connect-src`     | `'self'`                            | Sayfa yalnızca kendi sitesine istek atabilir                                                                  |
+| `frame-src`       | `'self'`                            | Oyun iframe'i. Site sayfaları `frame-ancestors 'none'` ile geldiği için çerçevede yalnızca oyunlar açılabilir |
+| `object-src`      | `'none'`                            | Eklenti yok                                                                                                   |
+| `base-uri`        | `'none'`                            | `<base>` ile yol kaçırma yok                                                                                  |
+| `form-action`     | `'self'`                            | Form başka siteye gönderilemez                                                                                |
+| `frame-ancestors` | `'none'`                            | Site başka bir sayfaya gömülemez (clickjacking)                                                               |
 
 Geliştirme modunda (`NODE_ENV=development`) `'unsafe-eval'` ve satır içi stil gevşetilir; üretimde yoktur.
 
@@ -294,8 +294,8 @@ Takımların yüklediği oyun kodu **güvenilmeyen koddur**; sitenin çerezine v
 sandbox allow-scripts` (**`allow-same-origin` yok**), `X-Content-Type-Options: nosniff`,
   `Cross-Origin-Resource-Policy: cross-origin` ve `Referrer-Policy: no-referrer` eklenir. `allow-same-origin` olmadığı
   için oyun, kendi adresinde bile "benzersiz kaynak" sayılır: sitenin çerezlerini okuyamaz, API'ye kimlikli istek atamaz.
-- **İframe de sandbox'lı.** Oyun sayfası oyunu `<iframe sandbox="allow-scripts">` ile gömer; yalnızca bu sayfada CSP'nin
-  `frame-src 'self'` değeri açılır. İçerik türü yalnızca dosya uzantısından belirlenir.
+- **İframe de sandbox'lı.** Oyun sayfası oyunu `<iframe sandbox="allow-scripts">` ile gömer. Sitenin diğer
+  sayfaları çerçevede açılamaz (`frame-ancestors 'none'`). İçerik türü yalnızca dosya uzantısından belirlenir.
 - **Adres.** Tarayıcı `/oyunlar/<sürüm>/...` ister; Caddy bunu web'e verir, Next.js (`rewrites`) API'deki
   `/api/oyunlar/...` yoluna iletir. Cevaplar `Cache-Control: public, max-age=120` ile 2 dakika önbelleklenir; yayından
   kaldırılan oyun en fazla bu süre kadar görünür kalabilir.

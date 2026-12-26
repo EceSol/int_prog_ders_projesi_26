@@ -150,3 +150,58 @@ describe('çerez', () => {
     }
   });
 });
+
+describe('hesap yönetimi ve profil', () => {
+  it('yönetici kendi hesabını pasifleştiremez ve oturumu açık kalır', async () => {
+    const user = await t.createUser({ isAdmin: true });
+    const admin = await t.signIn(user);
+    const response = await admin.patch('/api/admin/users/' + user.id + '/active', {
+      active: false,
+      reason: 'Deneme için kapat',
+    });
+    expect([response.status, response.body.error.code]).toEqual([409, 'INVALID_STATE']);
+    expect((await admin.get('/api/me')).body).toMatchObject({ id: user.id, status: 'active' });
+    const list = await admin.get('/api/admin/users?search=%20&pageSize=1');
+    expect(list.status).toBe(200);
+    expect(list.body).toMatchObject({ page: 1, pageSize: 1 });
+    expect(list.body.items).toHaveLength(1);
+  });
+
+  it('profil telefonunu doğrular, saklar ve eski istemci telefona dokunmaz', async () => {
+    const user = await t.createUser();
+    const client = await t.signIn(user);
+    expect((await client.get('/api/me')).body.phone).toBeNull();
+    const data = { name: 'Duru Örnek', phone: '+90 (555) 123-45-67', bio: '' };
+    expect((await client.patch('/api/me', { ...data, phone: '123' })).status).toBe(400);
+    expect((await client.patch('/api/me', data)).status).toBe(204);
+    expect((await client.get('/api/me')).body).toMatchObject({ phone: '+905551234567', bio: null });
+    expect((await client.patch('/api/me', { name: 'Duru Deniz', bio: null })).status).toBe(204);
+    expect((await client.get('/api/me')).body).toMatchObject({ name: 'Duru Deniz', phone: '+905551234567' });
+    expect((await client.patch('/api/me', { ...data, phone: null })).status).toBe(204);
+    expect((await client.get('/api/me')).body.phone).toBeNull();
+  });
+
+  it('kendi oturumlarından biri uzaktan kapatılır, başka hesabın oturumu etkilenmez', async () => {
+    const user = await t.createUser();
+    const phone = await t.signIn(user);
+    const laptop = await t.signIn(user);
+    const stranger = await t.signIn(await t.createUser());
+    const remote = (await phone.get('/api/auth/get-session')).body.session;
+    const current = (await laptop.get('/api/auth/get-session')).body.session;
+    const list = await laptop.get('/api/auth/list-sessions');
+    expect(list.status).toBe(200);
+    expect(list.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: remote.id, token: remote.token }),
+        expect.objectContaining({ id: current.id }),
+      ]),
+    );
+    await stranger.post('/api/auth/revoke-session', { token: remote.token });
+    expect((await phone.get('/api/me')).status).toBe(200);
+    expect((await laptop.post('/api/auth/revoke-session', { token: remote.token })).body).toEqual({
+      status: true,
+    });
+    expect((await phone.get('/api/me')).status).toBe(401);
+    expect((await laptop.get('/api/me')).status).toBe(200);
+  });
+});

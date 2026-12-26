@@ -6,6 +6,7 @@ import {
   FILE_AREAS,
   FILE_PURPOSES,
   FILE_STATUSES,
+  MAX_GAME_BUILD_MB,
   SPONSOR_SUPPORT_KINDS,
   type ThemeTokens,
 } from '@gamejam/shared';
@@ -236,7 +237,9 @@ export const eventSettings = pgTable(
     // Dosya kotaları
     userStorageLimitBytes: bigint({ mode: 'number' }).notNull().default(524_288_000),
     eventStorageLimitBytes: bigint({ mode: 'number' }).notNull().default(10_737_418_240),
-    maxGameBuildBytes: bigint({ mode: 'number' }).notNull().default(209_715_200),
+    maxGameBuildBytes: bigint({ mode: 'number' })
+      .notNull()
+      .default(MAX_GAME_BUILD_MB * 1024 * 1024),
 
     updatedAt: updatedAt(),
   },

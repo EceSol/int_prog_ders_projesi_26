@@ -16,6 +16,7 @@ interface SaveFormProps<Schema extends z.ZodType> {
   /** Alan kutuları; hata metinleri alan adına göre gelir. */
   children: (fields: Record<string, string>) => ReactNode;
   submitLabel?: string;
+  submitDisabled?: boolean;
   pendingLabel?: string;
   savedMessage?: string;
   /** Arşivlenmiş etkinlik: kutular kilitli, düğme yok. */
@@ -41,6 +42,7 @@ export function SaveForm<Schema extends z.ZodType>({
   extra,
   children,
   submitLabel = 'Kaydet',
+  submitDisabled = false,
   pendingLabel = 'Kaydediliyor',
   savedMessage = 'Kaydedildi.',
   readOnly = false,
@@ -65,6 +67,10 @@ export function SaveForm<Schema extends z.ZodType>({
     // method="post": betik yüklenmeden gönderilirse bilgiler adres çubuğuna yazılmaz.
     <form
       onSubmit={(event) => {
+        if (submitDisabled) {
+          event.preventDefault();
+          return;
+        }
         setSaved(false);
         return onSubmit(event);
       }}
@@ -81,7 +87,7 @@ export function SaveForm<Schema extends z.ZodType>({
       {error && <Notice tone="danger">{error.message}</Notice>}
       {!readOnly && (
         <div className="flex flex-wrap items-center gap-4">
-          <Button type="submit" pending={pending} pendingLabel={pendingLabel}>
+          <Button type="submit" disabled={submitDisabled} pending={pending} pendingLabel={pendingLabel}>
             {submitLabel}
           </Button>
           {actions}

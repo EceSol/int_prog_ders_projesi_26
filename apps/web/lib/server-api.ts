@@ -10,6 +10,7 @@ import type {
   Page,
   SPONSOR_SUPPORT_KINDS,
   ThemeTokens,
+  UserStatus,
 } from '@gamejam/shared';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -40,6 +41,8 @@ export interface Me {
   name: string;
   email: string;
   isAdmin: boolean;
+  bio: string | null;
+  phone: string | null;
   scope: 'full' | 'applicant';
   roles: {
     eventId: string;
@@ -120,6 +123,21 @@ async function getOrNotFound<T>(path: string): Promise<T> {
 }
 
 const selectionPath = (eventId: string, rest: string) => `/events/${encodeURIComponent(eventId)}${rest}`;
+export interface AccountRow {
+  id: string;
+  name: string;
+  email: string;
+  status: UserStatus;
+  isAdmin: boolean;
+}
+export interface EventStaffRow extends Pick<AccountRow, 'id' | 'name' | 'email' | 'status'> {
+  role: EventRole;
+}
+
+export const listAdminUsers = (query: URLSearchParams) =>
+  getOrNotFound<Page<AccountRow>>('/admin/users?' + query);
+export const getEventStaff = (id: string) => getOrNotFound<EventStaffRow[]>(selectionPath(id, '/staff'));
+
 export const getFeed = (id: string) => getOrNotFound<Feed>(selectionPath(id, '/announcements'));
 export const getNotices = (slug: string) =>
   getOrNotFound<PublicNotice[]>(`/public/events/${encodeURIComponent(slug)}/announcements`);
@@ -413,6 +431,7 @@ export interface SiteData {
   sponsors: { name: string; tier: string; websiteUrl: string | null }[];
   people: { name: string; role: EventRole }[];
   theme: ThemeTokens;
+  themeImages?: { logoFileId: string | null; coverFileId: string | null; backgroundFileId: string | null };
   now: string;
 }
 

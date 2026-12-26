@@ -6,6 +6,7 @@ import { notFound } from '../../common/errors/app-error.js';
 import { databaseNow } from '../../common/time.js';
 import { DB, type Db, type DbOrTx } from '../../db/client.js';
 import {
+  eventSettings,
   files,
   gameScreenshots,
   gameVersions,
@@ -15,7 +16,7 @@ import {
   teams,
   users,
 } from '../../db/schema/index.js';
-import { FILE_RULES } from '../files/file-rules.js';
+import { FILE_RULES, gameBuildLimit } from '../files/file-rules.js';
 import { effectiveDeadline, findActiveTeam, jamPhase, loadJam } from './jam-rules.js';
 
 type Game = typeof games.$inferSelect;
@@ -91,6 +92,10 @@ export class GamesReadService {
     const [game] = member
       ? await this.db.select().from(games).where(eq(games.teamId, member.teamId))
       : [undefined];
+    const [settings] = await this.db
+      .select({ build: eventSettings.maxGameBuildBytes })
+      .from(eventSettings)
+      .where(eq(eventSettings.eventId, eventId));
     const phase = jamPhase(jam, timing?.deadline, now);
     return {
       now,
@@ -109,7 +114,7 @@ export class GamesReadService {
       limits: {
         maxScreenshots: MAX_GAME_SCREENSHOTS,
         maxVersions: MAX_GAME_VERSIONS,
-        maxBuildBytes: FILE_RULES.game_build.maxBytes,
+        maxBuildBytes: gameBuildLimit(settings?.build ?? FILE_RULES.game_build.maxBytes),
       },
       // Yalnızca ekranın kullanışlı olması için ipucu; asıl denetim yazma uçlarında, kilit altında yapılır.
       can: {

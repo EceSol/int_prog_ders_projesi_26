@@ -19,6 +19,7 @@ import {
   type EventContext,
   Public,
 } from '../../common/access/access.js';
+import { lockEventForWrite } from '../events/event-lock.js';
 import { FilesService, type UploadedFileData } from './files.service.js';
 import { FileUpload } from './upload.js';
 
@@ -71,6 +72,13 @@ export class FilesController {
     return new StreamableFile(file.stream, { type: file.mimeType, length: file.size });
   }
 
+  @Get('events/:eventId/files/theme-image/:fileId')
+  @EventAccess('organizer')
+  @ApiParam({ name: 'eventId', format: 'uuid' })
+  themeImageStatus(@CurrentEvent() event: EventContext, @Param('fileId', ParseUUIDPipe) fileId: string) {
+    return this.files.themeImageStatus(event.id, fileId);
+  }
+
   /** Tema görseli (logo, kapak, arka plan). Tarama bitene kadar temada kullanılamaz. */
   @Post('events/:eventId/files/theme-image')
   @EventAccess('organizer')
@@ -81,7 +89,14 @@ export class FilesController {
     @CurrentEvent() event: EventContext,
     @UploadedFile() upload: UploadedFileData | undefined,
   ) {
-    const { file } = await this.files.store(actor, { eventId: event.id, purpose: 'theme_image', upload });
+    const { file } = await this.files.store(actor, {
+      eventId: event.id,
+      purpose: 'theme_image',
+      upload,
+      prepare: async (tx) => {
+        await lockEventForWrite(tx, event.id);
+      },
+    });
     return file;
   }
 }

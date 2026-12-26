@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { emailSchema, reasonSchema } from './common.js';
+import {
+  blankToNull,
+  blankToUndefined,
+  emailSchema,
+  pageQuerySchema,
+  phoneSchema,
+  reasonSchema,
+} from './common.js';
 
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
@@ -19,12 +26,17 @@ export const fullNameSchema = z.string().trim().min(3, 'Ad soyad en az 3 karakte
 
 export const updateProfileSchema = z.object({
   name: fullNameSchema,
-  bio: z.string().trim().max(500).nullable(),
+  bio: z.preprocess(blankToNull, z.string().trim().max(500).nullable()),
+  phone: z.preprocess(blankToNull, phoneSchema.nullable().optional()),
 });
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
 export const createUserSchema = z.object({ email: emailSchema, name: fullNameSchema });
 export type CreateUserInput = z.infer<typeof createUserSchema>;
+
+export const listUsersQuerySchema = pageQuerySchema.extend({
+  search: z.preprocess(blankToUndefined, z.string().trim().min(2).max(100).optional()),
+});
 
 export const setUserActiveSchema = z.object({ active: z.boolean(), reason: reasonSchema });
 export type SetUserActiveInput = z.infer<typeof setUserActiveSchema>;

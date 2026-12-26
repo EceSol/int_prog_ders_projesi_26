@@ -15,6 +15,7 @@ import { AppError, invalidState, notFound } from '../../common/errors/app-error.
 import { databaseNow, formatIstanbul } from '../../common/time.js';
 import { DB, type Db } from '../../db/client.js';
 import { categoryQuotas, eventSettings, events, eventStages, selectionLists } from '../../db/schema/index.js';
+import { gameBuildLimit } from '../files/file-rules.js';
 import { diffFields } from './changes.js';
 import { lockEventForWrite } from './event-lock.js';
 
@@ -52,7 +53,7 @@ function settingsView(row: SettingsRow): EventSettingsValues {
     votingEndsAt: row.votingEndsAt,
     userStorageLimitMb: Math.round(row.userStorageLimitBytes / MIB),
     eventStorageLimitMb: Math.round(row.eventStorageLimitBytes / MIB),
-    maxGameBuildMb: Math.round(row.maxGameBuildBytes / MIB),
+    maxGameBuildMb: Math.round(gameBuildLimit(row.maxGameBuildBytes) / MIB),
   };
 }
 

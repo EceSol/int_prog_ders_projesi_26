@@ -28,6 +28,8 @@ const NOTHING_TO_SAVE = 'En az bir alan gönder';
 // ---------------------------------------------------------------------------------------------
 
 /** Kısa ad (slug) yalnızca taslakken değişir; bu kural serviste denetlenir. */
+export const MAX_GAME_BUILD_MB = 50;
+
 export const updateEventSchema = z
   .object({
     name: eventNameSchema,
@@ -183,7 +185,7 @@ const settingsFieldsSchema = z.object({
   // Dosya kotaları (megabayt; veritabanında bayt olarak durur)
   userStorageLimitMb: wholeNumber(1, 1_000_000),
   eventStorageLimitMb: wholeNumber(1, 1_000_000),
-  maxGameBuildMb: wholeNumber(1, 100_000),
+  maxGameBuildMb: wholeNumber(1, MAX_GAME_BUILD_MB),
 });
 
 /** Ayarların API'deki hali: dosya kotaları megabayt, tarihler Date. */

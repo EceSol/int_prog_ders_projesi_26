@@ -760,7 +760,7 @@ describe('kurallar', () => {
       evaluatorsPerApplication: 3,
       userStorageLimitMb: 600,
       eventStorageLimitMb: 10240,
-      maxGameBuildMb: 200,
+      maxGameBuildMb: 50,
       tieBreakers: ['gpa', 'priority'],
     });
     const [log] = await auditOf(event.id, 'event_settings.updated');
@@ -1100,6 +1100,10 @@ describe('önceki etkinlikten kopyalama', () => {
 
     const admin = await t.signIn(await t.createUser({ isAdmin: true }));
     const slug = `kopya-${randomUUID()}`;
+    await t.db
+      .update(eventSettings)
+      .set({ maxGameBuildBytes: 200 * 1024 * 1024 })
+      .where(eq(eventSettings.eventId, source.event.id));
     const created = await admin.post('/api/events', {
       name: 'Gelecek Yıl Etkinliği',
       slug,
@@ -1117,6 +1121,7 @@ describe('önceki etkinlikten kopyalama', () => {
       tieBreakers: ['gpa'],
       teamCount: 5,
       userStorageLimitBytes: 700 * 1024 * 1024,
+      maxGameBuildBytes: 50 * 1024 * 1024,
       selectionResultsAt: null,
       lastWaitlistInviteAt: null,
       lastResponseAt: null,

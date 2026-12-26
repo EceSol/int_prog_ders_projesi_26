@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   auditLogs,
+  eventSettings,
   events,
   files,
   gameVersionFiles,
@@ -842,4 +843,28 @@ describe('yayın onayı ve herkese açık oyun sayfası', () => {
     const detail = await t.client().get(`/api/public/events/${event!.slug}/games/${s.game!.slug}`);
     expect(detail.body.version).toMatchObject({ playUrl: null, downloadUrl: LINK.downloadUrl });
   });
+});
+
+it('oyun zip sınırı etkinlik ayarından gelir ve eski büyük değerler 50 MB ile sınırlanır', async () => {
+  const s = await scenario();
+  const mib = 1024 * 1024;
+  const settings = '/api/events/' + s.eventId + '/settings';
+  const path = gamePath(s.eventId);
+  await t.db
+    .update(eventSettings)
+    .set({ maxGameBuildBytes: 200 * mib })
+    .where(eq(eventSettings.eventId, s.eventId));
+  expect((await s.member.get(path)).body.limits.maxBuildBytes).toBe(50 * mib);
+  expect((await s.org.get(settings + '-overview')).body.settings.maxGameBuildMb).toBe(50);
+  expect((await s.org.patch(settings, { maxGameBuildMb: 51 })).status).toBe(400);
+  expect((await s.org.patch(settings, { maxGameBuildMb: 1 })).status).toBe(204);
+  expect((await s.member.get(path)).body.limits.maxBuildBytes).toBe(mib);
+
+  const zip = buildZip(GAME_FILES);
+  const tooBig = Buffer.concat([zip, Buffer.alloc(mib)]);
+  const rejected = await s.member.upload(path + '/versions/html5', { name: 'oyun.zip', content: tooBig });
+  expect([rejected.status, rejected.body.error.code]).toEqual([413, 'PAYLOAD_TOO_LARGE']);
+  expect(rejected.body.error.message).toContain('1 MB');
+  expect((await s.member.get(path)).body.game.versions).toHaveLength(0);
+  await uploadBuild(s, zip, { scan: false });
 });

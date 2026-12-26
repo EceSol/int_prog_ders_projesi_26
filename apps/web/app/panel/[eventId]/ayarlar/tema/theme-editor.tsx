@@ -10,7 +10,7 @@ import {
   THEME_LAYOUTS,
   type ThemeTokens,
 } from '@gamejam/shared';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ColorField } from '@/components/color-field';
 import { OrderedPicker } from '@/components/ordered-picker';
 import { SaveForm } from '@/components/save-form';
@@ -18,11 +18,30 @@ import { Select } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { ThemeVersionItem } from '@/lib/server-api';
 import { contrastRatio, isHexColor } from '@/lib/theme';
+import { ThemeImageField, type ImageState } from './theme-image-field';
 import { ThemePreview } from './theme-preview';
 
 const FONT_OPTIONS = THEME_FONTS.map((value) => ({ value, label: THEME_FONT_LABELS[value] }));
 const LAYOUT_OPTIONS = THEME_LAYOUTS.map((value) => ({ value, label: THEME_LAYOUT_LABELS[value] }));
 const SECTION_OPTIONS = HOME_SECTIONS.map((value) => ({ value, label: HOME_SECTION_LABELS[value] }));
+
+const IMAGE_FIELDS = {
+  logoFileId: 'Logo',
+  coverFileId: 'Kapak görseli',
+  backgroundFileId: 'Arka plan görseli',
+} as const;
+type ImageKey = keyof typeof IMAGE_FIELDS;
+const IMAGE_KEYS = Object.keys(IMAGE_FIELDS) as ImageKey[];
+
+function versionImages(active: ThemeVersionItem | null): Record<ImageKey, ImageState> {
+  const initial = (id: string | null | undefined): ImageState =>
+    id ? { status: 'clean', id } : { status: 'empty' };
+  return {
+    logoFileId: initial(active?.logoFileId),
+    coverFileId: initial(active?.coverFileId),
+    backgroundFileId: initial(active?.backgroundFileId),
+  };
+}
 
 export function ThemeEditor({
   eventId,
@@ -35,7 +54,7 @@ export function ThemeEditor({
   eventId: string;
   eventName: string;
   year: number;
-  /** Geçerli sürüm; yeni sürüm onun görsellerini korur. Henüz yoksa null. */
+  /** Görsel seçimleri geçerli sürümün değerleriyle açılır. */
   active: ThemeVersionItem | null;
   initial: ThemeTokens;
   readOnly: boolean;
@@ -46,6 +65,20 @@ export function ThemeEditor({
   const [font, setFont] = useState<ThemeTokens['font']>(initial.font);
   const [layout, setLayout] = useState<ThemeTokens['layout']>(initial.layout);
   const [sections, setSections] = useState<string[]>(initial.sections);
+  const [images, setImages] = useState(() => versionImages(active));
+  const imageChanges = useMemo(
+    () => ({
+      logoFileId: (image: ImageState) => setImages((items) => ({ ...items, logoFileId: image })),
+      coverFileId: (image: ImageState) => setImages((items) => ({ ...items, coverFileId: image })),
+      backgroundFileId: (image: ImageState) => setImages((items) => ({ ...items, backgroundFileId: image })),
+    }),
+    [],
+  );
+  const imageId = (key: ImageKey) => {
+    const image = images[key];
+    return image.status === 'clean' ? image.id : '';
+  };
+  const blocked = IMAGE_KEYS.some((key) => !['clean', 'empty', 'removed'].includes(images[key].status));
 
   // Etkin sürüm değişince (eski bir sürüme dönüldü ya da yeni sürüm kaydedildi) kutular yeni sürümün değerleriyle
   // yeniden kurulur. Yoksa eski değerler ekranda kalır ve küçük bir değişiklik kaydedilince az önce bırakılan
@@ -60,6 +93,7 @@ export function ThemeEditor({
     setFont(initial.font);
     setLayout(initial.layout);
     setSections(initial.sections);
+    setImages(versionImages(active));
   }
 
   // Üst şeritle sayfa zemini neredeyse aynı renkteyse şerit ayırt edilmez; yazı yine okunur ama yerleşim kaybolur.
@@ -70,12 +104,8 @@ export function ThemeEditor({
       <SaveForm
         schema={createThemeSchema}
         readOnly={readOnly}
-        // Dosya yükleme henüz yok; ama önceki sürümün logosu varsa yeni sürümde kaybolmasın.
-        extra={{
-          logoFileId: active?.logoFileId ?? '',
-          coverFileId: active?.coverFileId ?? '',
-          backgroundFileId: active?.backgroundFileId ?? '',
-        }}
+        submitDisabled={blocked}
+        extra={Object.fromEntries(IMAGE_KEYS.map((key) => [key, imageId(key)]))}
         send={(body) => api(`/events/${eventId}/themes`, { method: 'POST', body })}
         submitLabel="Yeni sürüm olarak kaydet"
         pendingLabel="Kaydediliyor"
@@ -141,9 +171,27 @@ export function ThemeEditor({
               hint="Bölümler yukarıdan aşağıya bu sırayla görünür. İçeriği boş olan bölüm görünmez."
               emptyText="Hiç bölüm seçilmedi: sayfada yalnızca üst şerit görünür."
             />
+            <div className="grid gap-4">
+              <h3 className="text-xl font-bold">Tema görselleri</h3>
+              <p className="text-ink-soft">
+                PNG, JPEG veya WebP. Görsel başına en çok 5 MB. Taramadan geçen görseller yeni sürümle
+                yayımlanır.
+              </p>
+              {IMAGE_KEYS.map((key) => (
+                <ThemeImageField
+                  key={(activeId ?? 'ilk') + key}
+                  label={IMAGE_FIELDS[key]}
+                  path={'/events/' + eventId + '/files/theme-image'}
+                  image={images[key]}
+                  onChange={imageChanges[key]}
+                  readOnly={readOnly}
+                  error={errors[key]}
+                />
+              ))}
+            </div>
             <p className="text-ink-soft">
               Her kayıt yeni bir sürüm olur ve hemen etkinleşir. Eski sürümler silinmez; aşağıdan geri
-              dönebilirsin. Logo ve kapak görseli şimdilik eklenemez.
+              dönebilirsin.
             </p>
           </>
         )}
@@ -154,6 +202,9 @@ export function ThemeEditor({
           eventName={eventName}
           year={year}
           tokens={{ primary, accent, background, font, layout, sections }}
+          logoId={imageId('logoFileId')}
+          coverId={imageId('coverFileId')}
+          backgroundId={imageId('backgroundFileId')}
         />
         <p className="text-[0.9375rem] text-ink-soft">
           Kaydetmeden önce burada görürsün. Gerçek sayfa Ön izleme sekmesinde.

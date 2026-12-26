@@ -1,6 +1,6 @@
 import {
   createUserSchema,
-  pageQuerySchema,
+  listUsersQuerySchema,
   requestPasswordResetSchema,
   setPasswordWithTokenSchema,
   setUserActiveSchema,
@@ -22,7 +22,6 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { createZodDto } from 'nestjs-zod';
-import { z } from 'zod';
 import {
   type Actor,
   AdminOnly,
@@ -38,9 +37,7 @@ class CreateUserDto extends createZodDto(createUserSchema) {}
 class SetUserActiveDto extends createZodDto(setUserActiveSchema) {}
 class RequestPasswordResetDto extends createZodDto(requestPasswordResetSchema) {}
 class SetPasswordWithTokenDto extends createZodDto(setPasswordWithTokenSchema) {}
-class ListUsersQueryDto extends createZodDto(
-  pageQuerySchema.extend({ search: z.string().trim().min(2).max(100).optional() }),
-) {}
+class ListUsersQueryDto extends createZodDto(listUsersQuerySchema) {}
 
 /** Hesap bağlantıları: IP başına dakikada en çok 5 istek. */
 const StrictLimit = () => Throttle({ default: { limit: 5, ttl: 60_000 } });

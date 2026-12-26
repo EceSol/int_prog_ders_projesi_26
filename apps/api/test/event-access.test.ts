@@ -51,8 +51,14 @@ describe('kabul testi 07: yetkisiz etkinliğe erişim engellenir', () => {
       const client = await t.signIn(user);
       expect((await client.get(`/api/events/${event.id}/staff`)).status, role).toBe(403);
     }
+    const organizer = await organizerOf(event.id);
     const admin = await t.signIn(await t.createUser({ isAdmin: true }));
-    expect((await admin.get(`/api/events/${event.id}/staff`)).status).toBe(200);
+    const list = await admin.get(`/api/events/${event.id}/staff`);
+    expect(list.status).toBe(200);
+    // Katılımcılar ekip değildir; onların listesi başka ekranda.
+    const roles = list.body.map((row: { role: string }) => row.role).sort();
+    expect(roles).toEqual(['assistant', 'instructor', 'jury', 'organizer']);
+    expect(list.body).toContainEqual(expect.objectContaining({ id: organizer.role.id }));
   });
 });
 
