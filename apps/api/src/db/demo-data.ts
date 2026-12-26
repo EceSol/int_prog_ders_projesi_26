@@ -1,0 +1,614 @@
+import { CONSENT, DEFAULT_THEME_TOKENS, type Category } from '@gamejam/shared';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import PDFDocument from 'pdfkit';
+import { EventSiteService } from '../modules/events/event-site.service.js';
+import type { FileStorage } from '../modules/files/file-storage.js';
+import { extractEntry, listArchive } from '../modules/jam/game-archive.js';
+import { insertDefaultInputTypes } from '../modules/teams/creative-input-defaults.js';
+import { rosterHash } from '../modules/teams/distribution.js';
+import type { Db, Tx } from './client.js';
+import { type DemoGame, demoGameZip } from './demo-games.js';
+import {
+  accounts,
+  applications,
+  applicationStatusHistory,
+  attendanceRecords,
+  attendanceSessions,
+  awardCategories,
+  awards,
+  categoryQuotas,
+  departments,
+  eventArchives,
+  eventRoles,
+  events,
+  eventSettings,
+  eventStages,
+  faculties,
+  files,
+  formVersions,
+  games,
+  gameVersionFiles,
+  gameVersions,
+  invitations,
+  jams,
+  participants,
+  sponsors,
+  storageUsage,
+  teamGenerations,
+  teamMembers,
+  teams,
+  themeVersions,
+  trainings,
+  trainingStaff,
+  users,
+} from './schema/index.js';
+
+const EVENT_SLUG = 'ornek-game-jam';
+const HOUR = 60 * 60 * 1000;
+const afterHours = (time: Date, count: number) => new Date(time.getTime() + count * HOUR);
+
+interface SampleTeam {
+  name: string;
+  game: string;
+  description: string;
+  /** Yüklenmiş sürüm. Yoksa ekip henüz oyun göndermemiştir. */
+  build?: { game: DemoGame; notes: string };
+}
+
+const SAMPLES = [
+  {
+    slug: 'ornek-jam-alacakaranlik',
+    name: 'Alacakaranlık Game Jam',
+    theme: 'Işık ve Gölge',
+    description: 'Kısa döngülerle ışığın ve gölgenin oyun mekaniğine dönüştüğü bir yarışma.',
+    teams: [
+      { name: 'Kıvılcım', game: 'Son Fener', description: 'Sönen fenerleri yakarak eve giden yolu bul.' },
+      {
+        name: 'Gece Vardiyası',
+        game: 'Gölge Hattı',
+        description: 'Sokak lambalarının arasından sessizce ilerle.',
+        build: {
+          game: 'golge',
+          notes: 'Dört sokak var, her sokakta lambalar biraz daha hızlı yanıp sönüyor.',
+        },
+      },
+    ],
+    names: ['Ada Kum', 'Bora Kıyı', 'Ceren Mercan', 'Doruk Yel'],
+    archived: false,
+  },
+  {
+    slug: 'ornek-jam-kiyi',
+    name: 'Kıyı Game Jam',
+    theme: 'Gelgit',
+    description: 'Denizin değişen ritminden yola çıkan oyunlar. Geçen yılın yarışma sonuçları.',
+    teams: [
+      {
+        name: 'Kıyı Haritası',
+        game: 'Çekilen Sular',
+        description: 'Gelgit çekilirken kıyıda ortaya çıkan kabukları topla.',
+        build: {
+          game: 'gelgit',
+          notes: 'Su düzenli aralıklarla yükselip çekiliyor. Sekiz kabukta oyun bitiyor.',
+        },
+      },
+      {
+        name: 'Deniz Feneri',
+        game: 'Sis Nöbeti',
+        description: 'Sisin içinde teknelere ışıkla yol göster.',
+        build: { game: 'sis', notes: 'Tekneler zamanla sıklaşıyor. Sekiz tekneyi kurtaran oyunu kazanıyor.' },
+      },
+    ],
+    names: ['Ege Ilgın', 'Feriha Bulut', 'Güneş Doruk', 'Işıl Bora'],
+    archived: true,
+  },
+] as const satisfies readonly { teams: readonly SampleTeam[]; [key: string]: unknown }[];
+
+type Person = { email: string; name: string };
+type Enrollment = { participantId: string; userId: string; category: Category };
+type Sample = (typeof SAMPLES)[number];
+
+/** Yalnızca örnek kişiye ait, gerçek bir PDF dosyası üretir. Dışarıdan belge almaz. */
+async function demoTranscript(person: Person) {
+  const pdf = new PDFDocument({ size: 'A4', margin: 48 });
+  pdf.fontSize(20).text('Örnek öğrenci belgesi');
+  pdf.moveDown().fontSize(12).text(person.name).text(person.email);
+  pdf.moveDown().text('Gösterim verisidir. Gerçek öğrenci bilgisi içermez.');
+  pdf.end();
+  const chunks: Buffer[] = [];
+  for await (const chunk of pdf) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
+export async function insertDemoData(db: Db, storage: FileStorage, passwordHash: string, now = new Date()) {
+  const written: string[] = [];
+  const added: string[] = [];
+  try {
+    await db.transaction(async (tx) => {
+      // Birden çok çalıştırma ortak örnek etkinlik üzerinden sıraya girer.
+      const [first] = await tx
+        .select({ id: events.id })
+        .from(events)
+        .where(eq(events.slug, EVENT_SLUG))
+        .for('update');
+      if (!first) throw new Error('Önce pnpm db:seed ile örnek etkinliği oluştur.');
+      const [department] = await tx
+        .select({ facultyId: departments.facultyId, id: departments.id })
+        .from(departments)
+        .innerJoin(faculties, eq(faculties.id, departments.facultyId))
+        .where(
+          and(eq(faculties.name, 'Mühendislik Fakültesi'), eq(departments.name, 'Bilgisayar Mühendisliği')),
+        );
+      if (!department) throw new Error('Örnek bölüm bulunamadı. Önce pnpm db:seed çalıştır.');
+      const staff = await tx
+        .select({ id: users.id, email: users.email })
+        .from(users)
+        .where(inArray(users.email, ['organizator@ornek.test', 'egitmen@ornek.test']));
+      const organizerId = staff.find((user) => user.email === 'organizator@ornek.test')?.id;
+      const instructorId = staff.find((user) => user.email === 'egitmen@ornek.test')?.id;
+      if (!organizerId || !instructorId)
+        throw new Error('Örnek organizatör ve eğitmen hesapları bulunamadı.');
+
+      async function store(content: Buffer) {
+        const key = randomUUID();
+        written.push(key); // Yazma yarıda kalsa da temizlensin.
+        await storage.write(key, content);
+        return key;
+      }
+
+      async function createAccount(person: Person) {
+        const [user] = await tx
+          .insert(users)
+          .values({ ...person, status: 'active', emailVerified: true })
+          .onConflictDoNothing({ target: users.email })
+          .returning({ id: users.id });
+        if (!user) return;
+        await tx
+          .insert(accounts)
+          .values({ userId: user.id, accountId: user.id, providerId: 'credential', password: passwordHash });
+        return user.id;
+      }
+
+      async function enroll(
+        eventId: string,
+        person: Person,
+        category: Category,
+        at: Date,
+        formVersionId: string | null,
+      ) {
+        const userId = await createAccount(person);
+        if (!userId) return;
+        if (!department) throw new Error('Örnek bölüm bulunamadı.');
+        const receivedAt = afterHours(at, -7);
+        const pdf = await demoTranscript(person);
+        const storageKey = await store(pdf);
+        const [file] = await tx
+          .insert(files)
+          .values({
+            eventId,
+            ownerId: userId,
+            purpose: 'transcript',
+            area: 'private',
+            status: 'clean',
+            originalName: 'ornek-ogrenci-belgesi.pdf',
+            mimeType: 'application/pdf',
+            storageKey,
+            sizeBytes: pdf.length,
+            sha256: createHash('sha256').update(pdf).digest('hex'),
+            receivedAt,
+            scanDetail: 'Güvenilir örnek veri: uygulamanın ürettiği sentetik belge',
+          })
+          .returning({ id: files.id });
+        await tx.insert(storageUsage).values({ eventId, userId, usedBytes: pdf.length });
+        const [application] = await tx
+          .insert(applications)
+          .values({
+            eventId,
+            applicantId: userId,
+            status: 'confirmed',
+            category,
+            fullName: person.name,
+            studentNo:
+              'ORNEK' +
+              person.email
+                .split('@')[0]!
+                .replace(/[^a-zA-Z0-9]/g, '')
+                .slice(-12)
+                .toUpperCase(),
+            phone: '05550000000',
+            email: person.email,
+            facultyId: department.facultyId,
+            departmentId: department.id,
+            classYear: 3,
+            gpa: 3.2,
+            transcriptFileId: file!.id,
+            verifiedFileId: file!.id,
+            experience: 'Küçük oyun prototipleri hazırladım.',
+            technologies: ['Godot'],
+            motivation: 'Takım çalışmasıyla yeni oyunlar geliştirmek istiyorum.',
+            formVersionId,
+            consentVersion: CONSENT.version,
+            consentAt: receivedAt,
+            studentVerifiedAt: afterHours(at, -5),
+            studentVerifiedBy: organizerId,
+            submittedAt: afterHours(at, -6),
+          })
+          .returning({ id: applications.id });
+
+        const history = [
+          ['draft', 'submitted', userId, -6],
+          ['submitted', 'verified', organizerId, -5],
+          ['verified', 'in_review', organizerId, -4],
+          ['in_review', 'selected', organizerId, -3],
+          ['selected', 'invited', organizerId, -2],
+          ['invited', 'confirmed', userId, 0],
+        ] as const;
+        const applicationId = application!.id;
+        await tx.insert(applicationStatusHistory).values(
+          history.map(([fromStatus, toStatus, actorId, hour]) => ({
+            eventId,
+            applicationId,
+            fromStatus,
+            toStatus,
+            actorId,
+            createdAt: afterHours(at, hour),
+          })),
+        );
+        const [seat] = await tx
+          .update(categoryQuotas)
+          .set({ occupied: sql`${categoryQuotas.occupied} + 1` })
+          .where(
+            and(
+              eq(categoryQuotas.eventId, eventId),
+              eq(categoryQuotas.category, category),
+              sql`${categoryQuotas.occupied} < ${categoryQuotas.capacity}`,
+            ),
+          )
+          .returning({ occupied: categoryQuotas.occupied });
+        if (!seat) throw new Error('Örnek katılımcı için boş kontenjan bulunamadı.');
+        await tx.insert(invitations).values({
+          eventId,
+          applicationId,
+          status: 'accepted',
+          sentAt: afterHours(at, -2),
+          expiresAt: afterHours(at, 70),
+          respondedAt: at,
+          createdAt: afterHours(at, -2),
+        });
+        const [participant] = await tx
+          .insert(participants)
+          .values({ eventId, userId, applicationId, category, confirmedAt: at })
+          .returning({ id: participants.id });
+        await tx.insert(eventRoles).values({ eventId, userId, role: 'participant' });
+        return { participantId: participant!.id, userId, category } satisfies Enrollment;
+      }
+
+      const [form] = await tx
+        .select({ id: formVersions.id })
+        .from(formVersions)
+        .where(and(eq(formVersions.eventId, first.id), eq(formVersions.isActive, true)));
+      const student = { email: 'ogrenci@ogr.ornek.test', name: 'Ada Öğrenci' };
+      if (await createAccount(student)) added.push(student.email);
+      const participant = { email: 'katilimci@ogr.ornek.test', name: 'Kaan Katılımcı' };
+      if (await enroll(first.id, participant, 'programmer', now, form?.id ?? null))
+        added.push(participant.email);
+
+      for (const sample of SAMPLES) {
+        const year = now.getFullYear() - Number(sample.archived);
+        const start = sample.archived ? new Date(Date.UTC(year, 6, 12, 9)) : afterHours(now, -12);
+        const [event] = await tx
+          .insert(events)
+          .values({
+            slug: sample.slug,
+            name: sample.name,
+            description: sample.description,
+            location: 'Balıkesir',
+            year,
+            status: sample.archived ? 'archived' : 'published',
+            createdBy: organizerId,
+            publishedAt: afterHours(start, -336),
+            archivedAt: sample.archived ? afterHours(start, 96) : null,
+          })
+          .onConflictDoNothing({ target: events.slug })
+          .returning({ id: events.id });
+        if (!event) continue;
+        const eventId = event.id;
+        await tx.insert(eventSettings).values({
+          eventId,
+          teamCount: 2,
+          programmersPerTeam: 1,
+          designersPerTeam: 1,
+          juryResultsAt: sample.archived ? afterHours(start, 72) : null,
+        });
+        await tx.insert(categoryQuotas).values([
+          { eventId, category: 'programmer', capacity: 2 },
+          { eventId, category: 'designer', capacity: 2 },
+        ]);
+        await tx.insert(eventRoles).values([
+          { eventId, userId: organizerId, role: 'organizer' },
+          { eventId, userId: instructorId, role: 'instructor' },
+        ]);
+        await insertDefaultInputTypes(tx, eventId);
+        await tx.insert(eventStages).values([
+          {
+            eventId,
+            stage: 'application',
+            startsAt: afterHours(start, -336),
+            endsAt: afterHours(start, -168),
+          },
+          { eventId, stage: 'training', startsAt: afterHours(start, -72), endsAt: afterHours(start, -12) },
+          { eventId, stage: 'jam', startsAt: start, endsAt: afterHours(start, 48) },
+          { eventId, stage: 'results', startsAt: afterHours(start, 72), endsAt: afterHours(start, 96) },
+        ]);
+        await tx.insert(jams).values({
+          eventId,
+          startsAt: start,
+          revealAt: start,
+          submissionDeadline: afterHours(start, 48),
+          themeTitle: sample.theme,
+          themeDescription: sample.description,
+        });
+        const roster: Enrollment[] = [];
+        for (const [index, name] of sample.names.entries()) {
+          const person = { email: sample.slug + '-' + (index + 1) + '@ornek.test', name };
+          const row = await enroll(
+            eventId,
+            person,
+            index % 2 === 0 ? 'programmer' : 'designer',
+            afterHours(start, -120),
+            null,
+          );
+          if (!row) throw new Error('Örnek etkinliğin kişi adresi zaten kullanılıyor: ' + person.email);
+          roster.push(row);
+        }
+        const gameIds = await createTeamsAndGames(tx, store, sample, eventId, organizerId, roster, start);
+        if (sample.archived) {
+          await createArchive(tx, db, eventId, organizerId, gameIds, afterHours(start, 96));
+        } else {
+          await createTraining(tx, eventId, organizerId, instructorId, roster, start);
+        }
+        added.push(sample.slug);
+      }
+    });
+    return added;
+  } catch (error) {
+    for (const key of written) await storage.remove(key);
+    throw error;
+  }
+}
+
+async function createTraining(
+  tx: Tx,
+  eventId: string,
+  organizerId: string,
+  instructorId: string,
+  roster: Enrollment[],
+  start: Date,
+) {
+  const topics = ['Oyun döngüsü ve prototip', 'Işık, renk ve sahne tasarımı'];
+  for (const [index, title] of topics.entries()) {
+    const startsAt = afterHours(start, -48 + index * 24);
+    const endsAt = afterHours(startsAt, 2);
+    const [training] = await tx
+      .insert(trainings)
+      .values({
+        eventId,
+        title,
+        location: 'Oyun atölyesi',
+        startsAt,
+        endsAt,
+        status: 'completed',
+      })
+      .returning({ id: trainings.id });
+    const trainingId = training!.id;
+    await tx.insert(trainingStaff).values({ eventId, trainingId, userId: instructorId, role: 'instructor' });
+    const [session] = await tx
+      .insert(attendanceSessions)
+      .values({ eventId, trainingId, title, startsAt, endsAt })
+      .returning({ id: attendanceSessions.id });
+    await tx.insert(attendanceRecords).values(
+      roster.map(({ participantId }, seat): typeof attendanceRecords.$inferInsert => ({
+        eventId,
+        participantId,
+        sessionId: session!.id,
+        status: seat === index ? 'late' : 'present',
+        method: 'manual',
+        recordedBy: organizerId,
+        recordedAt: endsAt,
+        note: 'Atölye yoklama listesi',
+      })),
+    );
+  }
+}
+
+type Store = (content: Buffer) => Promise<string>;
+
+/** Zip'i kaydeder ve yüklenen oyunlarla aynı denetim ve açma kodundan geçirip oynanabilir sürüme çevirir. */
+async function createBuild(
+  tx: Tx,
+  store: Store,
+  { game, notes }: NonNullable<SampleTeam['build']>,
+  title: string,
+  version: Pick<
+    typeof gameVersions.$inferInsert,
+    'eventId' | 'gameId' | 'isPublished' | 'submittedBy' | 'submittedAt'
+  >,
+) {
+  const { eventId, submittedBy, submittedAt } = version;
+  const zip = demoGameZip(game, title);
+  const [file] = await tx
+    .insert(files)
+    .values({
+      eventId,
+      ownerId: submittedBy,
+      purpose: 'game_build',
+      area: 'games',
+      status: 'clean',
+      originalName: game + '.zip',
+      mimeType: 'application/zip',
+      storageKey: await store(zip),
+      sizeBytes: zip.length,
+      sha256: createHash('sha256').update(zip).digest('hex'),
+      receivedAt: submittedAt,
+      scanDetail: 'Güvenilir örnek veri: uygulamanın ürettiği oyun paketi',
+    })
+    .returning({ id: files.id });
+  await tx
+    .update(storageUsage)
+    .set({ usedBytes: sql`${storageUsage.usedBytes} + ${zip.length}` })
+    .where(and(eq(storageUsage.eventId, eventId), eq(storageUsage.userId, submittedBy)));
+  const [row] = await tx
+    .insert(gameVersions)
+    .values({
+      ...version,
+      version: 1,
+      buildFileId: file!.id,
+      status: 'ready',
+      isFinal: true,
+      isPlayableInBrowser: true,
+      notes,
+    })
+    .returning({ id: gameVersions.id });
+  for (const entry of listArchive(zip).entries) {
+    const data = await extractEntry(zip, entry);
+    await tx.insert(gameVersionFiles).values({
+      eventId,
+      versionId: row!.id,
+      path: entry.path,
+      storageKey: await store(data),
+      sizeBytes: data.length,
+    });
+  }
+}
+
+async function createTeamsAndGames(
+  tx: Tx,
+  store: Store,
+  sample: Sample,
+  eventId: string,
+  organizerId: string,
+  roster: Enrollment[],
+  start: Date,
+) {
+  const grouped = [roster.slice(0, 2), roster.slice(2)];
+  const [generation] = await tx
+    .insert(teamGenerations)
+    .values({
+      eventId,
+      version: 1,
+      status: 'approved',
+      seed: sample.slug,
+      rules: { teamCount: 2, programmersPerTeam: 1, designersPerTeam: 1 },
+      rosterHash: rosterHash(roster),
+      preview: grouped.map((members, i) => ({
+        number: i + 1,
+        participantIds: members.map((item) => item.participantId),
+      })),
+      createdBy: organizerId,
+      approvedBy: organizerId,
+      approvedAt: afterHours(start, -12),
+    })
+    .returning({ id: teamGenerations.id });
+  const gameIds: string[] = [];
+  for (const [index, item] of (sample.teams as readonly SampleTeam[]).entries()) {
+    const [team] = await tx
+      .insert(teams)
+      .values({
+        eventId,
+        generationId: generation!.id,
+        number: index + 1,
+        name: item.name,
+      })
+      .returning({ id: teams.id });
+    const members = grouped[index]!;
+    await tx.insert(teamMembers).values(
+      members.map(({ category, participantId }) => ({
+        eventId,
+        teamId: team!.id,
+        category,
+        participantId,
+        joinedAt: afterHours(start, -12),
+        duty: category === 'programmer' ? 'Programlama' : 'Oyun tasarımı',
+      })),
+    );
+    const [game] = await tx
+      .insert(games)
+      .values({
+        eventId,
+        teamId: team!.id,
+        slug: sample.slug + '-oyun-' + (index + 1),
+        title: item.game,
+        description: item.description,
+        engine: 'HTML5',
+        status: sample.archived ? 'published' : 'draft',
+        publishedAt: sample.archived ? afterHours(start, 72) : null,
+        publishedBy: sample.archived ? organizerId : null,
+      })
+      .returning({ id: games.id });
+    gameIds.push(game!.id);
+    if (item.build) {
+      await createBuild(tx, store, item.build, item.game, {
+        eventId,
+        gameId: game!.id,
+        isPublished: sample.archived,
+        submittedBy: members[0]!.userId,
+        submittedAt: afterHours(start, sample.archived ? 36 : 6),
+      });
+    }
+  }
+  return gameIds;
+}
+
+async function createArchive(
+  tx: Tx,
+  db: Db,
+  eventId: string,
+  organizerId: string,
+  gameIds: string[],
+  archivedAt: Date,
+) {
+  const [theme] = await tx
+    .insert(themeVersions)
+    .values({
+      eventId,
+      version: 1,
+      createdBy: organizerId,
+      createdAt: afterHours(archivedAt, -168),
+      tokens: {
+        ...DEFAULT_THEME_TOKENS,
+        primary: '#52CBB6',
+        accent: '#E9A34E',
+        background: '#132B37',
+        layout: 'poster',
+      },
+    })
+    .returning({ id: themeVersions.id });
+  await tx
+    .update(eventSettings)
+    .set({ activeThemeVersionId: theme!.id })
+    .where(eq(eventSettings.eventId, eventId));
+  await tx
+    .insert(sponsors)
+    .values({ eventId, name: 'Kıyı Atölyeleri', tier: 'Mekân desteği', supportKind: 'in_kind' });
+  const categories = await tx
+    .insert(awardCategories)
+    .values([
+      { eventId, name: 'En iyi oyun', kind: 'jury', position: 0 },
+      { eventId, name: 'En iyi tema yorumu', kind: 'jury', position: 1 },
+    ])
+    .returning({ id: awardCategories.id, position: awardCategories.position });
+  await tx.insert(awards).values(
+    categories.map(({ id, position }) => ({
+      eventId,
+      categoryId: id,
+      gameId: gameIds[position]!,
+      rank: 1,
+      createdBy: organizerId,
+      createdAt: afterHours(archivedAt, -24),
+    })),
+  );
+  const snapshot = await new EventSiteService(db).buildArchiveSnapshot(tx, eventId);
+  await tx
+    .insert(eventArchives)
+    .values({ eventId, version: 1, snapshot, createdBy: organizerId, createdAt: archivedAt });
+}
