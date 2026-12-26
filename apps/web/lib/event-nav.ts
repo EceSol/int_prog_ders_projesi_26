@@ -14,6 +14,7 @@ export const EVENT_NAV: readonly EventNavItem[] = [
   { segment: 'duyurular', label: 'Duyurular', roles: 'all' },
   { segment: 'basvurular', label: 'Başvurular', roles: ['organizer'] },
   { segment: 'secim', label: 'Seçim', roles: ['organizer'] },
+  { segment: 'ekip', label: 'Ekip', roles: ['organizer'] },
   { segment: 'ayarlar', label: 'Ayarlar', roles: ['organizer'] },
   { segment: 'kabul', label: 'Kabul ve davet', roles: ['organizer'] },
   {

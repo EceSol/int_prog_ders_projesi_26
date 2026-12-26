@@ -1,4 +1,4 @@
-import type { FilePurpose } from '@gamejam/shared';
+import { MAX_GAME_BUILD_MB, type FilePurpose } from '@gamejam/shared';
 
 /** Dosyanın gerçek türü: istemcinin söylediği MIME türüne ya da uzantıya değil, ilk baytlara bakılır. */
 export type FileKind = 'pdf' | 'png' | 'jpeg' | 'webp' | 'zip';
@@ -45,7 +45,7 @@ export const FILE_RULES = {
   theme_image: { maxBytes: 5 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
   game_image: { maxBytes: 5 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
   /** HTML5 oyun zip'i. Genel indirme yolundan sunulmaz: açılıp oyun yolundan (/oyunlar/…) sunulur. */
-  game_build: { maxBytes: 50 * MB, kinds: ['zip'], area: 'games' },
+  game_build: { maxBytes: MAX_GAME_BUILD_MB * MB, kinds: ['zip'], area: 'games' },
   // Eğitim materyali etkinlik üyelerine açılır; indirme yetkisi eğitim modülündedir (private alan).
   training_material: { maxBytes: 20 * MB, kinds: ['pdf', 'png', 'jpeg', 'webp'], area: 'private' },
   team_logo: { maxBytes: 2 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
@@ -87,3 +87,6 @@ export function safeFileName(name: string): string {
 function startsWith(buffer: Buffer, offset: number, text: string) {
   return buffer.subarray(offset, offset + text.length).toString('latin1') === text;
 }
+
+export const gameBuildLimit = (configuredBytes: number) =>
+  Math.min(configuredBytes, FILE_RULES.game_build.maxBytes);

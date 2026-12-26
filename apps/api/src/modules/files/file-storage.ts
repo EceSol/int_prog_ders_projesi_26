@@ -21,7 +21,7 @@ const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export class LocalFileStorage extends FileStorage implements OnModuleInit {
   private readonly root: string;
 
-  constructor(@Inject(ENV) env: Env) {
+  constructor(@Inject(ENV) env: Pick<Env, 'STORAGE_DIR'>) {
     super();
     this.root = path.resolve(env.STORAGE_DIR);
   }

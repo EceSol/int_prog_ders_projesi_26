@@ -1,3 +1,4 @@
+import { DEFAULT_THEME_TOKENS } from '@gamejam/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -277,4 +278,59 @@ describe('kabul testi 06: başkasının transkriptine erişim engellenir', () =>
       .where(and(eq(auditLogs.entityId, file.id), eq(auditLogs.action, 'file.opened')));
     expect(opened).toHaveLength(1); // Sahibinin kendi bakışı kaydedilmez, organizatörünki kaydedilir.
   });
+});
+
+it('tema dosyası durumu yalnız yetkili etkinlikte okunur ve reddedilen dosyada görünür', async () => {
+  const event = await t.createEvent({ status: 'published' });
+  const { client } = await organizerOf(event.id);
+  const other = await t.createEvent();
+  const stranger = (await organizerOf(other.id)).client;
+  const content = Buffer.concat([PNG, Buffer.from(MALWARE_MARKER)]);
+  const { body } = await client.upload(themeUpload(event.id), { name: 'kapak.png', content });
+  const suffix = '/' + body.id;
+  expect((await client.get(themeUpload(event.id) + suffix)).body).toEqual({ status: 'quarantined' });
+  expect((await stranger.get(themeUpload(event.id) + suffix)).status).toBe(403);
+  expect((await stranger.get(themeUpload(other.id) + suffix)).status).toBe(404);
+  await scan(body.id);
+  expect((await client.get(themeUpload(event.id) + suffix)).body).toEqual({ status: 'rejected' });
+  expect((await t.client().get('/api/public/files' + suffix)).status).toBe(404);
+});
+
+it('yalnız temiz görseller geçerli temaya girer; kaldırma ve arşiv eski sürümleri değiştirmez', async () => {
+  const slug = 'arsivli-tema-gorselleri';
+  const event = await t.createEvent({ slug, status: 'published' });
+  const { client } = await organizerOf(event.id);
+  const upload = await client.upload(themeUpload(event.id), { name: 'logo.png', content: PNG });
+  expect(upload.status).toBe(201);
+  const id: string = upload.body.id;
+  const path = '/api/events/' + event.id;
+  const publicPath = '/api/public/events/' + slug;
+  const theme = { ...DEFAULT_THEME_TOKENS, logoFileId: id, coverFileId: id, backgroundFileId: id };
+  const visitor = t.client();
+  expect((await visitor.get('/api/public/files/' + id)).status).toBe(404);
+  expect((await client.post(path + '/themes', theme)).status).toBe(400);
+  await scan(id);
+  expect((await client.get(themeUpload(event.id) + '/' + id)).body).toEqual({ status: 'clean' });
+  const saved = await client.post(path + '/themes', theme);
+  expect(saved.status).toBe(201);
+  const originalImages = { logoFileId: id, coverFileId: id, backgroundFileId: id };
+  expect((await visitor.get(publicPath)).body.themeImages).toEqual(originalImages);
+  expect((await visitor.get('/api/public/files/' + id)).bytes.equals(PNG)).toBe(true);
+
+  const removed = await client.post(path + '/themes', { ...theme, logoFileId: null });
+  expect(removed.status).toBe(201);
+  expect((await visitor.get(publicPath)).body.themeImages).toEqual({ ...originalImages, logoFileId: null });
+  expect((await client.get(path + '/themes')).body.items).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: saved.body.id, logoFileId: id })]),
+  );
+
+  expect((await client.post(path + '/themes/' + saved.body.id + '/activate')).status).toBe(204);
+  expect((await client.post(path + '/archive', { reason: 'Etkinlik tamamlandı.' })).status).toBe(204);
+  await t.db
+    .update(eventSettings)
+    .set({ activeThemeVersionId: removed.body.id })
+    .where(eq(eventSettings.eventId, event.id));
+  expect((await visitor.get(publicPath)).body.themeImages).toEqual(originalImages);
+  expect((await visitor.get('/api/public/files/' + id)).status).toBe(200);
+  expect((await client.upload(themeUpload(event.id), { name: 'gec.png', content: PNG })).status).toBe(409);
 });

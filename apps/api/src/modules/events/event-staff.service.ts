@@ -1,6 +1,6 @@
-import { EVENT_ROLE_LABELS, type InviteStaffInput } from '@gamejam/shared';
+import { ASSIGNABLE_EVENT_ROLES, EVENT_ROLE_LABELS, type InviteStaffInput } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Actor, EventContext } from '../../common/access/access.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { conflict, invalidState, notFound } from '../../common/errors/app-error.js';
@@ -31,7 +31,7 @@ export class EventStaffService {
       })
       .from(eventRoles)
       .innerJoin(users, eq(users.id, eventRoles.userId))
-      .where(eq(eventRoles.eventId, event.id))
+      .where(and(eq(eventRoles.eventId, event.id), inArray(eventRoles.role, [...ASSIGNABLE_EVENT_ROLES])))
       .orderBy(asc(eventRoles.role), asc(users.name));
   }
 

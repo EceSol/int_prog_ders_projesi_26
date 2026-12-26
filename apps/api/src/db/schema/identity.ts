@@ -13,6 +13,7 @@ export const users = pgTable(
     name: text().notNull(),
     image: text(),
     bio: text(),
+    phone: text(),
     status: text({ enum: USER_STATUSES }).notNull().default('pending'),
     isAdmin: boolean().notNull().default(false),
     createdAt: createdAt(),

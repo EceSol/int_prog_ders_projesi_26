@@ -1,6 +1,6 @@
 import { DEFAULT_THEME_TOKENS, EVENT_STAGES, type EventRole, type ThemeTokens } from '@gamejam/shared';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { notFound } from '../../common/errors/app-error.js';
 import { databaseNow } from '../../common/time.js';
 import { DB, type Db, type DbOrTx } from '../../db/client.js';
@@ -12,6 +12,7 @@ import {
   events,
   eventStages,
   faqs,
+  files,
   sponsors,
   themeVersions,
   users,
@@ -43,7 +44,11 @@ export class EventSiteService {
         const archived = event.status === 'archived' ? await this.archiveSnapshot(tx, event.id) : undefined;
         // Anlık görüntü yoksa (arşivleme kaydı bu özellikten önce açılmışsa) sayfa canlı veriden kurulur.
         const page = archived
-          ? { ...archived, people: await this.loadPeople(tx, event.id) }
+          ? {
+              ...archived,
+              themeImages: archived.themeImages ?? (await this.loadThemeVersion(tx, event.id)).images,
+              people: await this.loadPeople(tx, event.id),
+            }
           : await this.buildPage(tx, event.id);
         return { ...page, now: await databaseNow(tx) };
       },
@@ -69,7 +74,7 @@ export class EventSiteService {
             .limit(1);
           if (archive?.theme) return archive.theme;
         }
-        return this.loadTheme(tx, event.id);
+        return (await this.loadThemeVersion(tx, event.id)).tokens;
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -147,7 +152,7 @@ export class EventSiteService {
       .where(eq(sponsors.eventId, eventId))
       .orderBy(asc(sponsors.position), asc(sponsors.id));
     const people = await this.loadPeople(executor, eventId);
-    const theme = await this.loadTheme(executor, eventId);
+    const { tokens: theme, images: themeImages } = await this.loadThemeVersion(executor, eventId);
 
     return {
       ...event,
@@ -163,6 +168,7 @@ export class EventSiteService {
       sponsors: sponsorRows,
       people,
       theme,
+      themeImages,
     };
   }
 
@@ -187,18 +193,49 @@ export class EventSiteService {
       .sort((a, b) => roleOrder(a.role) - roleOrder(b.role) || a.name.localeCompare(b.name, 'tr'));
   }
 
-  private async loadTheme(executor: DbOrTx, eventId: string): Promise<ThemeTokens> {
+  private async loadThemeVersion(executor: DbOrTx, eventId: string) {
     const [settings] = await executor
       .select({ activeThemeVersionId: eventSettings.activeThemeVersionId })
       .from(eventSettings)
       .where(eq(eventSettings.eventId, eventId));
     const [theme] = settings?.activeThemeVersionId
       ? await executor
-          .select({ tokens: themeVersions.tokens })
+          .select({
+            tokens: themeVersions.tokens,
+            logoFileId: themeVersions.logoFileId,
+            coverFileId: themeVersions.coverFileId,
+            backgroundFileId: themeVersions.backgroundFileId,
+          })
           .from(themeVersions)
           .where(and(eq(themeVersions.eventId, eventId), eq(themeVersions.id, settings.activeThemeVersionId)))
       : [];
-    return (theme?.tokens as ThemeTokens | undefined) ?? DEFAULT_THEME_TOKENS;
+    const ids = [theme?.logoFileId, theme?.coverFileId, theme?.backgroundFileId].filter((id): id is string =>
+      Boolean(id),
+    );
+    const clean = ids.length
+      ? await executor
+          .select({ id: files.id })
+          .from(files)
+          .where(
+            and(
+              inArray(files.id, ids),
+              eq(files.eventId, eventId),
+              eq(files.purpose, 'theme_image'),
+              eq(files.status, 'clean'),
+              isNull(files.deletedAt),
+            ),
+          )
+      : [];
+    const usable = new Set(clean.map(({ id }) => id));
+    const image = (id?: string | null) => (id && usable.has(id) ? id : null);
+    return {
+      tokens: (theme?.tokens as ThemeTokens | undefined) ?? DEFAULT_THEME_TOKENS,
+      images: {
+        logoFileId: image(theme?.logoFileId),
+        coverFileId: image(theme?.coverFileId),
+        backgroundFileId: image(theme?.backgroundFileId),
+      },
+    };
   }
 }
 

@@ -50,6 +50,13 @@
       "when": 1797034799431,
       "tag": "0006_oyun_dosyalari",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798322386652,
+      "tag": "0007_profil_ve_oyun_siniri",
+      "breakpoints": true
     }
   ]
 }

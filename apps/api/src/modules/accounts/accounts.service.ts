@@ -33,7 +33,10 @@ export class AccountsService {
   ) {}
 
   async getMe(actor: Actor) {
-    const [user] = await this.db.select(userColumns).from(users).where(eq(users.id, actor.userId));
+    const [user] = await this.db
+      .select({ ...userColumns, phone: users.phone })
+      .from(users)
+      .where(eq(users.id, actor.userId));
     if (!user) throw notFound('Kullanıcı');
     // Başvuru oturumu hesabın rollerini göremez.
     const roles =

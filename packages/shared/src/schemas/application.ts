@@ -8,10 +8,13 @@ import {
   httpsUrlSchema,
   idSchema,
   pageQuerySchema,
+  phoneSchema,
   reasonSchema,
   uniqueText,
   wholeNumber,
 } from './common.js';
+
+export { normalizePhone, phoneSchema } from './common.js';
 
 /**
  * KVKK aydınlatma metni. Başvuru formu metni gösterir, onaylanan SÜRÜM başvuruya yazılır:
@@ -52,14 +55,6 @@ export const studentNoSchema = z
   .string()
   .transform(normalizeStudentNo)
   .pipe(z.string().regex(/^[0-9A-Z]{5,20}$/, 'Öğrenci numarası 5-20 rakam ya da harften oluşmalı'));
-
-/** Telefon: boşluk, tire ve parantez atılır; baştaki + korunur. */
-export const normalizePhone = (value: string) => value.replace(/[\s().-]/g, '');
-
-export const phoneSchema = z
-  .string()
-  .transform(normalizePhone)
-  .pipe(z.string().regex(/^\+?[0-9]{10,15}$/, 'Telefonunu alan koduyla yaz (örn. 0555 123 45 67)'));
 
 /**
  * Not ortalaması 4'lük sistemde, en fazla iki ondalıkla. Formda virgül de kabul edilir (2,85).
