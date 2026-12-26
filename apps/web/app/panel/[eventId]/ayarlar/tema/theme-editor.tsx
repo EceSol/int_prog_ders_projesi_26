@@ -18,7 +18,7 @@ import { Select } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { ThemeVersionItem } from '@/lib/server-api';
 import { contrastRatio, isHexColor } from '@/lib/theme';
-import { ThemeImageField, type ImageState } from './theme-image-field';
+import { EventImageField, type ImageState } from '@/components/event-image-field';
 import { ThemePreview } from './theme-preview';
 
 const FONT_OPTIONS = THEME_FONTS.map((value) => ({ value, label: THEME_FONT_LABELS[value] }));
@@ -178,7 +178,7 @@ export function ThemeEditor({
                 yayımlanır.
               </p>
               {IMAGE_KEYS.map((key) => (
-                <ThemeImageField
+                <EventImageField
                   key={(activeId ?? 'ilk') + key}
                   label={IMAGE_FIELDS[key]}
                   path={'/events/' + eventId + '/files/theme-image'}

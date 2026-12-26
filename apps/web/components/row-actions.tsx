@@ -24,8 +24,8 @@ export function RowActions({
   busy: boolean;
   onMove: (by: -1 | 1) => void;
   onEdit: () => void;
-  deletePath: string;
-  deleteText: string;
+  deletePath?: string;
+  deleteText?: string;
   readOnly: boolean;
 }) {
   const router = useRouter();
@@ -61,18 +61,20 @@ export function RowActions({
       >
         Düzenle
       </Button>
-      <ConfirmButton
-        label="Sil"
-        tone="danger"
-        title="Kayıt silinsin mi?"
-        confirmLabel="Sil"
-        pendingLabel="Siliniyor"
-        onConfirm={() => api(deletePath, { method: 'DELETE' })}
-        onDone={() => router.refresh()}
-      >
-        <p className="font-semibold wrap-anywhere">{subject}</p>
-        <p>{deleteText}</p>
-      </ConfirmButton>
+      {deletePath && (
+        <ConfirmButton
+          label="Sil"
+          tone="danger"
+          title="Kayıt silinsin mi?"
+          confirmLabel="Sil"
+          pendingLabel="Siliniyor"
+          onConfirm={() => api(deletePath, { method: 'DELETE' })}
+          onDone={() => router.refresh()}
+        >
+          <p className="font-semibold wrap-anywhere">{subject}</p>
+          <p>{deleteText}</p>
+        </ConfirmButton>
+      )}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 'use client';
 
-import { SPONSOR_SUPPORT_KINDS, sponsorSchema, updateSponsorSchema } from '@gamejam/shared';
+import { SPONSOR_SUPPORT_KINDS, sponsorSchema } from '@gamejam/shared';
 import { useState } from 'react';
+import { ActionForm } from '@/components/action-form';
+import { EventImageField, type ImageState } from '@/components/event-image-field';
 import { RowActions } from '@/components/row-actions';
 import { SaveForm } from '@/components/save-form';
 import { Button, EmptyState, Field, Notice, Select, TextArea } from '@/components/ui';
@@ -68,6 +70,54 @@ function SponsorFields({ errors, item }: { errors: Record<string, string>; item?
   );
 }
 
+function SponsorForm({ eventId, item, close }: { eventId: string; item?: SponsorItem; close?: () => void }) {
+  const [image, setImage] = useState<ImageState>(() =>
+    item?.logoFileId ? { status: 'clean', id: item.logoFileId } : { status: 'empty' },
+  );
+  const [revision, setRevision] = useState(0);
+  const allowed = image.status === 'clean' || image.status === 'empty' || image.status === 'removed';
+  const path = `/events/${eventId}/sponsors${item ? '/' + item.id : ''}`;
+  return (
+    <SaveForm
+      schema={sponsorSchema}
+      extra={{ logoFileId: image.status === 'clean' ? image.id : null }}
+      resetKey={String(revision)}
+      submitDisabled={!allowed}
+      submitLabel={item ? 'Kaydet' : 'Ekle'}
+      savedMessage={item ? 'Kaydedildi.' : 'Sponsor eklendi.'}
+      send={(body) => api(path, { method: item ? 'PATCH' : 'POST', body })}
+      onSaved={() => {
+        if (close) close();
+        else {
+          setImage({ status: 'empty' });
+          setRevision((value) => value + 1);
+        }
+      }}
+      actions={
+        close && (
+          <Button type="button" variant="quiet" onClick={close}>
+            Vazgeç
+          </Button>
+        )
+      }
+    >
+      {(errors) => (
+        <>
+          <SponsorFields errors={errors} item={item} />
+          <EventImageField
+            path={`/events/${eventId}/files/sponsor-logo`}
+            label="Sponsor logosu"
+            image={image}
+            onChange={setImage}
+            readOnly={false}
+            error={errors.logoFileId}
+          />
+        </>
+      )}
+    </SaveForm>
+  );
+}
+
 function SponsorRow({
   eventId,
   item,
@@ -87,21 +137,19 @@ function SponsorRow({
 }) {
   const [editing, setEditing] = useState(false);
 
-  if (editing) {
+  if (editing && !readOnly) {
     return (
-      <li className="py-5">
-        <SaveForm
-          schema={updateSponsorSchema}
-          send={(body) => api(`/events/${eventId}/sponsors/${item.id}`, { method: 'PATCH', body })}
-          onSaved={() => setEditing(false)}
-          actions={
-            <Button type="button" variant="quiet" onClick={() => setEditing(false)}>
-              Vazgeç
-            </Button>
-          }
-        >
-          {(errors) => <SponsorFields errors={errors} item={item} />}
-        </SaveForm>
+      <li className="grid gap-5 py-5">
+        <SponsorForm eventId={eventId} item={item} close={() => setEditing(false)} />
+        <ActionForm
+          label="Sponsoru sil"
+          variant="danger"
+          request={() => ({
+            path: `/events/${eventId}/sponsors/${item.id}`,
+            method: 'DELETE',
+            confirm: 'Sponsor etkinlik sayfasından kaldırılsın mı?',
+          })}
+        />
       </li>
     );
   }
@@ -129,8 +177,6 @@ function SponsorRow({
         busy={busy}
         onMove={onMove}
         onEdit={() => setEditing(true)}
-        deletePath={`/events/${eventId}/sponsors/${item.id}`}
-        deleteText="Sponsor etkinlik sayfasından kalkar. Bu işlem geri alınamaz."
         readOnly={readOnly}
       />
     </li>
@@ -191,16 +237,7 @@ export function SponsorManager({
           <h3 id="sponsor-yeni" className="text-xl font-bold">
             Yeni sponsor
           </h3>
-          <SaveForm
-            schema={sponsorSchema}
-            resetKey={String(items.length)}
-            submitLabel="Ekle"
-            pendingLabel="Ekleniyor"
-            savedMessage="Sponsor eklendi."
-            send={(body) => api(`/events/${eventId}/sponsors`, { method: 'POST', body })}
-          >
-            {(errors) => <SponsorFields errors={errors} />}
-          </SaveForm>
+          <SponsorForm eventId={eventId} />
         </section>
       )}
     </div>

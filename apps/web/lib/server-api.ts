@@ -388,6 +388,7 @@ export interface SponsorItem {
   name: string;
   tier: string;
   websiteUrl: string | null;
+  logoFileId: string | null;
   supportKind: (typeof SPONSOR_SUPPORT_KINDS)[number];
   /** Kuruş. Yalnızca organizatörün gördüğü listede gelir. */
   amountKurus: number | null;
@@ -428,7 +429,7 @@ export interface SiteData {
   stages: StageWindow[];
   quotas: { category: Category; capacity: number }[];
   faqs: { question: string; answer: string }[];
-  sponsors: { name: string; tier: string; websiteUrl: string | null }[];
+  sponsors: { name: string; tier: string; websiteUrl: string | null; logoFileId?: string | null }[];
   people: { name: string; role: EventRole }[];
   theme: ThemeTokens;
   themeImages?: { logoFileId: string | null; coverFileId: string | null; backgroundFileId: string | null };
