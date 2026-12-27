@@ -1,4 +1,4 @@
-import { MAX_GAME_BUILD_MB, type FilePurpose } from '@gamejam/shared';
+import { MAX_GAME_BUILD_MB, MEDIA_PHOTO_MAX_BYTES, type FilePurpose } from '@gamejam/shared';
 
 /** Dosyanın gerçek türü: istemcinin söylediği MIME türüne ya da uzantıya değil, ilk baytlara bakılır. */
 export type FileKind = 'pdf' | 'png' | 'jpeg' | 'webp' | 'zip';
@@ -51,6 +51,7 @@ export const FILE_RULES = {
   game_build: { maxBytes: MAX_GAME_BUILD_MB * MB, kinds: ['zip'], area: 'games' },
   // Eğitim materyali etkinlik üyelerine açılır; indirme yetkisi eğitim modülündedir (private alan).
   training_material: { maxBytes: 20 * MB, kinds: ['pdf', 'png', 'jpeg', 'webp'], area: 'private' },
+  media_photo: { maxBytes: MEDIA_PHOTO_MAX_BYTES, kinds: ['png', 'jpeg', 'webp'], area: 'private' },
   team_logo: { maxBytes: 2 * MB, kinds: ['png', 'jpeg', 'webp'], area: 'public' },
 } as const satisfies Partial<Record<FilePurpose, FileRule>>;
 

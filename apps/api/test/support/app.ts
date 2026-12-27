@@ -162,6 +162,10 @@ export class TestClient {
   upload(path: string, file: { name: string; content: Buffer }) {
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(file.content)]), file.name);
+    return this.multipart(path, form);
+  }
+
+  multipart(path: string, form: FormData) {
     return this.send('POST', path, form, {});
   }
 
