@@ -61,9 +61,9 @@ it('organizatör taslak etkinliğe özel şablonu kaydeder, günceller ve varsay
   expect(rows.map(({ key }) => key)).toEqual(['account_activation']);
   const logs = await t.db.select().from(auditLogs).where(eq(auditLogs.eventId, id));
   expect(logs.map(({ action }) => action).sort()).toEqual([
-    'announcement_email_template.reset',
-    'announcement_email_template.updated',
-    'announcement_email_template.updated',
+    'email_template.reset',
+    'email_template.updated',
+    'email_template.updated',
   ]);
   expect(logs.every(({ actorId }) => actorId === organizer.id)).toBe(true);
   expect(new Set(logs.map(({ entityId }) => entityId)).size).toBe(1);

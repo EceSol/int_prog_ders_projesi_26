@@ -1,7 +1,7 @@
 # Yetki matrisi
 
 Bu belge, API'deki her uç noktaya kimin erişebildiğini gösterir. Matris `apps/api/src/modules/**/*.controller.ts`
-dosyalarındaki erişim bildirimlerinden ve ilgili servislerdeki ek kontrollerden çıkarıldı. API'de **269 uç nokta**
+dosyalarındaki erişim bildirimlerinden ve ilgili servislerdeki ek kontrollerden çıkarıldı. API'de **275 uç nokta**
 var (Better Auth'un `/api/auth/*` uçları hariç, bkz. `docs/mimari.md`):
 
 | Erişim bildirimi          | Uç sayısı | Anlamı                                                              |
@@ -10,7 +10,7 @@ var (Better Auth'un `/api/auth/*` uçları hariç, bkz. `docs/mimari.md`):
 | `@ApplicantAccess()`      |        12 | Başvurucu oturumu ya da tam oturum                                  |
 | `@SignedIn()`             |         7 | Yalnızca tam oturum, rol şartı yok                                  |
 | `@AdminOnly()`            |         7 | Yalnızca sistem yöneticisi                                          |
-| `@EventAccess(...roller)` |       223 | Tam oturum + o etkinlikte listedeki rollerden biri (ya da yönetici) |
+| `@EventAccess(...roller)` |       229 | Tam oturum + o etkinlikte listedeki rollerden biri (ya da yönetici) |
 
 ## 1. Roller ve nasıl belirlendikleri
 
@@ -134,6 +134,9 @@ Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumlar�
   Okundu işlemi kişinin kendi bildirimine özeldir. Herkese açık listede yalnızca dağıtılmış ve açık işaretlenmiş metinler bulunur.
 - `E/announcements/email-template` üzerinde organizatör ve sistem yöneticisi şablonu okuyabilir (GET),
   düzenleyebilir (PUT) ve varsayılana dönebilir (DELETE). Arşivde yalnızca okuma açıktır.
+- `E/emails` yalnızca organizatöre ve sistem yöneticisine açıktır: gönderim listesi, `/templates` altında etkinliğin
+  bütün e-posta şablonları ve gitmeyen e-postayı yeniden sıraya koyma. Hesap e-postalarının (etkinleştirme, parola
+  sıfırlama, başvuru girişi) şablonu buradan değiştirilemez. Davet e-postası kabul ekranından yeniden gönderilir.
 - `E/certificates` altında şablon, toplu belge verme ve gerekçeli iptal yetkisi organizatörde ve sistem yöneticisindedir.
   Tam oturumla `/api/certificates/mine` yalnızca kişisel geçmişi döndürür. PDF'yi yalnızca belge sahibi ve belge
   geçerliyken indirebilir. `/api/certificates/verify/:serial` herkese açıktır ve iptal gerekçesini göstermez.

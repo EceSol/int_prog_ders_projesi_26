@@ -1,4 +1,5 @@
-import { CATEGORY_LABELS, type EmailStatus } from '@gamejam/shared';
+import { CATEGORY_LABELS } from '@gamejam/shared';
+import { EMAIL_STATUS_LABELS } from '@/lib/labels';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { EmptyState, Notice } from '@/components/ui';
@@ -34,14 +35,6 @@ const INVITATION: Record<InvitationStatus, { label: string; tone: 'plain' | 'suc
   declined: { label: 'Reddetti', tone: 'danger' },
   expired: { label: 'Süresi doldu', tone: 'danger' },
   revoked: { label: 'Geri alındı', tone: 'plain' },
-};
-
-const MAIL: Record<EmailStatus, string> = {
-  queued: 'Sırada',
-  sending: 'Gönderiliyor',
-  accepted: 'Gönderildi',
-  failed: 'Gönderilemedi',
-  uncertain: 'Gidip gitmediği belli değil',
 };
 
 const PARTICIPANT: Record<ParticipantStatus, { label: string; tone: 'plain' | 'success' | 'danger' }> = {
@@ -247,7 +240,7 @@ export default async function AdmissionPage({ params }: { params: Promise<{ even
                       )}
                     </td>
                     <td className={td}>
-                      {invitation.mail ? MAIL[invitation.mail.status] : 'Henüz oluşturulmadı'}
+                      {invitation.mail ? EMAIL_STATUS_LABELS[invitation.mail.status] : 'Henüz oluşturulmadı'}
                       {invitation.mail?.lastError &&
                         (invitation.mail.status === 'failed' || invitation.mail.status === 'uncertain') && (
                           <span className="block max-w-[18rem] text-[0.9375rem] text-danger">

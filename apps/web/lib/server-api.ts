@@ -2,7 +2,9 @@ import 'server-only';
 import type {
   ApplicationStatus,
   Category,
+  EmailDeliveryView,
   EmailStatus,
+  EmailTemplateInfo,
   EventRole,
   EventSettingsValues,
   EventStatus,
@@ -160,6 +162,10 @@ export const getMediaArchive = (query: URLSearchParams) =>
   getOrNotFound<Page<PublicMediaPost> & { events: MediaArchiveEvent[] }>('/public/media/archive?' + query);
 
 export const getFeed = (id: string) => getOrNotFound<Feed>(selectionPath(id, '/announcements'));
+export const getEmailDeliveries = (id: string, query: URLSearchParams) =>
+  getOrNotFound<Page<EmailDeliveryView>>(selectionPath(id, '/emails?' + query));
+export const getEmailTemplates = (id: string) =>
+  getOrNotFound<EmailTemplateInfo[]>(selectionPath(id, '/emails/templates'));
 export const getNotices = (slug: string) =>
   getOrNotFound<PublicNotice[]>(`/public/events/${encodeURIComponent(slug)}/announcements`);
 export const getRegistry = (id: string) => getOrNotFound<Registry>(selectionPath(id, '/certificates'));

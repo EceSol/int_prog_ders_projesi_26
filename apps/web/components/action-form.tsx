@@ -18,7 +18,8 @@ export function ActionForm({
   variant = 'quiet',
   reset = false,
 }: {
-  request: (data: FormData) => Request;
+  /** Sunucu bileşeni işlev geçiremez; formu olmayan işlemde istek doğrudan verilir. */
+  request: Request | ((data: FormData) => Request);
   label: string;
   children?: ReactNode;
   variant?: 'primary' | 'quiet' | 'danger';
@@ -34,7 +35,8 @@ export function ActionForm({
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
-        const { path, method, body, confirm, success } = request(new FormData(form));
+        const { path, method, body, confirm, success } =
+          typeof request === 'function' ? request(new FormData(form)) : request;
         if (pending || (confirm && !window.confirm(confirm))) return;
         setMessage(undefined);
         start(async () => {
