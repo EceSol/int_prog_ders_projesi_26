@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { ENV, type Env } from '../../config/env.js';
 import { DB, type Db } from '../../db/client.js';
@@ -8,6 +8,8 @@ import {
   emailDeliveries,
   events,
   files,
+  mediaPhotos,
+  mediaPosts,
   oneTimeTokens,
   sessions,
   signInFailures,
@@ -15,6 +17,7 @@ import {
 } from '../../db/schema/index.js';
 import { lockEvent } from '../events/event-lock.js';
 import { FileStorage } from '../files/file-storage.js';
+import { removeMediaPhotos } from '../media/media-photo.js';
 
 /** Süresi dolmuş giriş izleri (tek kullanımlık bağlantı, başarısız giriş) bu kadar gün daha tutulur. */
 const ACCESS_TRACE_DAYS = 30;
@@ -88,6 +91,19 @@ export class RetentionService {
             ),
           );
 
+      const photos = await removeMediaPhotos(
+        tx,
+        this.storage,
+        and(
+          eq(mediaPhotos.eventId, eventId),
+          or(
+            isNotNull(mediaPosts.hiddenAt),
+            and(eq(mediaPosts.visibility, 'public'), isNull(mediaPosts.approvedAt)),
+            ne(files.status, 'clean'),
+          ),
+        ),
+      );
+
       const cleared = await tx
         .update(applications)
         .set({
@@ -119,13 +135,18 @@ export class RetentionService {
         )
         .returning({ id: emailDeliveries.id });
 
-      if (transcripts.length + cleared.length + mails.length === 0) return;
+      if (transcripts.length + photos + cleared.length + mails.length === 0) return;
       await this.audit.record(tx, null, {
         action: 'retention.purged',
         entityType: 'event',
         entityId: eventId,
         eventId,
-        details: { transcripts: transcripts.length, applications: cleared.length, emails: mails.length },
+        details: {
+          transcripts: transcripts.length,
+          applications: cleared.length,
+          emails: mails.length,
+          ...(photos ? { photos } : {}),
+        },
       });
     });
   }

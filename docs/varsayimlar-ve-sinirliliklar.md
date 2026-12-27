@@ -50,6 +50,26 @@ Ekip, kullanıcı yönetimi ve Hesabım ekranları panelde yer alır. Oturum lis
 - Yeni örnek içerik, `db:seed-demo` komutunun oluşturduğu etkinliklere eklenir. Komut mevcut örnek etkinlikleri
   yeniden oluşturmaz.
 
+### Paylaşım ve arşiv
+
+- Albüm, gönderiye yazılan isteğe bağlı bir addır. Panelde albüm adına, İstanbul saatine göre paylaşım gününe ve
+  etiketlenen takıma göre süzme yapılır. Kişi ve takım etiketleri aynı etkinliğe bağlıdır.
+- Bir paylaşımda en çok altı PNG, JPEG veya WebP fotoğraf bulunabilir. Sınırlar fotoğraf başına 5 MB, gönderi
+  başına toplam 9 MB ve giriş görseli başına 40 milyon pikseldir. Tarama sonrasında uzun kenarı en çok 480
+  ve 1200 piksel olan WebP kopyalar hazırlanır. Yön bilgisi uygulanır. Konum ve diğer kaynak metaverileri
+  kopyalara taşınmaz. Bozuk veya piksel sınırını aşan fotoğraf reddedilir, gönderi metni kalır.
+- Video için bir YouTube ya da Vimeo izleme bağlantısı kaydedilir ve sağlayıcının sayfasında açılır. Video ile
+  fotoğraf aynı gönderide kullanılamaz. Herkese açık görünüm ve duvar kişi alanı olarak yalnızca görünen adı taşır.
+- Etkinliğe özel gönderi panelde hemen görünür. Herkese açık gönderi tarama tamamlandıktan sonra onaylanabilir.
+  Yazarın içerik ve görünürlük değişiklikleri herkese açık gönderiyi yeniden onaya alır. Yorum ve beğeni panelde yer alır.
+  Büyük ekran yalnızca onaylı herkese açık gönderileri gösterir, sırayı duraklatmayı ve hareket azaltma tercihini destekler.
+- Silinen gönderinin fotoğrafları hemen diskten silinir. Organizatör uygunsuz yorumu silebilir.
+- Arşivde gönderi metinleri kalır. Saklama süresi dolunca gizlenen, herkese açık olup onaylanmayan
+  gönderilerin fotoğrafları ve arşiv anında taraması bitmemiş fotoğraflar diskten silinir. Etkinlik kapsamındaki
+  görünür gönderilerin temiz fotoğrafları ve yayımlanmış fotoğraflar korunur.
+- Örnek veri komutu yeni Kıyı ve Alacakaranlık etkinliklerine basit çizimlerden üretilen fotoğraflar ekler.
+  Önceden oluşturulmuş örnek etkinlikler ikinci çalıştırmada değiştirilmez.
+
 ### 1.3 Bilinçli olarak kapsam dışı bırakılanlar
 
 - Çok faktörlü kimlik doğrulama (MFA), parola karmaşıklık kuralı ya da sızmış parola denetimi: parola yalnızca 12 ile 128

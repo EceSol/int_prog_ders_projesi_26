@@ -58,6 +58,9 @@ const PUBLIC_ROUTES = [
   'PersonalCertificatesController_verify',
   'PublicGamesController_get',
   'PublicGamesController_list',
+  'PublicMediaController_archive',
+  'PublicMediaController_event',
+  'PublicMediaController_photo',
 ];
 
 describe('bütün uçlar', () => {

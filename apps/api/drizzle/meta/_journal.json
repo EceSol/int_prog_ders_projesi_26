@@ -64,6 +64,13 @@
       "when": 1798327844570,
       "tag": "0008_etkinlik_kaynaklari",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798329685936,
+      "tag": "0009_medya",
+      "breakpoints": true
     }
   ]
 }

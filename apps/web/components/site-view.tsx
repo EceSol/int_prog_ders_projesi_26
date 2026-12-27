@@ -258,10 +258,12 @@ export function SiteView({
   site,
   mode = 'public',
   notices = [],
+  media,
 }: {
   site: SiteData;
   mode?: 'public' | 'preview';
   notices?: PublicNotice[];
+  media?: ReactNode;
 }) {
   const layout = LAYOUT[site.theme.layout];
   const { logoFileId, coverFileId, backgroundFileId } = site.themeImages ?? {};
@@ -395,6 +397,18 @@ export function SiteView({
               </section>
             );
           })}
+          {media && (
+            <section
+              id="paylasimlar"
+              aria-labelledby="paylasim-basligi"
+              className={`grid min-w-0 gap-5 ${layout.section} ${site.theme.layout === 'compact' ? 'md:col-span-2' : ''}`}
+            >
+              <h2 id="paylasim-basligi" className={layout.heading}>
+                Paylaşımlar
+              </h2>
+              {media}
+            </section>
+          )}
         </main>
       </div>
     </ThemeBox>

@@ -231,6 +231,7 @@ export class AnnouncementsService implements OnModuleInit {
             like(notifications.dedupeKey, 'reminder:%'),
             like(notifications.dedupeKey, 'support-resolved:%'),
             staff ? like(notifications.dedupeKey, 'support-opened:%') : undefined,
+            manage ? like(notifications.dedupeKey, 'media-report:%') : undefined,
           ),
         ),
       )

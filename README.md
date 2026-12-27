@@ -20,6 +20,19 @@ Bir etkinliğin yaşam döngüsü uçtan uca uygulanmıştır:
 9. **Arşiv:** etkinliğin salt okunur hale getirilmesi; her önemli işlem için değiştirilemez denetim kaydı.
 10. **Raporlar:** etkinlik istatistikleri, CSV ve PDF, yıllar arası etkinlik karşılaştırması.
 11. **Etkinlik kaynakları** bütçe, envanter, takım tahsisleri, ikram ve organizatör görev dağılımını kapsar.
+12. **Medya ve sosyal paylaşım.** Etkinlik akışı, fotoğraf ve video bağlantıları, etiketler, beğeniler, yorumlar ve moderasyon.
+
+### Paylaşımlar
+
+- **Etkinlik → Paylaşımlar** sekmesinde gönderi açılır ve akış albüm, gün veya takıma göre süzülür. Bir gönderiye
+  en fazla altı fotoğraf ya da bir YouTube veya Vimeo bağlantısı eklenir. Fotoğraflar taranır ve konum bilgisi
+  taşımayan iki WebP boyutunda sunulur.
+- Herkese açık gönderiler organizatör veya sistem yöneticisi onayıyla etkinlik sayfasında yayımlanır. Arşivlenmiş
+  etkinliklerin yayımlanmış paylaşımları `/arsiv` sayfasında etkinlik ve yıla göre süzülür.
+- Organizatör ve yönetici içerik bildirimlerini inceler, gerekçeyle gönderiyi gizler, geri açar veya bildirimi
+  kapatır, uygunsuz yorumu siler. **Büyük ekran duvarı** onaylı herkese açık gönderileri sırayla gösterir ve düzenli olarak yeniler.
+- Arşivde paylaşım işlemleri salt okunur. Gönderiler kalır. Gizli, onay bekleyen veya taraması
+  tamamlanmamış fotoğraflar saklama süresi dolduğunda depodan kaldırılır.
 
 ### Raporlar ve istatistikler
 
@@ -106,6 +119,7 @@ docs              Belge seti (aşağıda)
 | `teams`        | Yaratıcı girdiler, takım dağıtımı, takım çalışma alanı                                       |
 | `resources`    | Bütçe, envanter, takım tahsisleri, öğünler ve organizatör görevleri                          |
 | `jam`          | Jam takvimi, süre uzatma, oyun teslimi, HTML5 oyun yayını, herkese açık galeri               |
+| `media`        | Paylaşım akışı, fotoğraf varyantları, etkileşim, moderasyon ve arşiv galerisinin API uçları  |
 | `files`        | Yükleme, karantina, virüs tarama, indirme                                                    |
 | `mail`         | E-posta kutusu (outbox), şablonlar, SMTP gönderimi                                           |
 | `health`       | `GET /api/health`                                                                            |
@@ -127,7 +141,7 @@ pnpm dev
 - Uygulama: <http://localhost:3000> (örnek hesap: `yonetici@ornek.test`, parola `.env` içindeki `SEED_PASSWORD`)
 - API dokümanı (yalnızca geliştirmede): <http://localhost:3001/api/docs>
 - Gönderilen e-postalar: <http://localhost:8025>
-- `pnpm db:seed-demo` komutunu `db:seed` sonrasında çalıştır. Başvurusu açık örneğe ek olarak Alacakaranlık Game Jam yarışma aşamasında, Kıyı Game Jam ise geçen yılın arşivinde görünür. Yarışma örneğinde ekipler, eğitimler, yoklama ve biri yüklenmiş iki oyun bulunur. Gece Vardiyası takımında üç görev, iki günlük kaydı ve biri çözülmüş iki destek talebi vardır. Alacakaranlık ayrıca örnek bütçe kalemleri, envanter, tahsis, öğün ve organizatör görevleri içerir. Kıyı arşivinde iki tamamlanmış eğitim, yoklama, ödenmiş hakedişler, jüri puanları, yayımlanmış oyunlar ve ödüller bulunur. İki etkinlikte de ret, yedek ve geri çekilme örnekleri vardır. Kıyı'da reddedilen bir aday Alacakaranlık'a yeniden başvurmuştur. Oyun paketlerini komutun kendisi üretir; arşivdeki iki oyun galeriden tarayıcıda oynanır. Örnek kişilerin e-postaları `ornek.test` alanındadır. Komut aynı örnek etkinlikler için ikinci kez kayıt eklemez.
+- `pnpm db:seed-demo` komutunu `db:seed` sonrasında çalıştır. Başvurusu açık örneğe ek olarak Alacakaranlık Game Jam yarışma aşamasında, Kıyı Game Jam ise geçen yılın arşivinde görünür. Yarışma örneğinde ekipler, eğitimler, yoklama ve biri yüklenmiş iki oyun bulunur. Gece Vardiyası takımında üç görev, iki günlük kaydı ve biri çözülmüş iki destek talebi vardır. Alacakaranlık ayrıca örnek bütçe kalemleri, envanter, tahsis, öğün ve organizatör görevleri içerir. Kıyı arşivinde iki tamamlanmış eğitim, yoklama, ödenmiş hakedişler, jüri puanları, yayımlanmış oyunlar ve ödüller bulunur. İki etkinlikte de ret, yedek ve geri çekilme örnekleri vardır. Kıyı'da reddedilen bir aday Alacakaranlık'a yeniden başvurmuştur. Oyun paketlerini komutun kendisi üretir; arşivdeki iki oyun galeriden tarayıcıda oynanır. Kıyı arşivinde komutun ürettiği fotoğraflarla iki herkese açık paylaşım, Alacakaranlık akışında etkinliğe özel bir paylaşım bulunur. Örnek kişilerin e-postaları `ornek.test` alanındadır. Komut aynı örnek etkinlikler için ikinci kez kayıt eklemez.
 - Yüklenen dosyaların virüs taraması için ClamAV isteğe bağlıdır; kapalıyken yüklenen dosyalar karantinada kalır:
   `docker compose -f infra/docker-compose.dev.yml --profile scan up -d`
 

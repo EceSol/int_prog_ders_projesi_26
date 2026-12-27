@@ -2,10 +2,11 @@
 
 ## Yayımlanmamış
 
+- Fotoğraf ve video paylaşımı: albüm, etiket, beğeni, yorum, moderasyon, büyük ekran duvarı ve paylaşım arşivi.
 - Panelde E-postalar ekranı: gönderim durumu, gitmeyen e-postayı yeniden gönderme ve etkinliğin bütün e-posta
   şablonlarını düzenleme.
 - Devam oranı sınırın altına düşen katılımcıya uyarı.
-- Ana sayfada etkinlik arama ve yıla göre süzme.
+- Ana sayfada etkinlik arama ve yıla göre süzme (#29).
 - Bütçe, malzeme, ikram, sponsor logosu ve organizatör görevleri (#28).
 - Otomatik hatırlatmalar ve arşivlenen etkinlikte kişisel verinin silinmesi (#27).
 - Etkinlik raporları, CSV ve PDF çıktısı, yıl karşılaştırması (#26).

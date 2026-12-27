@@ -64,22 +64,28 @@ kez çalışıp çıkar.
 
 `apps/api/src/modules` altında alan başına bir NestJS modülü var:
 
-| Modül          | Sorumluluk                                                                                               |
-| -------------- | -------------------------------------------------------------------------------------------------------- |
-| `auth`         | Better Auth kurulumu, oturumlar, tek kullanımlık jetonlar, parola özeti                                  |
-| `accounts`     | Hesap etkinleştirme, parola sıfırlama, kullanıcı yönetimi (yönetici)                                     |
-| `events`       | Etkinlik yaşam döngüsü, takvim, ayarlar, tema, SSS, sponsor, herkese açık sayfa, arşiv, personel rolleri |
-| `applications` | Başvuru formu, başvurucu girişi, başvuru inceleme, form sürümleri                                        |
-| `admission`    | Seçim sonucunu yayımlama, davet, kontenjan, yedek listesi, katılımdan ayrılma                            |
-| `selection`    | Ölçüt setleri, değerlendirici ataması, puanlama, seçim listeleri, GitHub profil özeti                    |
-| `training`     | Eğitimler, eğitmen ataması, materyal, soru-cevap, geri bildirim                                          |
-| `attendance`   | Yoklama oturumları, QR ile ve elle yoklama, devam özeti                                                  |
-| `earnings`     | Eğitmen hakedişi, ücret tarifeleri, düzeltme, ödeme, CSV dışa aktarma                                    |
-| `teams`        | Yaratıcı girdiler, takım dağıtımı (önizleme, onay), takım çalışma alanı                                  |
-| `jam`          | Jam takvimi, süre uzatma, oyun teslimi, HTML5 oyun yayını, herkese açık oyun galerisi                    |
-| `files`        | Yükleme, karantina, tarama, indirme                                                                      |
-| `mail`         | E-posta kutusu (outbox), şablonlar, SMTP gönderimi                                                       |
-| `health`       | `GET /api/health`: veritabanına `select 1` atar                                                          |
+| Modül           | Sorumluluk                                                                                               |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `auth`          | Better Auth kurulumu, oturumlar, tek kullanımlık jetonlar, parola özeti                                  |
+| `accounts`      | Hesap etkinleştirme, parola sıfırlama, kullanıcı yönetimi (yönetici)                                     |
+| `events`        | Etkinlik yaşam döngüsü, takvim, ayarlar, tema, SSS, sponsor, herkese açık sayfa, arşiv, personel rolleri |
+| `applications`  | Başvuru formu, başvurucu girişi, başvuru inceleme, form sürümleri                                        |
+| `admission`     | Seçim sonucunu yayımlama, davet, kontenjan, yedek listesi, katılımdan ayrılma                            |
+| `selection`     | Ölçüt setleri, değerlendirici ataması, puanlama, seçim listeleri, GitHub profil özeti                    |
+| `training`      | Eğitimler, eğitmen ataması, materyal, soru-cevap, geri bildirim                                          |
+| `attendance`    | Yoklama oturumları, QR ile ve elle yoklama, devam özeti                                                  |
+| `earnings`      | Eğitmen hakedişi, ücret tarifeleri, düzeltme, ödeme, CSV dışa aktarma                                    |
+| `teams`         | Yaratıcı girdiler, takım dağıtımı (önizleme, onay), takım çalışma alanı                                  |
+| `jam`           | Jam takvimi, süre uzatma, oyun teslimi, HTML5 oyun yayını, herkese açık oyun galerisi                    |
+| `jury`          | Jüri ölçütleri, atama, puanlama, halk oylaması, ödüller                                                  |
+| `communication` | Duyurular, e-posta yönetimi, hatırlatmalar, belgeler                                                     |
+| `reports`       | Etkinlik istatistikleri, CSV ve PDF, yıl karşılaştırması                                                 |
+| `resources`     | Bütçe, envanter, öğünler, organizatör görevleri                                                          |
+| `media`         | Paylaşım akışı, fotoğraf kopyaları, moderasyon, arşiv galerisi                                           |
+| `retention`     | Saklama süresi dolan kişisel verinin silinmesi                                                           |
+| `files`         | Yükleme, karantina, tarama, indirme                                                                      |
+| `mail`          | E-posta kutusu (outbox), şablonlar, SMTP gönderimi                                                       |
+| `health`        | `GET /api/health`: veritabanına `select 1` atar                                                          |
 
 Ortak parçalar `common/` altında: `access` (yetki kuralları ve guard'lar), `audit` (denetim kaydı), `queue`
 (pg-boss), `errors` (tek biçimli hata cevabı).

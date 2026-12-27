@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, or, sql, sum } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or, sql, sum } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { Actor } from '../../common/access/access.js';
@@ -66,65 +66,98 @@ export class FilesService {
     },
     attach?: (tx: Tx, file: StoredFile) => Promise<T>,
   ): Promise<{ file: StoredFile; attached: T | undefined }> {
-    const receivedAt = await this.now();
-    const { upload, purpose } = input;
-    if (!upload || upload.size === 0) throw rejected('Dosya seçilmedi ya da boş.');
-    const rule = FILE_RULES[purpose];
-    if (upload.size > rule.maxBytes) {
-      throw new AppError('PAYLOAD_TOO_LARGE', `Dosya en fazla ${rule.maxBytes / 1024 / 1024} MB olabilir.`);
-    }
-    const kind = detectKind(upload.buffer);
-    const allowed = kind && (rule.kinds as readonly string[]).includes(kind);
-    if (!kind || !allowed || !extensionMatches(kind, upload.originalname)) {
-      throw rejected(
-        `Bu dosya türü kabul edilmiyor. İzin verilenler: ${rule.kinds.join(', ').toUpperCase()}.`,
-      );
-    }
+    const { eventId, purpose, prepare, upload } = input;
+    if (!upload) throw rejected('Dosya seçilmedi ya da boş.');
+    const { stored, attached } = await this.storeBatch(
+      actor,
+      { eventId, purpose, prepare, uploads: [upload] },
+      attach ? (tx, [file]) => attach(tx, file!) : undefined,
+    );
+    return { file: stored[0]!, attached };
+  }
 
-    const key = randomUUID();
-    await this.storage.write(key, upload.buffer);
+  /** Bir gönderinin dosyaları, kota ve bağlı kayıtlarla tek transaction'da kaydedilir. */
+  async storeBatch<T>(
+    actor: Pick<Actor, 'userId' | 'requestId'>,
+    input: {
+      eventId: string;
+      purpose: UploadPurpose;
+      uploads: UploadedFileData[];
+      prepare?: (tx: Tx, receivedAt: Date) => Promise<void>;
+    },
+    attach?: (tx: Tx, files: StoredFile[]) => Promise<T>,
+  ): Promise<{ stored: StoredFile[]; attached: T | undefined }> {
+    const receivedAt = await this.now();
+    const { eventId, purpose, uploads } = input;
+    const rule = FILE_RULES[purpose];
+    const candidates = uploads.map((upload) => {
+      if (upload.size === 0) throw rejected('Dosya seçilmedi ya da boş.');
+      if (upload.size > rule.maxBytes) {
+        throw new AppError('PAYLOAD_TOO_LARGE', `Dosya en fazla ${rule.maxBytes / 1024 / 1024} MB olabilir.`);
+      }
+      const kind = detectKind(upload.buffer);
+      if (
+        !kind ||
+        !(rule.kinds as readonly string[]).includes(kind) ||
+        !extensionMatches(kind, upload.originalname)
+      ) {
+        throw rejected(
+          `Bu dosya türü kabul edilmiyor. İzin verilenler: ${rule.kinds.join(', ').toUpperCase()}.`,
+        );
+      }
+      return { upload, kind, key: randomUUID() };
+    });
+
+    const written: string[] = [];
     try {
+      for (const { key, upload } of candidates) {
+        await this.storage.write(key, upload.buffer);
+        written.push(key);
+      }
       return await this.db.transaction(async (tx) => {
         await input.prepare?.(tx, receivedAt);
-        await this.reserveSpace(tx, input.eventId, actor.userId, upload.size, purpose);
-        const [row] = await tx
-          .insert(files)
-          .values({
-            eventId: input.eventId,
-            ownerId: actor.userId,
+        const stored: StoredFile[] = [];
+        for (const { key, upload, kind } of candidates) {
+          await this.reserveSpace(tx, eventId, actor.userId, upload.size, purpose);
+          const [row] = await tx
+            .insert(files)
+            .values({
+              eventId,
+              ownerId: actor.userId,
+              purpose,
+              area: rule.area,
+              originalName: safeFileName(upload.originalname),
+              storageKey: key,
+              mimeType: mimeTypeOf(kind),
+              sizeBytes: upload.size,
+              sha256: createHash('sha256').update(upload.buffer).digest('hex'),
+              receivedAt,
+            })
+            .returning();
+          if (!row) throw new Error('Dosya kaydı dönmedi');
+          await this.queue.send(tx, 'file.scan', { fileId: row.id });
+          await this.audit.record(tx, actor, {
+            action: 'file.uploaded',
+            entityType: 'file',
+            entityId: row.id,
+            eventId,
+            details: { purpose, sizeBytes: upload.size },
+          });
+          stored.push({
+            id: row.id,
+            eventId,
             purpose,
-            area: rule.area,
-            originalName: safeFileName(upload.originalname),
-            storageKey: key,
-            mimeType: mimeTypeOf(kind),
-            sizeBytes: upload.size,
-            sha256: createHash('sha256').update(upload.buffer).digest('hex'),
+            status: 'quarantined',
+            originalName: row.originalName,
+            mimeType: row.mimeType,
+            sizeBytes: row.sizeBytes,
             receivedAt,
-          })
-          .returning();
-        if (!row) throw new Error('Dosya kaydı dönmedi');
-        await this.queue.send(tx, 'file.scan', { fileId: row.id });
-        await this.audit.record(tx, actor, {
-          action: 'file.uploaded',
-          entityType: 'file',
-          entityId: row.id,
-          eventId: input.eventId,
-          details: { purpose, sizeBytes: upload.size },
-        });
-        const file: StoredFile = {
-          id: row.id,
-          eventId: row.eventId,
-          purpose,
-          status: 'quarantined',
-          originalName: row.originalName,
-          mimeType: row.mimeType,
-          sizeBytes: row.sizeBytes,
-          receivedAt: row.receivedAt,
-        };
-        return { file, attached: attach ? await attach(tx, file) : undefined };
+          });
+        }
+        return { stored, attached: await attach?.(tx, stored) };
       });
     } catch (error) {
-      await this.storage.remove(key).catch(() => undefined);
+      for (const key of written) await this.storage.remove(key).catch(() => undefined);
       throw error;
     }
   }
@@ -188,6 +221,7 @@ export class FilesService {
         and(
           eq(files.id, fileId),
           eq(files.area, 'public'),
+          ne(files.purpose, 'media_photo'),
           eq(files.status, 'clean'),
           isNull(files.deletedAt),
           inArray(events.status, ['published', 'archived']),
@@ -206,6 +240,7 @@ export class FilesService {
    * ve dosyanın etkinliğinde organizatör olmalı ya da sistem yöneticisi olmalı.
    */
   private async canRead(actor: Actor, file: typeof files.$inferSelect): Promise<boolean> {
+    if (file.purpose === 'media_photo') return false;
     if (file.ownerId === actor.userId) return true;
     if (actor.scope !== 'full') return false;
     if (actor.isAdmin) return true;

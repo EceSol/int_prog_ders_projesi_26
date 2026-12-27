@@ -24,6 +24,7 @@ import { HealthController } from './modules/health/health.controller.js';
 import { JamModule } from './modules/jam/jam.module.js';
 import { JuryModule } from './modules/jury/jury.module.js';
 import { AnnouncementsModule, CertificatesModule } from './modules/communication/communication.module.js';
+import { MediaModule } from './modules/media/media.module.js';
 import { MailModule } from './modules/mail/mail.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { ResourcesModule } from './modules/resources/resources.module.js';
@@ -95,6 +96,7 @@ export class AppModule {
         EarningsModule,
         ReportsModule,
         ResourcesModule,
+        MediaModule,
         TeamsModule,
       ],
       controllers: [HealthController],

@@ -3,6 +3,18 @@
 Bu rapor yerel testlerin kapsamını ve her çalıştırmanın tarihli sonuçlarını gösterir.
 15 Aralık tarihli ayrıntılı döküm, sonraki eklemelerden önceki sürüme aittir.
 
+## 27 Aralık 2026 · Raporlar, kaynaklar, e-postalar ve paylaşımlar
+
+Yerelde ortak pakette 96, API'de 628 ve Chrome'da 23 test geçti (747/747). Tip, lint ve biçim kontrolü ile üretim
+derlemesi başarılı. Görsel işleme kitaplığı Linux üretim imajında ayrıca denendi.
+
+- `media.test.ts`: gönderi görünürlüğü, taranmamış ve gizlenmiş fotoğrafın adresi, konum bilgisinin silinmesi, eş zamanlı
+  beğeni, yinelenen bildirim, moderasyon ve silinen fotoğrafın diskten kalkması.
+- `emails.test.ts`: gönderim listesi, aynı anda iki yeniden gönderme isteğinin tek gönderim olması ve şablon değişkenleri.
+- `reminders.test.ts`, `retention.test.ts`: hatırlatmaların bir kez gitmesi ve saklama süresi dolan kişisel verinin silinmesi.
+- `resources.test.ts`, `reports.test.ts`: bütçe, envanter ve rapor hesapları ile erişim sınırları.
+- Tarayıcı testleri paylaşım, e-posta, kaynak ve rapor ekranlarını 360 piksel genişlikte de dener.
+
 ## 27 Aralık 2026 · Performans ölçümü ve yedek provası
 
 Yerelde ortak pakette 96, API'de 600 test ve 18 tarayıcı testi geçti.

@@ -1,7 +1,7 @@
 # Veri modeli (ER diyagramı)
 
 Bu belge `apps/api/src/db/schema/*.ts` dosyalarından çıkarıldı. Veritabanı PostgreSQL, şema Drizzle ile tanımlı ve
-`apps/api/drizzle/0000` ile `0008` arasındaki dokuz migration dosyasıyla kuruluyor. Şemada **77 tablo** bulunur.
+`apps/api/drizzle/0000` ile `0009` arasındaki on migration dosyasıyla kuruluyor. Şemada **83 tablo** bulunur.
 
 Tablolar konu gruplarına bölündü. Her diyagramda grubun
 dışından gelen tablolar (`events`, `users`, `participants` gibi) yalnızca ilişki ucu olarak görünür.
@@ -873,3 +873,74 @@ erDiagram
   etkinliğin organizatör rolüdür. Rol kaldırılırken görev ataması aynı işlemde boşaltılır.
 - Sponsor logosunun kimliği aynı etkinliğin temiz taranmış `sponsor_logo` dosyasına bağlanır. Herkese açık arşiv
   görüntüsü logo kimliğini içerir.
+
+## 11. Medya ve sosyal paylaşım
+
+```mermaid
+erDiagram
+    events ||--o{ media_posts : "paylaşımlar"
+    users ||--o{ media_posts : "yazar"
+    teams o|--o{ media_posts : "etiketlenen takım"
+    media_posts ||--o{ media_photos : "en çok altı fotoğraf"
+    files ||--o| media_photos : "güvenlik taraması"
+    media_posts ||--o{ media_tags : "kişi etiketleri"
+    event_roles ||--o{ media_tags : "etiketlenen kişinin rolü"
+    media_posts ||--o{ media_likes : "beğeniler"
+    users ||--o{ media_likes : "beğenen"
+    media_posts ||--o{ media_comments : "yorumlar"
+    users ||--o{ media_comments : "yorum yazarı"
+    media_posts ||--o{ media_reports : "bildirimler"
+    users ||--o{ media_reports : "bildiren"
+
+    media_posts {
+        uuid id PK
+        uuid event_id FK
+        uuid author_id FK
+        uuid team_id FK
+        text album
+        text description
+        text visibility "event, public"
+        text video_url
+        timestamptz approved_at
+        timestamptz hidden_at
+        timestamptz deleted_at
+    }
+    media_photos {
+        uuid post_id PK, FK
+        integer position PK "0 ile 5 arası"
+        uuid file_id UK, FK
+        uuid small_key UK
+        uuid medium_key UK
+        integer small_width
+        integer small_height
+        integer width
+        integer height
+    }
+    media_tags {
+        uuid post_id PK, FK
+        uuid event_role_id PK, FK
+    }
+    media_likes {
+        uuid post_id PK, FK
+        uuid user_id PK, FK
+    }
+    media_comments {
+        uuid id PK
+        uuid post_id FK
+        uuid author_id FK
+        text body
+    }
+    media_reports {
+        uuid id PK
+        uuid post_id FK
+        uuid reporter_id FK
+        text reason
+        timestamptz closed_at
+    }
+```
+
+Her medya tablosu `event_id` taşır. Gönderi, takım, dosya ve etiketlenen rol bağlantıları aynı etkinlik bileşik
+yabancı anahtarını kullanır. Fotoğraf sırası gönderi başına tekildir. Fotoğraf kaydı iki WebP kopyasının depolama
+anahtarlarını ve piksel ölçülerini tutar. Tarama durumu `files` tablosundadır. Beğeni anahtarı
+`(post_id, user_id)`, bildirim kısıtı `(post_id, reporter_id)` ikilisini tekil kılar.
+Onay, gizleme, geri açma ve bildirim kapatma gerekçeleri `audit_logs` tablosuna yazılır.
