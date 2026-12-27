@@ -196,6 +196,11 @@ export default async function HomePage() {
           <h2 id="etkinlikler" className="font-pixel text-3xl">
             Etkinlikler
           </h2>
+          <p className="mt-3">
+            <Link href="/arsiv" className={textLink}>
+              Paylaşım arşivi
+            </Link>
+          </p>
           {items.length === 0 ? (
             <p className="mt-4">Şu an yayında bir etkinlik yok.</p>
           ) : (

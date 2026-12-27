@@ -36,7 +36,9 @@ export async function api<T = void>(
       signal: deadline,
       ...(options.body === undefined
         ? {}
-        : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(options.body) }),
+        : options.body instanceof FormData
+          ? { body: options.body }
+          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(options.body) }),
     });
     text = await response.text(); // Bağlantı cevabın ortasında da kopabilir.
   } catch {

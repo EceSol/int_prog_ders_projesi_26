@@ -8,6 +8,7 @@ import type {
   EventStatus,
   FormFieldType,
   Page,
+  PublicMediaPost,
   SPONSOR_SUPPORT_KINDS,
   ThemeTokens,
   UserStatus,
@@ -16,6 +17,13 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { API_URL } from './config';
+import {
+  mediaPath,
+  type MediaArchiveEvent,
+  type MediaFeed,
+  type MediaOptions,
+  type MediaReport,
+} from './media';
 import type { Certificate, Feed, Registry, Verification, PublicNotice } from './communication';
 import type {
   AwardsOverview,
@@ -137,6 +145,19 @@ export interface EventStaffRow extends Pick<AccountRow, 'id' | 'name' | 'email' 
 export const listAdminUsers = (query: URLSearchParams) =>
   getOrNotFound<Page<AccountRow>>('/admin/users?' + query);
 export const getEventStaff = (id: string) => getOrNotFound<EventStaffRow[]>(selectionPath(id, '/staff'));
+
+export const getMediaOptions = (id: string) => getOrNotFound<MediaOptions>(mediaPath(id) + '/options');
+export const getMediaFeed = (id: string, query: URLSearchParams, moderation: boolean) =>
+  getOrNotFound<MediaFeed>(mediaPath(id) + (moderation ? '/moderation?' : '?') + query);
+export const getMediaReports = (id: string, page: number) =>
+  getOrNotFound<Page<MediaReport>>(mediaPath(id) + '/reports?page=' + page);
+export const getMediaWall = (id: string) => getOrNotFound<PublicMediaPost[]>(mediaPath(id) + '/wall');
+export const getPublicMedia = (slug: string, page: number) =>
+  getOrNotFound<Page<PublicMediaPost>>(
+    `/public/events/${encodeURIComponent(slug)}/media?page=${page}&pageSize=8`,
+  );
+export const getMediaArchive = (query: URLSearchParams) =>
+  getOrNotFound<Page<PublicMediaPost> & { events: MediaArchiveEvent[] }>('/public/media/archive?' + query);
 
 export const getFeed = (id: string) => getOrNotFound<Feed>(selectionPath(id, '/announcements'));
 export const getNotices = (slug: string) =>
