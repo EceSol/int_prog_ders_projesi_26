@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { insertDemoData } from '../src/db/demo-data.js';
 import {
@@ -10,6 +10,8 @@ import {
   faculties,
   files,
   gameVersionFiles,
+  mediaPhotos,
+  mediaPosts,
   users,
 } from '../src/db/schema/index.js';
 import { FileStorage } from '../src/modules/files/file-storage.js';
@@ -53,7 +55,15 @@ it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıc
   const changedName = 'Korunan etkinlik adı';
   await t.db.update(events).set({ name: changedName }).where(eq(events.id, first.id));
   const people = await t.db.select({ id: users.id }).from(users);
-  const documents = await t.db.select({ key: files.storageKey }).from(files);
+  const documents = await t.db
+    .select({ key: files.storageKey })
+    .from(files)
+    .where(sql`${files.purpose} <> 'media_photo'`);
+  const allFiles = await t.db.select().from(files);
+  const photos = await t.db.select().from(mediaPhotos);
+  const posts = await t.db.select().from(mediaPosts);
+  expect(photos).toHaveLength(4);
+  expect(posts).toHaveLength(3);
   expect(documents).toHaveLength(18); // 15 öğrenci belgesi, 3 oyun zip'i
   const builds = await t.db.select().from(gameVersionFiles);
   expect(builds.map(({ path }) => path).sort()).toEqual(
@@ -61,10 +71,20 @@ it('örnek yarışmayı ve arşivi bir kez oluşturur; arşiv oyunları tarayıc
   );
   documents.push(...builds.map(({ storageKey }) => ({ key: storageKey })));
   for (const { key } of documents) expect(await storage.exists(key)).toBe(true);
+  for (const photo of photos) {
+    expect(await storage.exists(photo.smallKey)).toBe(true);
+    expect(await storage.exists(photo.mediumKey)).toBe(true);
+  }
 
   expect(await run()).toEqual([]);
   expect(await t.db.select({ id: users.id }).from(users)).toEqual(people);
-  expect(await t.db.select({ key: files.storageKey }).from(files)).toEqual(documents.slice(0, 18));
+  expect(await t.db.select().from(files)).toEqual(allFiles);
+  expect(await t.db.select().from(mediaPhotos)).toEqual(photos);
+  expect(await t.db.select().from(mediaPosts)).toEqual(posts);
+  const archiveMedia = await t.client().get('/api/public/media/archive?event=ornek-jam-kiyi');
+  expect(archiveMedia.body.items).toHaveLength(2);
+  expect(archiveMedia.body.items.flatMap((post: { photos: unknown[] }) => post.photos)).toHaveLength(3);
+  expect((await t.client().get('/api/public/events/ornek-jam-alacakaranlik/media')).body.items).toEqual([]);
   expect(await t.db.select().from(gameVersionFiles)).toEqual(builds);
   expect((await t.db.select().from(events).where(eq(events.id, first.id)))[0]?.name).toBe(changedName);
 

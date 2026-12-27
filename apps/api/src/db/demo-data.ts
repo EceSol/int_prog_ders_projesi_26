@@ -8,10 +8,12 @@ import {
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import PDFDocument from 'pdfkit';
+import sharp from 'sharp';
 import { lockEventForWrite } from '../modules/events/event-lock.js';
 import { EventSiteService } from '../modules/events/event-site.service.js';
 import type { FileStorage } from '../modules/files/file-storage.js';
 import { extractEntry, listArchive } from '../modules/jam/game-archive.js';
+import { mediaPhotoVariants } from '../modules/media/media-photo.js';
 import { insertDefaultInputTypes } from '../modules/teams/creative-input-defaults.js';
 import { rosterHash } from '../modules/teams/distribution.js';
 import type { Db, Tx } from './client.js';
@@ -49,6 +51,8 @@ import {
   juryEvaluations,
   juryScores,
   meals,
+  mediaPhotos,
+  mediaPosts,
   organizerTasks,
   participants,
   resourceAllocations,
@@ -511,6 +515,7 @@ export async function insertDemoData(db: Db, storage: FileStorage, passwordHash:
         await createSelection(tx, eventId, organizerId, sampleApplications, resultsAt);
         const gameIds = await createTeamsAndGames(tx, store, sample, eventId, organizerId, roster, start);
         await createTraining(tx, eventId, organizerId, instructorId, roster, start, sample.archived);
+        await createMedia(tx, store, eventId, organizerId, afterHours(start, 8), sample.archived);
         if (sample.archived) {
           await createJury(tx, eventId, organizerId, jurorId, start);
           const archivedAt = afterHours(start, 96);
@@ -818,6 +823,84 @@ async function createResources(
 }
 
 type Store = (content: Buffer) => Promise<string>;
+
+async function createMedia(
+  tx: Tx,
+  store: Store,
+  eventId: string,
+  authorId: string,
+  time: Date,
+  archived: boolean,
+) {
+  const descriptions = archived
+    ? ['Kıyı atölyesinden renk çalışmaları.', 'Oyun sunumlarından önce hazırlanan son sahne.']
+    : ['Alacakaranlık atölyesinde ilk sahne denemesi.'];
+  let index = 0;
+  for (const description of descriptions) {
+    const [post] = await tx
+      .insert(mediaPosts)
+      .values({
+        eventId,
+        authorId,
+        description,
+        album: archived ? 'Kıyı atölyesi' : 'Yarışma hazırlığı',
+        visibility: archived ? 'public' : 'event',
+        createdAt: time,
+        approvedAt: archived ? time : null,
+      })
+      .returning({ id: mediaPosts.id });
+    const photoCount = archived && index === 0 ? 2 : 1;
+    for (let position = 0; position < photoCount; position++) {
+      const hue = (index++ * 82 + (archived ? 170 : 285)) % 360;
+      const graphic = Buffer.from(
+        `<svg width="960" height="600" xmlns="http://www.w3.org/2000/svg">` +
+          `<rect width="960" height="600" fill="hsl(${hue},45%,24%)"/>` +
+          `<circle cx="700" cy="180" r="110" fill="hsl(${(hue + 145) % 360},72%,66%)"/>` +
+          `<path d="M0 570L355 245 570 510 740 325 960 535V600H0Z" fill="hsl(${hue},49%,48%)"/>` +
+          '</svg>',
+      );
+      const input = await sharp(graphic).png().toBuffer();
+      const { small, medium } = await mediaPhotoVariants(input);
+      const [file] = await tx
+        .insert(files)
+        .values({
+          eventId,
+          ownerId: authorId,
+          purpose: 'media_photo',
+          area: 'private',
+          status: 'clean',
+          originalName: 'renk-calismasi.png',
+          mimeType: 'image/png',
+          storageKey: randomUUID(),
+          sizeBytes: input.length,
+          sha256: createHash('sha256').update(input).digest('hex'),
+          receivedAt: time,
+          scannedAt: time,
+          createdAt: time,
+        })
+        .returning({ id: files.id });
+      await tx.insert(mediaPhotos).values({
+        eventId,
+        postId: post!.id,
+        fileId: file!.id,
+        position,
+        smallKey: await store(small.data),
+        mediumKey: await store(medium.data),
+        smallWidth: small.info.width,
+        smallHeight: small.info.height,
+        width: medium.info.width,
+        height: medium.info.height,
+      });
+      await tx
+        .insert(storageUsage)
+        .values({ eventId, userId: authorId, usedBytes: input.length })
+        .onConflictDoUpdate({
+          target: [storageUsage.eventId, storageUsage.userId],
+          set: { usedBytes: sql`${storageUsage.usedBytes} + ${input.length}` },
+        });
+    }
+  }
+}
 
 /** Zip'i kaydeder ve yüklenen oyunlarla aynı denetim ve açma kodundan geçirip oynanabilir sürüme çevirir. */
 async function createBuild(
