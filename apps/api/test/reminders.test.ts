@@ -2,6 +2,8 @@ import { and, eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   applications,
+  attendanceRecords,
+  attendanceSessions,
   deadlineExtensions,
   emailDeliveries,
   events,
@@ -119,6 +121,62 @@ it('yaklaşan eğitim etkin katılımcıya ve eğitimin görevlisine hatırlatı
       readAt: null,
     }),
   ]);
+});
+
+it('devam koşulunun altındaki katılımcı bir gün önce biten her oturum için bir kez uyarılır', async () => {
+  const event = await t.createEvent({ status: 'published' });
+  await t.db
+    .update(eventSettings)
+    .set({ attendanceThreshold: 70 })
+    .where(eq(eventSettings.eventId, event.id));
+  const [missing, present] = [await createParticipant(t, event.id), await createParticipant(t, event.id)];
+  const at = (interval: string) => sql`now() + ${interval}::interval`;
+  const finishSession = async (attendee: string, startsAt: string, endsAt: string) => {
+    const [training] = await t.db
+      .insert(trainings)
+      .values({
+        eventId: event.id,
+        title: 'Biten eğitim',
+        status: 'completed',
+        startsAt: at(startsAt),
+        endsAt: at(endsAt),
+      })
+      .returning();
+    const [session] = await t.db
+      .insert(attendanceSessions)
+      .values({
+        eventId: event.id,
+        trainingId: training!.id,
+        title: 'Oturum',
+        startsAt: at(startsAt),
+        endsAt: at(endsAt),
+      })
+      .returning();
+    await t.db.insert(attendanceRecords).values({
+      eventId: event.id,
+      sessionId: session!.id,
+      participantId: attendee,
+      status: 'present',
+      method: 'manual',
+      recordedBy: present.user.id,
+    });
+  };
+  await finishSession(present.participantId, '-3 hours', '-1 hour');
+  await reminders.tick();
+  // Yoklama henüz girilmemiş olabilir.
+  expect((await sent(event.id, 'attendance')).notified).toEqual([]);
+
+  await finishSession(present.participantId, '-27 hours', '-25 hours');
+  await reminders.tick();
+  await reminders.tick();
+  const first = await sent(event.id, 'attendance');
+  expect(ids(first.notified)).toEqual([missing.user.id]);
+  expect(ids(first.mailed)).toEqual([missing.user.id]);
+  expect(first.notified[0]).toMatchObject({ link: `/panel/${event.id}/devam` });
+
+  await finishSession(present.participantId, '-30 hours', '-28 hours');
+  await reminders.tick();
+  expect(ids((await sent(event.id, 'attendance')).notified)).toEqual([missing.user.id, missing.user.id]);
 });
 
 it('teslim hatırlatması takımın kendi son tarihine bakar; teslimi kesinleşen takıma gitmez', async () => {

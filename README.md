@@ -189,6 +189,7 @@ Cloudflare geçici tüneliyle yayınlanabilir. Adım adım anlatım ve dikkat ed
 | [Kurulum ve yayın](docs/kurulum-yayin.md)                            | Üretim kurulumu, güncelleme, ClamAV, yedekleme ve geri yükleme                    |
 | [Test raporu](docs/test-raporu.md)                                   | Test kapsamı ve gerçek koşu sonuçları                                             |
 | [Varsayımlar ve sınırlılıklar](docs/varsayimlar-ve-sinirliliklar.md) | Yapılmayanlar, varsayımlar, koddaki tutarsızlıklar                                |
+| [Sürüm notları](CHANGELOG.md)                                        | Sürümlerde neyin değiştiği                                                        |
 
 ## Lisans
 

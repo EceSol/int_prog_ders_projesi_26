@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import { QueueService } from '../../common/queue/queue.service.js';
 import type { Tx } from '../../db/client.js';
 import { emailDeliveries } from '../../db/schema/index.js';
@@ -35,5 +36,14 @@ export class MailService {
       .onConflictDoNothing({ target: emailDeliveries.dedupeKey })
       .returning({ id: emailDeliveries.id });
     if (delivery) await this.queue.send(tx, 'email.send', { deliveryId: delivery.id });
+  }
+
+  /** Gitmemiş kaydı yeniden sıraya koyar. Gönderim öncesi denetim yine çalışır: artık geçersizse gitmez. */
+  async requeue(tx: Tx, id: string): Promise<void> {
+    await tx
+      .update(emailDeliveries)
+      .set({ status: 'queued', lastError: null })
+      .where(eq(emailDeliveries.id, id));
+    await this.queue.send(tx, 'email.send', { deliveryId: id });
   }
 }

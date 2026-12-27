@@ -16,7 +16,9 @@ Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oy
 ### Duyuru ve belge sınırları
 
 - Planlı duyuru yayını için worker çalışmalıdır. Gönderim sırasındaki etkin roller esas alınır.
-  Hatırlatmalar son tarihten 24 saat önce gider: gönderilmemiş başvuru, davet yanıtı, yaklaşan eğitim, kesinleşmemiş teslim ve eksik jüri değerlendirmesi. Süre ayarlanamaz; tarih değişirse yeni tarih için bir kez daha hatırlatılır. Duyuru e-postasında gönderim anındaki şablon kullanılır.
+  Hatırlatmalar son tarihten 24 saat önce gider: gönderilmemiş başvuru, davet yanıtı, yaklaşan eğitim, kesinleşmemiş teslim ve eksik jüri değerlendirmesi. Süre ayarlanamaz; tarih değişirse yeni tarih için bir kez daha hatırlatılır. E-postalarda gönderim anındaki şablon kullanılır.
+- Devam uyarısı, en az 24 saat önce biten oturumlara göre gider; yoklama bu sürede girilmelidir. Sınırın altında kalan
+  katılımcı her yeni oturum için bir kez uyarılır.
 - Belge dağıtımını organizatör başlatır. Sıfır devam eşiğinde aktif katılım yeterlidir.
   Pozitif eşikte tamamlanmış oturumlara ait hesaplanabilir devam oranı gerekir.
   Eğitmen, yardımcı ve jüri için aktif hesap ve ilgili rol aranır. Ödül için sonuç açıklandıktan sonra
@@ -27,11 +29,10 @@ Jüri yalnızca kendisine atanan kesin sürümü değerlendirir. Tarayıcıda oy
 
 ### 1.2 Arayüzü ya da ucu eksik olanlar
 
-| Eksik                              | Durum                                                                                                               |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **Diğer e-posta şablonları**       | Panelden yalnızca etkinliğin duyuru e-postası düzenlenebilir. Hesap ve davet e-postaları için düzenleme ekranı yok. |
-| **E-posta gönderim durumu ekranı** | Durum yalnızca veritabanında (`email_deliveries`); genel bir liste ekranı yok                                       |
-| **Çok dilli arayüz**               | Bütün metinler Türkçe; çeviri altyapısı yok                                                                         |
+| Eksik                          | Durum                                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Hesap e-postası şablonları** | Etkinleştirme, parola sıfırlama ve başvuru girişi e-postaları bir etkinliğe bağlı değildir; panelden düzenlenemez ve E-postalar ekranında listelenmez. |
+| **Çok dilli arayüz**           | Bütün metinler Türkçe; çeviri altyapısı yok                                                                                                            |
 
 Ekip, kullanıcı yönetimi ve Hesabım ekranları panelde yer alır. Oturum listesini açmak için gerekirse yeniden giriş yapılır. Tema düzenleyicisi logo, kapak ve arka planı ayrı ayrı yükler. Temaya yalnızca güvenlik taramasından geçen görseller eklenebilir.
 
@@ -41,7 +42,7 @@ Ekip, kullanıcı yönetimi ve Hesabım ekranları panelde yer alır. Oturum lis
   için dosyanın güvenlik taramasından geçmesi gerekir.
 - Bütçede planlanan eğitmen ve yardımcı maliyeti onaylanan ve ödenen hakedişlerin düzeltmeler dahil toplamıdır.
   Gerçekleşen maliyet ödenen hakedişlerden gelir. Nakdi sponsor kaydının tutarı varsa planlanan ve gerçekleşen
-  gelire aynı değer girer. Ayni destek toplamların dışında kalır. Maliyet raporu CSV'si tutarları kuruşla verir.
+  gelire aynı değer girer. Ayni destek toplamların dışında kalır. Maliyet raporu CSV'si tutarları Türk lirası olarak verir.
 - İade zamanı, organizatörün veya yöneticinin iadeyi kaydettiği andır. İade edilen tahsis geçmişte görünür.
 - Öğün için önerilen kişi sayısı etkinliğin aktif katılımcı sayısıdır. Panel bu sayıyı düzenlemeye açar. Öğün
   verisi toplu planlama içindir ve kişisel beslenme ya da sağlık bilgisi alanı içermez.

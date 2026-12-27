@@ -16,13 +16,17 @@ import {
 } from '../../common/access/access.js';
 import { notFound } from '../../common/errors/app-error.js';
 import { AnnouncementsService } from './announcements.service.js';
+import { EmailsService } from './emails.service.js';
 
 class AnnouncementDto extends createZodDto(announcementSchema) {}
 class AnnouncementEmailTemplateDto extends createZodDto(announcementEmailTemplateSchema) {}
 
 @Controller('events/:eventId/announcements')
 export class AnnouncementsController {
-  constructor(private readonly notices: AnnouncementsService) {}
+  constructor(
+    private readonly notices: AnnouncementsService,
+    private readonly emails: EmailsService,
+  ) {}
   @Get()
   @EventAccess(...EVENT_ROLES)
   list(@CurrentActor() actor: Actor, @CurrentEvent() event: EventContext) {
@@ -36,7 +40,7 @@ export class AnnouncementsController {
   @Get('email-template')
   @EventAccess('organizer')
   emailTemplate(@CurrentEvent() event: EventContext) {
-    return this.notices.getEmailTemplate(event.id);
+    return this.emails.template(event.id, 'announcement');
   }
   @Put('email-template')
   @EventAccess('organizer')
@@ -45,12 +49,12 @@ export class AnnouncementsController {
     @CurrentEvent() event: EventContext,
     @Body() body: AnnouncementEmailTemplateDto,
   ) {
-    return this.notices.updateEmailTemplate(actor, event, body);
+    return this.emails.saveTemplate(actor, event, 'announcement', body);
   }
   @Delete('email-template')
   @EventAccess('organizer')
   resetEmailTemplate(@CurrentActor() actor: Actor, @CurrentEvent() event: EventContext) {
-    return this.notices.resetEmailTemplate(actor, event);
+    return this.emails.resetTemplate(actor, event, 'announcement');
   }
   @Delete(':id')
   @HttpCode(204)

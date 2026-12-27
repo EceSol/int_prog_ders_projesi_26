@@ -4,7 +4,6 @@ import { useState } from 'react';
 import {
   ANNOUNCEMENT_EMAIL_BODY_MAX,
   ANNOUNCEMENT_EMAIL_SUBJECT_MAX,
-  ANNOUNCEMENT_EMAIL_TEMPLATE_VARIABLES,
   type AnnouncementEmailTemplate,
   type AnnouncementEmailTemplateInput,
 } from '@gamejam/shared';
@@ -13,15 +12,35 @@ import { api, type ApiResult } from '@/lib/api';
 
 type TemplateRequest = { method: 'GET' | 'DELETE' } | { method: 'PUT'; body: AnnouncementEmailTemplateInput };
 
-const variableLabels: Record<(typeof ANNOUNCEMENT_EMAIL_TEMPLATE_VARIABLES)[number], string> = {
+const VARIABLE_LABELS: Record<string, string> = {
   name: 'Alıcının adı',
   eventName: 'Etkinliğin adı',
-  title: 'Duyurunun başlığı',
+  title: 'Başlık',
   body: 'Duyurunun metni',
-  url: 'Paneldeki duyuruların bağlantısı',
+  message: 'Hatırlatmanın metni',
+  url: 'İlgili sayfanın bağlantısı',
+  link: 'Tek kullanımlık hesap bağlantısı',
+  category: 'Kategori',
+  deadline: 'Son başvuru tarihi',
+  expiresAt: 'Son yanıt tarihi',
+  reason: 'Organizatörün gerekçesi',
+  rankText: 'Yedek sırası',
+  change: 'Yapılan değişiklik',
+  when: 'Eğitimin zamanı',
+  location: 'Eğitimin yeri',
 };
 
-export function EmailTemplateEditor({ path, readOnly }: { path: string; readOnly: boolean }) {
+export function EmailTemplateEditor({
+  path,
+  readOnly,
+  label,
+  variables,
+}: {
+  path: string;
+  readOnly: boolean;
+  label: string;
+  variables: readonly string[];
+}) {
   const [template, setTemplate] = useState<AnnouncementEmailTemplate>();
   const [pending, setPending] = useState<TemplateRequest['method']>();
   const [feedback, setFeedback] = useState<ApiResult<string>>();
@@ -53,7 +72,7 @@ export function EmailTemplateEditor({ path, readOnly }: { path: string; readOnly
         if (event.currentTarget.open && !template) void request({ method: 'GET' });
       }}
     >
-      <summary className="cursor-pointer font-pixel text-xl">Duyuru e-posta şablonu</summary>
+      <summary className="cursor-pointer font-pixel text-xl">{label}</summary>
       <div className="mt-4 grid min-w-0 gap-4">
         {pending === 'GET' && <p role="status">E-posta şablonu yükleniyor…</p>}
         {template && (
@@ -65,10 +84,10 @@ export function EmailTemplateEditor({ path, readOnly }: { path: string; readOnly
             <div className="grid gap-2">
               <p>Konu ve metinde kullanabileceğin değişkenler</p>
               <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-soft">
-                {ANNOUNCEMENT_EMAIL_TEMPLATE_VARIABLES.map((variable) => (
+                {variables.map((variable) => (
                   <li key={variable}>
                     <code className="font-semibold text-ink">{`{{ ${variable} }}`}</code>{' '}
-                    {variableLabels[variable]}
+                    {VARIABLE_LABELS[variable]}
                   </li>
                 ))}
               </ul>
