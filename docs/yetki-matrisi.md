@@ -1,16 +1,16 @@
 # Yetki matrisi
 
 Bu belge, API'deki her uç noktaya kimin erişebildiğini gösterir. Matris `apps/api/src/modules/**/*.controller.ts`
-dosyalarındaki erişim bildirimlerinden ve ilgili servislerdeki ek kontrollerden çıkarıldı. API'de **249 uç nokta**
+dosyalarındaki erişim bildirimlerinden ve ilgili servislerdeki ek kontrollerden çıkarıldı. API'de **269 uç nokta**
 var (Better Auth'un `/api/auth/*` uçları hariç, bkz. `docs/mimari.md`):
 
 | Erişim bildirimi          | Uç sayısı | Anlamı                                                              |
 | ------------------------- | --------: | ------------------------------------------------------------------- |
-| `@Public()`               |        17 | Oturum gerekmez                                                     |
+| `@Public()`               |        20 | Oturum gerekmez                                                     |
 | `@ApplicantAccess()`      |        12 | Başvurucu oturumu ya da tam oturum                                  |
 | `@SignedIn()`             |         7 | Yalnızca tam oturum, rol şartı yok                                  |
 | `@AdminOnly()`            |         7 | Yalnızca sistem yöneticisi                                          |
-| `@EventAccess(...roller)` |       206 | Tam oturum + o etkinlikte listedeki rollerden biri (ya da yönetici) |
+| `@EventAccess(...roller)` |       223 | Tam oturum + o etkinlikte listedeki rollerden biri (ya da yönetici) |
 
 ## 1. Roller ve nasıl belirlendikleri
 
@@ -81,6 +81,9 @@ birebir tutulur: listeye yeni bir uç girerse test kırılır.
 | `GET /api/public/events/:slug/games`, `.../:gameSlug` | Yayımlanmış oyunlar                                           | Yayımlanmamış oyun 404                                                                                       |
 | `GET /api/public/files/:fileId`                       | Herkese açık alandaki dosya                                   | Yalnızca `public` alan, `clean`, etkinlik yayında/arşivde                                                    |
 | `GET /api/oyunlar/:versionId`, `.../*path`            | Yayımlanmış HTML5 oyun dosyaları                              | Sandbox başlıklarıyla (bkz. `docs/mimari.md`)                                                                |
+| `GET /api/public/events/:slug/media`                  | Etkinlik paylaşımlarını sayfalar                              | Yayımdaki veya arşivdeki etkinliğin onaylı herkese açık gönderileri                                          |
+| `GET /api/public/media/archive`                       | Arşiv paylaşımlarını etkinliğe ve yıla göre süzer             | Arşivdeki etkinliklerin onaylı herkese açık gönderileri                                                      |
+| `GET /api/public/media/photos/:fileId/:size`          | Gönderinin WebP kopyasını sunar                               | Gönderi her istekte yeniden denetlenir. Karantinada, gizli, silinmiş ve yetkisiz fotoğraflar 404 döner       |
 
 ## 3. Matris
 
@@ -316,6 +319,26 @@ organizatörde ve sistem yöneticisindedir. Arşivde değişiklik yapılamaz.
 Takım tahsisinde aktif katılımcılık ve aktif takım üyeliği aranır. Organizatör ve yönetici tüm tahsisleri
 `GET E/resources` ile görür. Öğün kişi sayısı ve organizasyon notu da bu uçta döner. Bütçe ve kategori yazmaları
 denetim kaydı oluşturur. Etkinlik arşivdeyken bu uçlardaki okuma yetkileri geçerlidir.
+
+### 3.13 Medya ve sosyal paylaşım
+
+| Uç                                                                                      | Anon. | Başv. |       Kat.       |       Eğt.       |       Yrd.       |       Jüri       |      Org.       |      Yön.       |
+| --------------------------------------------------------------------------------------- | :---: | :---: | :--------------: | :--------------: | :--------------: | :--------------: | :-------------: | :-------------: |
+| `GET E/media`, `GET E/media/options`, `POST E/media`                                    |   ✗   |   ✗   |        ✓         |        ✓         |        ✓         |        ✓         |        ✓        |        ✓        |
+| `GET E/media/photos/:fileId/:size`                                                      |   ✗   |   ✗   | görünür fotoğraf | görünür fotoğraf | görünür fotoğraf | görünür fotoğraf | temiz fotoğraf  | temiz fotoğraf  |
+| `PATCH/DELETE E/media/:id`, `DELETE E/media/:id/comments/:commentId`                    |   ✗   |   ✗   |   kendi kaydı    |   kendi kaydı    |   kendi kaydı    |   kendi kaydı    |   kendi kaydı   |   kendi kaydı   |
+| `DELETE E/media/:id/tag`                                                                |   ✗   |   ✗   |  kendi etiketi   |  kendi etiketi   |  kendi etiketi   |  kendi etiketi   |  kendi etiketi  |  kendi etiketi  |
+| `POST/DELETE E/media/:id/like`, `POST E/media/:id/comments`, `POST E/media/:id/reports` |   ✗   |   ✗   | görünür gönderi  | görünür gönderi  | görünür gönderi  | görünür gönderi  | görünür gönderi | görünür gönderi |
+| `GET E/media/moderation`, `GET E/media/reports`, `GET E/media/wall`                     |   ✗   |   ✗   |        ✗         |        ✗         |        ✗         |        ✗         |        ✓        |        ✓        |
+| `POST E/media/:id/moderate`, `POST E/media/reports/:id/close`                           |   ✗   |   ✗   |        ✗         |        ✗         |        ✗         |        ✗         |        ✓        |        ✓        |
+
+- Panelde etkinliğe özel ve onaylı herkese açık gönderiler görünür. Yazar kendi onay bekleyen gönderisini ve
+  temiz fotoğraflarını inceleyebilir. Gizlenen gönderinin durumunu yazarı görür ve temiz fotoğraflarını yalnızca
+  moderasyon yetkisi olanlar açabilir. Ham dosya genel dosya uçlarından sunulmaz.
+- Başka etkinliğe ait gönderi, fotoğraf, takım, yorum, etiket ve bildirim kimlikleri bulunamayan kayıt gibi davranır.
+  Organizatör ve yönetici başkasının yorumunu da silebilir; bu silme denetim kaydına yazılır. Moderasyon kararları gerekçe ister. İçerik bildirimleri ilgili etkinliğin organizatörlerine ve etkin sistem yöneticilerine gider.
+- Etkileşim panelde yapılır. Büyük ekran duvarı, yayımdaki veya arşivlenmiş etkinliğin onaylı herkese açık gönderilerini gösterir.
+  Arşivlenen etkinlikte panel yalnızca okunur.
 
 ## 4. Yetkiyi sınayan testler
 
