@@ -8,7 +8,7 @@ test('katılımcı paylaşır, görevli etkileşime girer ve organizatör payla�
   test.setTimeout(65_000);
   const description = 'Atölye paylaşımı ' + randomUUID();
   const comment = 'Renk çalışması tamamlandı.';
-  const report = 'Bu paylaşımın incelenmesini istiyorum.';
+  const report = 'Bu paylaşım incelensin ' + randomUUID();
   const event = 'Alacakaranlık Game Jam';
   await signIn(page, 'ornek-jam-alacakaranlik-3@ornek.test', process.env.SEED_PASSWORD!);
   await page.getByRole('link', { name: event }).click();
