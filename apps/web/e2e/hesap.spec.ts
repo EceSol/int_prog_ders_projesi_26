@@ -106,7 +106,10 @@ for (const [name, body, message] of [
         Response.prototype.text = () => Promise.reject(new TypeError('bağlantı koptu'));
       });
     }
-    await signIn(page, 'biri@ornek.test', PASSWORD);
+    await page.goto('/giris');
+    await page.getByLabel('E-posta').fill('biri@ornek.test');
+    await page.getByLabel('Parola', { exact: true }).fill(PASSWORD);
+    await page.getByRole('button', { name: 'Giriş yap' }).click();
     await expect(page.getByText(message)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
   });
