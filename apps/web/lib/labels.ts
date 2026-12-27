@@ -1,10 +1,18 @@
-import type { ApplicationStatus, EventStatus, UserStatus } from '@gamejam/shared';
+import type { ApplicationStatus, EmailStatus, EventStatus, UserStatus } from '@gamejam/shared';
 export { APPLICATION_STATUS_LABELS } from '@gamejam/shared';
 
 export const USER_STATUS_LABELS: Record<UserStatus, string> = {
   pending: 'Etkinleştirme bekliyor',
   active: 'Etkin',
   disabled: 'Pasif',
+};
+
+export const EMAIL_STATUS_LABELS: Record<EmailStatus, string> = {
+  queued: 'Sırada',
+  sending: 'Gönderiliyor',
+  accepted: 'Gönderildi',
+  failed: 'Gönderilemedi',
+  uncertain: 'Gidip gitmediği belli değil',
 };
 
 export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
