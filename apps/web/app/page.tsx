@@ -5,7 +5,7 @@ import { Countdown } from '@/components/countdown';
 import { DinoGame } from '@/components/dino-game';
 import { Run } from '@/components/run';
 import { Icon } from '@/components/sprites';
-import { buttonClass, textLink } from '@/components/ui';
+import { Button, buttonClass, Field, Select, textLink } from '@/components/ui';
 import { getPublicSite, listPublicEvents } from '@/lib/server-api';
 import { describeStages, nextMilestone, type StageRow } from '@/lib/stages';
 
@@ -29,8 +29,24 @@ const SHORT = new Intl.DateTimeFormat('tr-TR', {
  * Ana sayfa: yayındaki ilk etkinlik koşunun kendisidir. Gece göğünde solda başlık ve ana düğme, sağda sıradaki tarihe
  * kalan süre; altta takvimin ufuk çizgisi ve oynanabilir dinozor. Altında aşamalar, kontenjan ve bütün etkinlikler.
  */
-export default async function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const raw = await searchParams;
+  const search = typeof raw.ara === 'string' ? raw.ara.trim().slice(0, 100) : '';
+  const year = typeof raw.yil === 'string' ? raw.yil : '';
   const { items } = await listPublicEvents();
+  const years = [...new Set(items.map((event) => event.year))].sort((a, b) => b - a);
+  const needle = search.toLocaleLowerCase('tr');
+  const shown = items.filter(
+    (event) =>
+      (!year || String(event.year) === year) &&
+      [event.name, event.location, event.description].some((text) =>
+        text?.toLocaleLowerCase('tr').includes(needle),
+      ),
+  );
   const featured = items.find((event) => event.status === 'published');
   const site = featured ? await getPublicSite(featured.slug) : null;
   const rows = site ? describeStages(site.stages, site.now) : [];
@@ -199,8 +215,35 @@ export default async function HomePage() {
           {items.length === 0 ? (
             <p className="mt-4">Şu an yayında bir etkinlik yok.</p>
           ) : (
+            <form
+              method="get"
+              action="/#etkinlikler"
+              className="mt-6 grid max-w-3xl items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_auto]"
+            >
+              <Field name="ara" label="Etkinlik ara" type="search" maxLength={100} defaultValue={search} />
+              <Select
+                name="yil"
+                label="Yıl"
+                placeholder="Tüm yıllar"
+                defaultValue={year}
+                options={years.map((value) => ({ value: String(value), label: String(value) }))}
+              />
+              <Button variant="quiet" className="justify-self-start">
+                Süz
+              </Button>
+            </form>
+          )}
+          {items.length > 0 && shown.length === 0 && (
+            <p className="mt-6">
+              Aramana uyan etkinlik yok.{' '}
+              <Link href="/#etkinlikler" className={textLink}>
+                Süzgeci temizle
+              </Link>
+            </p>
+          )}
+          {shown.length > 0 && (
             <ul className="mt-6 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {items.map((event) => (
+              {shown.map((event) => (
                 <li
                   key={event.slug}
                   className={`pixel-frame grid content-start gap-2 bg-surface p-6 transition-transform duration-300 ease-calm motion-safe:hover:-translate-y-1 ${
