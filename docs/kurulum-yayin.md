@@ -235,7 +235,7 @@ Her gece 03.00'te kendiliğinden çalışması için `crontab -e` ile şu satır
   `502 5.5.1 Command not implemented` ile reddedilir. Bu yüzden compose dosyası Mailpit için `SMTP_REQUIRE_TLS: 'false'` verir;
   bağlantı aynı Docker ağında kalır, makineden çıkmaz. Gerçek bir SMTP sunucusuna geçerken bu satırı kaldır. Gönderim durumu
   veritabanındaki `email_deliveries` tablosunun `status` ve `last_error` sütunlarında ve `docker compose logs worker`
-  çıktısında görülür (web arayüzünde e-posta durumunu gösteren genel bir ekran yoktur).
+  çıktısında görülür (etkinliğin e-postaları panelde E-postalar ekranında da görünür; hesap e-postaları yalnızca buradadır).
 - Gerçek e-posta için compose dosyasına SMTP ayarlarının (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`,
   `SMTP_PASSWORD`, `MAIL_FROM`) ortam değişkeniyle verilmesi ve Mailpit'in kullanımdan çıkarılması gerekir; bu değişiklik
   depoda yoktur.

@@ -131,6 +131,9 @@ Yönetici kendi hesabını pasifleştiremez. Hesap pasifleştirilince oturumlar�
   Okundu işlemi kişinin kendi bildirimine özeldir. Herkese açık listede yalnızca dağıtılmış ve açık işaretlenmiş metinler bulunur.
 - `E/announcements/email-template` üzerinde organizatör ve sistem yöneticisi şablonu okuyabilir (GET),
   düzenleyebilir (PUT) ve varsayılana dönebilir (DELETE). Arşivde yalnızca okuma açıktır.
+- `E/emails` yalnızca organizatöre ve sistem yöneticisine açıktır: gönderim listesi, `/templates` altında etkinliğin
+  bütün e-posta şablonları ve gitmeyen e-postayı yeniden sıraya koyma. Hesap e-postalarının (etkinleştirme, parola
+  sıfırlama, başvuru girişi) şablonu buradan değiştirilemez. Davet e-postası kabul ekranından yeniden gönderilir.
 - `E/certificates` altında şablon, toplu belge verme ve gerekçeli iptal yetkisi organizatörde ve sistem yöneticisindedir.
   Tam oturumla `/api/certificates/mine` yalnızca kişisel geçmişi döndürür. PDF'yi yalnızca belge sahibi ve belge
   geçerliyken indirebilir. `/api/certificates/verify/:serial` herkese açıktır ve iptal gerekçesini göstermez.
