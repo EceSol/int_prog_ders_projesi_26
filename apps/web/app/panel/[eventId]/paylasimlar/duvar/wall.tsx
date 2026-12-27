@@ -1,7 +1,7 @@
 'use client';
 
 import type { PublicMediaPost } from '@gamejam/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MediaByline, MediaContent } from '@/components/media-gallery';
 import { Button, EmptyState, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -10,6 +10,7 @@ import { mediaPath } from '@/lib/media';
 export function Wall({ eventId, initial }: { eventId: string; initial: PublicMediaPost[] }) {
   const [posts, setPosts] = useState(initial);
   const [currentId, setCurrentId] = useState(initial[0]?.id);
+  const screen = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string>();
   const index = Math.max(
@@ -49,10 +50,23 @@ export function Wall({ eventId, initial }: { eventId: string; initial: PublicMed
   }, [eventId]);
 
   return (
-    <div className="grid min-w-0 gap-4">
+    <div
+      ref={screen}
+      className="grid min-w-0 content-start gap-4 bg-ground text-ink [&:fullscreen]:overflow-y-auto [&:fullscreen]:p-8 [&:fullscreen_article]:text-2xl"
+    >
       <div className="flex flex-wrap items-center gap-4">
         <Button type="button" variant="quiet" onClick={() => setPaused((value) => !value)}>
           {paused ? 'Devam et' : 'Duraklat'}
+        </Button>
+        <Button
+          type="button"
+          variant="quiet"
+          onClick={() => {
+            if (document.fullscreenElement) void document.exitFullscreen();
+            else screen.current?.requestFullscreen().catch(() => setError('Tam ekran açılamadı.'));
+          }}
+        >
+          Tam ekran
         </Button>
         {post && (
           <p className="text-ink-soft">

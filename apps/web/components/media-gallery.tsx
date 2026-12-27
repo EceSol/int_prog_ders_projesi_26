@@ -49,7 +49,7 @@ export function MediaContent({
                   height={photo.height}
                   loading="lazy"
                   alt={`Gönderi fotoğrafı ${index + 1}`}
-                  className={`h-auto w-full rounded-control bg-ground object-contain ${wall ? (post.photos.length === 1 ? 'max-h-[65vh]' : 'max-h-[26vh]') : 'max-h-96'}`}
+                  className={`h-auto w-full rounded-control bg-ground object-contain ${wall ? (post.photos.length <= 2 ? 'max-h-[65vh]' : 'max-h-[26vh]') : 'max-h-96'}`}
                 />
               </li>
             );
