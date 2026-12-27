@@ -519,10 +519,13 @@ export class AttendanceService {
     );
   }
 
-  /** Organizatör: bütün aktif katılımcıların oranı. Eşiğin altındakiler `below` ile işaretlenir. */
-  async summary(event: EventContext, db: DbOrTx = this.db) {
+  /**
+   * Organizatör: bütün aktif katılımcıların oranı. Eşiğin altındakiler `below` ile işaretlenir. `at` verilirse
+   * yalnızca o ana kadar bitmiş oturumlar sayılır.
+   */
+  async summary(event: Pick<EventContext, 'id'>, db: DbOrTx = this.db, at?: Date) {
     const rules = await this.rules(db, event.id);
-    const finished = await this.finishedSessions(db, event.id);
+    const finished = await this.finishedSessions(db, event.id, at);
     const people = await db
       .select({ participantId: participants.id, name: users.name, email: users.email })
       .from(participants)
@@ -616,8 +619,8 @@ export class AttendanceService {
   }
 
   /** Bitmiş oturumlar (iptal edilen eğitimlerinki sayılmaz). "Bitmiş" veritabanı saatine göredir. */
-  private async finishedSessions(db: DbOrTx, eventId: string) {
-    const now = await databaseNow(db);
+  private async finishedSessions(db: DbOrTx, eventId: string, at?: Date) {
+    const now = at ?? (await databaseNow(db));
     return db
       .select({
         id: attendanceSessions.id,

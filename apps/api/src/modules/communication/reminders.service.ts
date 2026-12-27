@@ -20,6 +20,7 @@ import {
   trainingStaff,
   users,
 } from '../../db/schema/index.js';
+import { AttendanceService } from '../attendance/attendance.service.js';
 import { lockEvent } from '../events/event-lock.js';
 import { effectiveDeadline, loadJam } from '../jam/jam-rules.js';
 import { readResultsClock } from '../jury/jury.helpers.js';
@@ -42,6 +43,9 @@ interface Reminder {
   /** Başvuru oturumu panele giremez; adaya yalnızca e-posta gider. */
   emailOnly?: boolean;
 }
+/** Yoklamanın girilmesi için oturumdan sonra beklenen süre. */
+const ATTENDANCE_ENTRY_MS = 24 * 60 * 60 * 1000;
+
 interface Window {
   eventId: string;
   now: Date;
@@ -52,7 +56,8 @@ const person = { userId: users.id, email: users.email };
 
 /**
  * Otomatik hatırlatmalar (yönerge §14): gönderilmemiş başvuru, yaklaşan eğitim, kesinleşmemiş oyun teslimi ve
- * tamamlanmamış jüri değerlendirmesi. Davet yanıtının hatırlatması kabul modülündedir (`invitation.remind`).
+ * tamamlanmamış jüri değerlendirmesi; ayrıca devam koşulunun altına düşen katılımcıya uyarı (§08). Davet yanıtının
+ * hatırlatması kabul modülündedir (`invitation.remind`).
  */
 @Injectable()
 export class RemindersService {
@@ -60,6 +65,7 @@ export class RemindersService {
     @Inject(DB) private readonly db: Db,
     @Inject(ENV) private readonly env: Env,
     private readonly mail: MailService,
+    private readonly attendance: AttendanceService,
   ) {}
 
   /** Yinelenen çalıştırma zararsızdır: bildirim ve e-posta anahtarları tekildir. */
@@ -80,6 +86,7 @@ export class RemindersService {
           ...(await this.upcomingTrainings(tx, window)),
           ...(await this.unfinishedSubmissions(tx, window)),
           await this.pendingEvaluations(tx, window),
+          await this.lowAttendance(tx, window),
         ];
         for (const reminder of reminders) if (reminder) await this.deliver(tx, event, reminder);
       });
@@ -234,6 +241,33 @@ export class RemindersService {
       });
     }
     return reminders;
+  }
+
+  /**
+   * Devam koşulunun altındaki katılımcı her oturum için bir kez uyarılır. Kaydı olmayan kişi yok sayıldığından
+   * oturum ancak bir gün sonra hesaba girer: eğitmen yoklamayı oturumdan sonra da girebilir.
+   */
+  private async lowAttendance(tx: Tx, { eventId, now }: Window): Promise<Reminder | null> {
+    const recorded = new Date(now.getTime() - ATTENDANCE_ENTRY_MS);
+    const { items, finishedSessions, threshold } = await this.attendance.summary(
+      { id: eventId },
+      tx,
+      recorded,
+    );
+    const below = items.filter((item) => item.below).map((item) => item.participantId);
+    if (below.length === 0) return null;
+    const people = await tx
+      .select(person)
+      .from(participants)
+      .innerJoin(users, eq(users.id, participants.userId))
+      .where(and(inArray(participants.id, below), eq(users.status, 'active')));
+    return {
+      key: `reminder:attendance:${eventId}:${finishedSessions}`,
+      people,
+      title: 'Devam oranın sınırın altında',
+      message: `Tamamlanan ${finishedSessions} oturuma göre devam oranın gereken %${threshold} oranının altında.`,
+      path: `/panel/${eventId}/devam`,
+    };
   }
 
   private async pendingEvaluations(tx: Tx, window: Window): Promise<Reminder | null> {
