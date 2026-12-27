@@ -99,6 +99,7 @@ export const FILE_PURPOSES = [
   'training_material',
   'team_logo',
   'game_image',
+  'media_photo',
   'game_build',
   'certificate',
 ] as const;

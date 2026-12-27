@@ -7,3 +7,4 @@ export * from './jam.js';
 export * from './communication.js';
 export * from './audit.js';
 export * from './resources.js';
+export * from './media.js';
