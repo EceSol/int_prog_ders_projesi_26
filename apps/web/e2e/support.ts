@@ -86,12 +86,16 @@ export async function signIn(page: Page, email: string, password: string) {
     await page.getByRole('button', { name: 'Giriş yap' }).click();
     return answer;
   };
-  const response = await submit();
-  if (response.status() !== 429) return;
-  const wait = (Number(response.headers()['x-retry-after'] ?? 60) + 1) * 1000;
-  base.setTimeout(base.info().timeout + wait);
-  await page.waitForTimeout(wait);
-  expect((await submit()).status()).not.toBe(429);
+  let response = await submit();
+  if (response.status() === 429) {
+    const wait = (Number(response.headers()['x-retry-after'] ?? 60) + 1) * 1000;
+    base.setTimeout(base.info().timeout + wait);
+    await page.waitForTimeout(wait);
+    response = await submit();
+    expect(response.status()).not.toBe(429);
+  }
+  // Girişten sonraki yönlendirme bitmeden test başka sayfaya giderse iki geçiş çakışır.
+  if (response.ok()) await page.waitForURL((url) => url.pathname !== '/giris');
 }
 
 /** Mailpit'e düşen e-postadaki bağlantı. */
